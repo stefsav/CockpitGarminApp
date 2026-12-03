@@ -1,111 +1,106 @@
 package com.cockpit.garmin
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
+import androidx.compose.material3.Surface
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.unit.dp
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.compose.viewModel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.BufferedReader
+import java.io.InputStreamReader
+import java.net.HttpURLConnection
+import java.net.URL
 
-@Composable
-fun CockpitScreen(
-    viewModel: CockpitViewModel,
-    endpointUrl: String
-) {
-    val state by viewModel.uiState.collectAsState()
+data class CockpitPayload(
+    val summaryText: String = "",
+    val rawJson: String = ""
+)
 
-    LaunchedEffect(endpointUrl) {
-        viewModel.refresh(endpointUrl)
+data class CockpitUiState(
+    val isLoading: Boolean = false,
+    val payload: CockpitPayload = CockpitPayload()
+)
+
+class CockpitViewModel : ViewModel() {
+    private val _uiState = MutableStateFlow(CockpitUiState())
+    val uiState: StateFlow<CockpitUiState> = _uiState.asStateFlow()
+
+    fun refresh(endpointUrl: String) {
+        if (endpointUrl.isBlank()) return
+        viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(isLoading = true)
+            val result = withContext(Dispatchers.IO) {
+                fetchEndpoint(endpointUrl)
+            }
+            _uiState.value = CockpitUiState(
+                isLoading = false,
+                payload = result
+            )
+        }
     }
 
-    Row(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(20.dp),
-        horizontalArrangement = Arrangement.spacedBy(16.dp)
-    ) {
-        Card(
-            modifier = Modifier
-                .weight(0.38f)
-                .fillMaxSize(),
-            colors = CardDefaults.cardColors(containerColor = Color(0xFF131E33))
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(18.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Text(
-                    text = "COCKPIT GARMIN",
-                    style = MaterialTheme.typography.headlineSmall,
-                    color = Color.White
-                )
-                Text(
-                    text = "État : ${state.statusText}",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = Color(0xFF93C5FD)
-                )
-                Text(
-                    text = state.payload.summaryText,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = Color(0xFFE2E8F0)
-                )
-
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Button(onClick = { viewModel.refresh(endpointUrl) }) {
-                        Text("Actualiser")
-                    }
-                    if (state.isLoading) {
-                        CircularProgressIndicator(color = Color(0xFF60A5FA))
-                    }
-                }
+    private fun fetchEndpoint(endpointUrl: String): CockpitPayload {
+        return try {
+            val url = URL(endpointUrl)
+            val connection = (url.openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = 10000
+                readTimeout = 10000
             }
-        }
+            val code = connection.responseCode
+            val stream = if (code in 200..299) connection.inputStream else connection.errorStream
+            val body = if (stream != null) {
+                BufferedReader(InputStreamReader(stream)).use { it.readText() }
+            } else {
+                ""
+            }
+            connection.disconnect()
 
-        Card(
-            modifier = Modifier
-                .weight(0.62f)
-                .fillMaxSize(),
-            colors = CardDefaults.cardColors(containerColor = Color(0xFF0F172A))
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(18.dp)
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Text(
-                    text = "Données reçues (JSON / Cache)",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = Color.White
+            if (code in 200..299) {
+                CockpitPayload(
+                    summaryText = "Synchronisé (HTTP $code)",
+                    rawJson = body
                 )
-                Text(
-                    text = state.payload.rawJson.ifBlank { "Aucune donnée chargée pour l'instant." },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Color(0xFFCBD5E1)
+            } else {
+                CockpitPayload(
+                    summaryText = "Erreur réseau (HTTP $code)",
+                    rawJson = body
                 )
+            }
+        } catch (e: Exception) {
+            CockpitPayload(
+                summaryText = "Erreur : ${e.localizedMessage ?: "connexion impossible"}",
+                rawJson = ""
+            )
+        }
+    }
+}
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val endpointUrl = "https://script.google.com/macros/s/AKfycbxcKmQCfayY6NSV-rSWoszJAKeHjNxZRYAfC-NPEzPxUOG_1R98BNu2A0wKPT06ukaf/exec"
+
+        setContent {
+            Surface(color = Color(0xFF0B1220)) {
+                MaterialTheme {
+                    val vm: CockpitViewModel = viewModel()
+                    CockpitScreen(
+                        viewModel = vm,
+                        endpointUrl = endpointUrl
+                    )
+                }
             }
         }
     }
 }
+
