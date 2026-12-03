@@ -68,7 +68,7 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val endpointUrl = "https://script.google.com/macros/s/AKfycbxckMQCfayY6NSV-rSWoszJAKEh/exec"
+        val endpointUrl = "https://script.google.com/macros/s/AKfycbxcKmQCfayY6NSV-rSWoszJAKeHjNxZRYAfC-NPEzPxUOG_1R98BNu2A0wKPT06ukaf/exec"
 
         setContent {
             Surface(color = Color(0xFF0B1220)) {
