@@ -2,7 +2,6 @@ package com.cockpit.garmin
 
 import android.content.res.Configuration
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -51,7 +50,6 @@ fun CockpitScreen(
     val isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
     val lifecycleOwner = LocalLifecycleOwner.current
 
-    // Actualisation automatique à chaque retour au premier plan (ON_RESUME)
     DisposableEffect(lifecycleOwner, endpointUrl) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME && endpointUrl.isNotBlank()) {
@@ -64,7 +62,6 @@ fun CockpitScreen(
         }
     }
 
-    // Actualisation périodique tant que l'écran reste affiché
     LaunchedEffect(endpointUrl, autoRefreshMinutes) {
         if (endpointUrl.isBlank() || autoRefreshMinutes <= 0L) return@LaunchedEffect
         while (true) {
@@ -87,7 +84,6 @@ fun CockpitScreen(
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // En-tête : titre, statut et bouton Actualiser bien calé à droite
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -169,7 +165,6 @@ fun CockpitScreen(
                 }
             }
         } else if (isLandscape) {
-            // Mode PAYSAGE : disposition multi-colonnes
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(14.dp),
@@ -187,7 +182,6 @@ fun CockpitScreen(
                 )
             }
         } else {
-            // Mode PORTRAIT : pile verticale sur toute la largeur
             Column(
                 modifier = Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
