@@ -1,24 +1,19 @@
 package com.cockpit.garmin
 
+import android.app.Application
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.ui.graphics.Color
-import androidx.lifecycle.ViewModel
+import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import java.io.BufferedReader
-import java.io.InputStreamReader
-import java.net.HttpURLConnection
-import java.net.URL
 
 data class CockpitPayload(
     val summaryText: String = "",
@@ -30,56 +25,41 @@ data class CockpitUiState(
     val payload: CockpitPayload = CockpitPayload()
 )
 
-class CockpitViewModel : ViewModel() {
-    private val _uiState = MutableStateFlow(CockpitUiState())
+class CockpitViewModel(application: Application) : AndroidViewModel(application) {
+
+    private val repository = CockpitRepository(application.applicationContext)
+
+    private val _uiState = MutableStateFlow(
+        CockpitUiState(
+            isLoading = false,
+            payload = repository.loadCached() ?: CockpitPayload()
+        )
+    )
     val uiState: StateFlow<CockpitUiState> = _uiState.asStateFlow()
 
     fun refresh(endpointUrl: String) {
         if (endpointUrl.isBlank()) return
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(isLoading = true)
-            val result = withContext(Dispatchers.IO) {
-                fetchEndpoint(endpointUrl)
-            }
-            _uiState.value = CockpitUiState(
-                isLoading = false,
-                payload = result
-            )
-        }
-    }
-
-    private fun fetchEndpoint(endpointUrl: String): CockpitPayload {
-        return try {
-            val url = URL(endpointUrl)
-            val connection = (url.openConnection() as HttpURLConnection).apply {
-                requestMethod = "GET"
-                connectTimeout = 10000
-                readTimeout = 10000
-            }
-            val code = connection.responseCode
-            val stream = if (code in 200..299) connection.inputStream else connection.errorStream
-            val body = if (stream != null) {
-                BufferedReader(InputStreamReader(stream)).use { it.readText() }
-            } else {
-                ""
-            }
-            connection.disconnect()
-
-            if (code in 200..299) {
-                CockpitPayload(
-                    summaryText = "Synchronisé (HTTP $code)",
-                    rawJson = body
-                )
-            } else {
-                CockpitPayload(
-                    summaryText = "Erreur réseau (HTTP $code)",
-                    rawJson = body
-                )
-            }
-        } catch (e: Exception) {
-            CockpitPayload(
-                summaryText = "Erreur : ${e.localizedMessage ?: "connexion impossible"}",
-                rawJson = ""
+            val result = repository.fetchAndCache(endpointUrl)
+            result.fold(
+                onSuccess = { parsedPayload ->
+                    _uiState.value = CockpitUiState(
+                        isLoading = false,
+                        payload = parsedPayload
+                    )
+                },
+                onFailure = { err ->
+                    val fallback = _uiState.value.payload
+                    val msg = err.localizedMessage ?: "connexion impossible"
+                    _uiState.value = CockpitUiState(
+                        isLoading = false,
+                        payload = CockpitPayload(
+                            summaryText = "Erreur : $msg",
+                            rawJson = fallback.rawJson
+                        )
+                    )
+                }
             )
         }
     }
@@ -88,7 +68,7 @@ class CockpitViewModel : ViewModel() {
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val endpointUrl = "https://script.google.com/macros/s/AKfycbxcKmQCfayY6NSV-rSWoszJAKeHjNxZRYAfC-NPEzPxUOG_1R98BNu2A0wKPT06ukaf/exec"
+        val endpointUrl = "https://script.google.com/macros/s/AKfycbxckMQCfayY6NSV-rSWoszJAKEh/exec"
 
         setContent {
             Surface(color = Color(0xFF0B1220)) {
