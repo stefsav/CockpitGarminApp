@@ -9,11 +9,6 @@ import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 
-data class CockpitPayload(
-    val rawJson: String = "",
-    val summaryText: String = "En attente de synchronisation"
-)
-
 class CockpitRepository(private val context: Context) {
 
     private val cacheFile: File
