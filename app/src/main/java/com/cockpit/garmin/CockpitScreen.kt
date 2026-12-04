@@ -3,9 +3,11 @@ package com.cockpit.garmin
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
@@ -21,6 +23,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -161,23 +164,22 @@ fun CockpitScreen(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.Top
             ) {
-                LeftContextColumn(
-                    todayLabel = todayFormatted,
-                    healthDate = health.date,
-                    activitiesCount = activities.size,
-                    modifier = Modifier.weight(0.85f)
+                LeftAgendaAndWeatherColumn(
+                    todayLabel = payload.agenda.dateLabel.ifBlank { todayFormatted },
+                    agenda = payload.agenda,
+                    weatherSaintMaurice = payload.weatherSaintMaurice,
+                    weatherGrasse = payload.weatherGrasse,
+                    modifier = Modifier.weight(0.95f)
                 )
 
                 HealthColumn(
                     health = health,
-                    modifier = Modifier.weight(1.25f)
+                    modifier = Modifier.weight(1.15f)
                 )
 
-                ActivitiesColumn(
-                    activities = activities,
-                    totalDistanceKm = payload.totalDistanceKm,
-                    totalElevationGainM = payload.totalElevationGainM,
-                    modifier = Modifier.weight(1.3f)
+                DisciplinesColumn(
+                    disciplines = payload.disciplines,
+                    modifier = Modifier.weight(1.35f)
                 )
             }
         }
@@ -226,12 +228,16 @@ fun CockpitScreen(
 }
 
 @Composable
-private fun LeftContextColumn(
+private fun LeftAgendaAndWeatherColumn(
     todayLabel: String,
-    healthDate: String,
-    activitiesCount: Int,
+    agenda: AgendaContext,
+    weatherSaintMaurice: WeatherLocationBlock,
+    weatherGrasse: WeatherLocationBlock,
     modifier: Modifier = Modifier
 ) {
+    var goalIndex by remember { mutableIntStateOf(0) }
+    val safeGoal = agenda.goals.getOrNull(goalIndex.coerceIn(0, (agenda.goals.size - 1).coerceAtLeast(0)))
+
     Column(
         modifier = modifier,
         verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -242,35 +248,105 @@ private fun LeftContextColumn(
         ) {
             Column(
                 modifier = Modifier.padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Text(
-                    text = "Aujourd'hui",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = Color(0xFF38BDF8),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                HorizontalDivider(color = Color(0xFF26354D))
-                Text(
                     text = todayLabel,
-                    style = MaterialTheme.typography.bodyLarge,
-                    fontWeight = FontWeight.Medium,
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
                     color = Color.White
                 )
-                if (healthDate.isNotBlank()) {
+
+                if (agenda.nameDay.isNotBlank()) {
+                    InfoHighlightBox(
+                        label = "FÊTE DU JOUR",
+                        value = agenda.nameDay,
+                        accentColor = Color(0xFFA78BFA)
+                    )
+                }
+
+                if (agenda.schoolHolidays.isNotBlank()) {
+                    InfoHighlightBox(
+                        label = "VACANCES SCOLAIRES",
+                        value = agenda.schoolHolidays,
+                        accentColor = Color(0xFFFBBF24)
+                    )
+                }
+
+                if (safeGoal != null) {
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = CardDefaults.cardColors(containerColor = Color(0xFF1E293B))
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "PROCHAIN OBJECTIF",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color(0xFF38BDF8)
+                                )
+                                if (agenda.goals.size > 1) {
+                                    Text(
+                                        text = "${goalIndex + 1} / ${agenda.goals.size}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = Color(0xFF94A3B8)
+                                    )
+                                }
+                            }
+                            Text(
+                                text = safeGoal.title,
+                                style = MaterialTheme.typography.bodyLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color.White
+                            )
+                            val meta = listOfNotNull(
+                                safeGoal.countdown.takeIf { it.isNotBlank() },
+                                safeGoal.dateTime.takeIf { it.isNotBlank() },
+                                safeGoal.location.takeIf { it.isNotBlank() }
+                            ).joinToString(" • ")
+                            if (meta.isNotBlank()) {
+                                Text(
+                                    text = meta,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = Color(0xFFCBD5E1)
+                                )
+                            }
+                            if (safeGoal.description.isNotBlank()) {
+                                Text(
+                                    text = safeGoal.description,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = Color(0xFF94A3B8)
+                                )
+                            }
+                            if (agenda.goals.size > 1) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.End
+                                ) {
+                                    OutlinedButton(
+                                        onClick = { goalIndex = (goalIndex + 1) % agenda.goals.size }
+                                    ) {
+                                        Text("Suivant", maxLines = 1, softWrap = false)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } else {
                     Text(
-                        text = "Relevé Garmin : $healthDate",
+                        text = "Agenda courses prêt pour l'ajout des objectifs dans le flux JSON.",
                         style = MaterialTheme.typography.bodySmall,
                         color = Color(0xFF94A3B8)
                     )
                 }
-                Text(
-                    text = "Séances chargées : $activitiesCount",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Color(0xFF94A3B8)
-                )
             }
         }
 
@@ -280,22 +356,145 @@ private fun LeftContextColumn(
         ) {
             Column(
                 modifier = Modifier.padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Text(
-                    text = "Météo & Repères",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = Color(0xFF38BDF8),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Météo",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color(0xFF38BDF8),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = "2 h • Saint-Maurice & Grasse",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = Color(0xFF94A3B8),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
                 HorizontalDivider(color = Color(0xFF26354D))
+
+                WeatherCitySection(block = weatherSaintMaurice)
+                WeatherCitySection(block = weatherGrasse)
+            }
+        }
+    }
+}
+
+@Composable
+private fun InfoHighlightBox(
+    label: String,
+    value: String,
+    accentColor: Color
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = Color(0xFF1E293B))
+    ) {
+        Column(
+            modifier = Modifier.padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Bold,
+                color = accentColor
+            )
+            Text(
+                text = value,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = Color.White
+            )
+        }
+    }
+}
+
+@Composable
+private fun WeatherCitySection(block: WeatherLocationBlock) {
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                text = block.city,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Bold,
+                color = Color(0xFF38BDF8)
+            )
+            if (block.sideHint.isNotBlank()) {
                 Text(
-                    text = "Emplacement prêt pour la météo et les objectifs dès ajout dans le flux JSON.",
-                    style = MaterialTheme.typography.bodyMedium,
+                    text = block.sideHint,
+                    style = MaterialTheme.typography.labelSmall,
                     color = Color(0xFF94A3B8)
                 )
+            }
+        }
+
+        if (block.slots.isEmpty()) {
+            Text(
+                text = "En attente des créneaux météo dans le JSON",
+                style = MaterialTheme.typography.bodySmall,
+                color = Color(0xFF94A3B8)
+            )
+        } else {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                for (slot in block.slots.take(4)) {
+                    Card(
+                        modifier = Modifier.weight(1f),
+                        colors = CardDefaults.cardColors(containerColor = Color(0xFF1E293B))
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(8.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                text = slot.hour,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = Color(0xFFCBD5E1),
+                                maxLines = 1
+                            )
+                            Text(
+                                text = slot.tempC,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = Color(0xFF38BDF8),
+                                maxLines = 1
+                            )
+                            val sub = listOfNotNull(
+                                slot.rainPct.takeIf { it.isNotBlank() },
+                                slot.windKmh.takeIf { it.isNotBlank() }
+                            ).joinToString(" • ")
+                            if (sub.isNotBlank()) {
+                                Text(
+                                    text = sub,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color(0xFF94A3B8),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                }
             }
         }
     }
@@ -328,6 +527,7 @@ private fun HealthColumn(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
                 )
+                Spacer(Modifier.width(6.dp))
                 Text(
                     text = "Dernier relevé",
                     style = MaterialTheme.typography.labelMedium,
@@ -389,14 +589,25 @@ private fun HealthColumn(
 }
 
 @Composable
-private fun ActivitiesColumn(
-    activities: List<ActivityItem>,
-    totalDistanceKm: Double,
-    totalElevationGainM: Int,
+private fun DisciplinesColumn(
+    disciplines: List<DisciplineSummary>,
     modifier: Modifier = Modifier
 ) {
-    Card(
+    Column(
         modifier = modifier,
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        for (disc in disciplines) {
+            DisciplineCard(discipline = disc)
+        }
+    }
+}
+
+@Composable
+private fun DisciplineCard(discipline: DisciplineSummary) {
+    val latest = discipline.latestActivity
+    Card(
+        modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = Color(0xFF162033))
     ) {
         Column(
@@ -408,96 +619,151 @@ private fun ActivitiesColumn(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = "Activités (${activities.size})",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = Color(0xFF38BDF8),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
-                Text(
-                    text = "Tout sport",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = Color(0xFF94A3B8),
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-
-            HorizontalDivider(color = Color(0xFF26354D))
-
-            if (activities.isNotEmpty()) {
-                val distFormatted = String.format(Locale.FRANCE, "%.1f km", totalDistanceKm)
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(containerColor = Color(0xFF0F172A))
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(10.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = discipline.title,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color(0xFF38BDF8),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    if (discipline.subtitle.isNotBlank()) {
+                        Text(
+                            text = discipline.subtitle,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color(0xFF94A3B8),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+                if (discipline.badgeValue.isNotBlank()) {
+                    Spacer(Modifier.width(8.dp))
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = Color(0xFF1E293B))
                     ) {
                         Text(
-                            text = "Cumul : $distFormatted",
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = Color.White
-                        )
-                        Text(
-                            text = "D+ : ${totalElevationGainM}m",
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = Color(0xFF38BDF8)
+                            text = discipline.badgeValue,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = Color.White,
+                            maxLines = 1,
+                            softWrap = false
                         )
                     }
                 }
             }
 
-            if (activities.isEmpty()) {
-                Text(
-                    text = "Aucune activité récente",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = Color(0xFF94A3B8)
-                )
-            } else {
-                for (act in activities.take(6)) {
-                    val details = buildList {
-                        if (act.date.isNotBlank()) add(act.date)
-                        if (act.distanceKm.isNotBlank()) add("${act.distanceKm} km")
-                        if (act.pace.isNotBlank()) add(act.pace)
-                        if (act.elevationGainM.isNotBlank() && act.elevationGainM != "0") {
-                            add("D+${act.elevationGainM}m")
-                        }
-                        if (act.avgHrBpm.isNotBlank()) add("${act.avgHrBpm} bpm")
-                    }.joinToString(" • ")
+            HorizontalDivider(color = Color(0xFF26354D))
 
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = CardDefaults.cardColors(containerColor = Color(0xFF1E293B))
+            if (latest != null) {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(containerColor = Color(0xFF1E293B))
+                ) {
+                    Column(
+                        modifier = Modifier.padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        Column(
-                            modifier = Modifier.padding(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
+                        Text(
+                            text = "DERNIÈRE ACTIVITÉ",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFF38BDF8)
+                        )
+                        Text(
+                            text = "Nom : ${latest.title}",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color.White,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        val statsLine = listOfNotNull(
+                            latest.distanceKm.takeIf { it.isNotBlank() && it != "0,00" }?.let { "$it km" },
+                            latest.pace.takeIf { it.isNotBlank() },
+                            latest.speedKmh.takeIf { it.isNotBlank() }?.let { "$it km/h" },
+                            latest.elevationGainM.takeIf { it.isNotBlank() && it != "0" }?.let { "D+ ${it}m" },
+                            latest.avgHrBpm.takeIf { it.isNotBlank() }?.let { "${it} bpm" },
+                            latest.tonnageKg.takeIf { it.isNotBlank() }?.let { "${it} kg" },
+                            latest.caloriesKcal.takeIf { it.isNotBlank() }?.let { "${it} kcal" }
+                        ).joinToString(" • ")
+                        if (statsLine.isNotBlank()) {
                             Text(
-                                text = act.title,
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                color = Color.White
+                                text = statsLine,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Color(0xFFCBD5E1),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
-                            if (details.isNotBlank()) {
-                                Text(
-                                    text = details,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = Color(0xFFCBD5E1)
-                                )
-                            }
                         }
                     }
+                }
+            } else {
+                Text(
+                    text = "Aucune activité enregistrée pour cette discipline",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Color(0xFF94A3B8)
+                )
+            }
+
+            PeriodTotalRow(discipline.monthTotal)
+            PeriodTotalRow(discipline.weekTotal)
+            PeriodTotalRow(discipline.yearTotal)
+        }
+    }
+}
+
+@Composable
+private fun PeriodTotalRow(total: PeriodTotal) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = Color(0xFF0F172A))
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 10.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = total.label,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = Color(0xFF94A3B8),
+                    maxLines = 1
+                )
+                if (total.subLabel.isNotBlank()) {
+                    Text(
+                        text = total.subLabel,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color(0xFF64748B),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+            Spacer(Modifier.width(8.dp))
+            Column(horizontalAlignment = Alignment.End) {
+                Text(
+                    text = total.primaryValue,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color.White,
+                    maxLines = 1,
+                    softWrap = false
+                )
+                if (total.secondaryValue.isNotBlank()) {
+                    Text(
+                        text = total.secondaryValue,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = Color(0xFF38BDF8),
+                        maxLines = 1,
+                        softWrap = false
+                    )
                 }
             }
         }
@@ -528,6 +794,7 @@ private fun MetricRowCard(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f)
             )
+            Spacer(Modifier.width(8.dp))
             Text(
                 text = value,
                 style = MaterialTheme.typography.bodyMedium,
