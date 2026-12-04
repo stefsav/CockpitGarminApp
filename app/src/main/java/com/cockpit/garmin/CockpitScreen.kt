@@ -34,6 +34,9 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import kotlinx.coroutines.delay
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 @Composable
 fun CockpitScreen(
@@ -67,20 +70,25 @@ fun CockpitScreen(
     }
 
     val payload = state.payload
-    val lines = payload.summaryText
-        .lines()
-        .map { it.trim() }
-        .filter { it.isNotEmpty() }
+    val health = payload.health
+    val activities = payload.activities
+    val hasAnyData = payload.rawJson.isNotBlank() ||
+        health.date.isNotBlank() ||
+        health.sleepHours.isNotBlank() ||
+        activities.isNotEmpty()
 
-    val healthLines = lines.filter { it.startsWith("Santé") }
-    val activityLines = lines.filter { !it.startsWith("Santé") }
+    val todayFormatted = remember {
+        SimpleDateFormat("EEEE d MMMM yyyy", Locale.FRANCE)
+            .format(Date())
+            .replaceFirstChar { it.uppercase(Locale.FRANCE) }
+    }
 
     Column(
         modifier = modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+            .padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -123,7 +131,7 @@ fun CockpitScreen(
             }
         }
 
-        if (state.isLoading && lines.isEmpty()) {
+        if (state.isLoading && !hasAnyData) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -136,7 +144,7 @@ fun CockpitScreen(
             }
         }
 
-        if (lines.isEmpty()) {
+        if (!hasAnyData) {
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 colors = CardDefaults.cardColors(containerColor = Color(0xFF162033))
@@ -150,22 +158,40 @@ fun CockpitScreen(
         } else {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.Top
             ) {
-                SummarySectionCard(
-                    title = "Santé & Biométrie",
-                    subtitle = "Dernier relevé",
-                    items = healthLines,
-                    emptyText = "Aucune donnée santé",
-                    modifier = Modifier.weight(1f)
+                LeftContextColumn(
+                    todayLabel = todayFormatted,
+                    healthDate = health.date,
+                    activitiesCount = activities.size,
+                    modifier = Modifier.weight(0.85f)
                 )
-                SummarySectionCard(
-                    title = "Activités (${activityLines.size})",
-                    subtitle = "Tout sport",
-                    items = activityLines,
-                    emptyText = "Aucune activité récente",
-                    modifier = Modifier.weight(1.5f)
+
+                HealthColumn(
+                    health = health,
+                    modifier = Modifier.weight(1.25f)
+                )
+
+                ActivitiesColumn(
+                    activities = activities,
+                    totalDistanceKm = payload.totalDistanceKm,
+                    totalElevationGainM = payload.totalElevationGainM,
+                    modifier = Modifier.weight(1.3f)
+                )
+            }
+        }
+
+        if (payload.summaryText.startsWith("Erreur")) {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = Color(0xFF3B1A22))
+            ) {
+                Text(
+                    text = payload.summaryText,
+                    modifier = Modifier.padding(12.dp),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Color(0xFFFECACA)
                 )
             }
         }
@@ -200,11 +226,84 @@ fun CockpitScreen(
 }
 
 @Composable
-private fun SummarySectionCard(
-    title: String,
-    subtitle: String,
-    items: List<String>,
-    emptyText: String,
+private fun LeftContextColumn(
+    todayLabel: String,
+    healthDate: String,
+    activitiesCount: Int,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier,
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(containerColor = Color(0xFF162033))
+        ) {
+            Column(
+                modifier = Modifier.padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = "Aujourd'hui",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color(0xFF38BDF8),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                HorizontalDivider(color = Color(0xFF26354D))
+                Text(
+                    text = todayLabel,
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = FontWeight.Medium,
+                    color = Color.White
+                )
+                if (healthDate.isNotBlank()) {
+                    Text(
+                        text = "Relevé Garmin : $healthDate",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color(0xFF94A3B8)
+                    )
+                }
+                Text(
+                    text = "Séances chargées : $activitiesCount",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Color(0xFF94A3B8)
+                )
+            }
+        }
+
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(containerColor = Color(0xFF162033))
+        ) {
+            Column(
+                modifier = Modifier.padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = "Météo & Repères",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color(0xFF38BDF8),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                HorizontalDivider(color = Color(0xFF26354D))
+                Text(
+                    text = "Emplacement prêt pour la météo et les objectifs dès ajout dans le flux JSON.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Color(0xFF94A3B8)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun HealthColumn(
+    health: HealthSnapshot,
     modifier: Modifier = Modifier
 ) {
     Card(
@@ -221,7 +320,7 @@ private fun SummarySectionCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = title,
+                    text = "Santé & Biométrie",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
                     color = Color(0xFF38BDF8),
@@ -230,7 +329,7 @@ private fun SummarySectionCard(
                     modifier = Modifier.weight(1f)
                 )
                 Text(
-                    text = subtitle,
+                    text = "Dernier relevé",
                     style = MaterialTheme.typography.labelMedium,
                     color = Color(0xFF94A3B8),
                     maxLines = 1,
@@ -241,27 +340,202 @@ private fun SummarySectionCard(
 
             HorizontalDivider(color = Color(0xFF26354D))
 
-            if (items.isEmpty()) {
+            val metrics = buildList {
+                if (health.weightKg.isNotBlank()) add("Poids" to "${health.weightKg} kg")
+                if (health.bodyFatPct.isNotBlank()) add("Masse grasse" to "${health.bodyFatPct} %")
+                if (health.restingHrBpm.isNotBlank()) add("FC repos" to "${health.restingHrBpm} bpm")
+                if (health.hrvMs.isNotBlank()) {
+                    val vfcText = if (health.hrvStatus.isNotBlank()) {
+                        "${health.hrvMs} ms (${health.hrvStatus})"
+                    } else {
+                        "${health.hrvMs} ms"
+                    }
+                    add("VFC" to vfcText)
+                }
+                if (health.bodyBattery.isNotBlank()) add("Body Battery" to health.bodyBattery)
+                if (health.stress.isNotBlank()) add("Stress" to health.stress)
+                if (health.sleepHours.isNotBlank()) {
+                    val sleepText = if (health.sleepScore.isNotBlank()) {
+                        "${health.sleepHours}h (score ${health.sleepScore})"
+                    } else {
+                        "${health.sleepHours}h"
+                    }
+                    add("Sommeil" to sleepText)
+                }
+                if (health.steps.isNotBlank()) add("Pas" to health.steps)
+                if (health.caloriesKcal.isNotBlank()) add("Calories" to "${health.caloriesKcal} kcal")
+                if (health.hydrationL.isNotBlank()) add("Hydratation" to "${health.hydrationL} L")
+                if (health.bloodPressure.isNotBlank()) add("Tension" to health.bloodPressure)
+                if (health.floorsClimbed.isNotBlank()) add("Étages" to health.floorsClimbed)
+                if (health.vo2Max.isNotBlank()) add("VO2 max" to health.vo2Max)
+                if (health.fitnessAge.isNotBlank()) add("Âge physique" to health.fitnessAge)
+                if (health.enduranceScore.isNotBlank()) add("Score endurance" to health.enduranceScore)
+                if (health.hillScore.isNotBlank()) add("Score montée" to health.hillScore)
+            }
+
+            if (metrics.isEmpty()) {
                 Text(
-                    text = emptyText,
+                    text = "Aucune donnée santé",
                     style = MaterialTheme.typography.bodyMedium,
                     color = Color(0xFF94A3B8)
                 )
             } else {
-                for (line in items) {
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = CardDefaults.cardColors(containerColor = Color(0xFF1E293B))
+                for ((label, value) in metrics) {
+                    MetricRowCard(label = label, value = value)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ActivitiesColumn(
+    activities: List<ActivityItem>,
+    totalDistanceKm: Double,
+    totalElevationGainM: Int,
+    modifier: Modifier = Modifier
+) {
+    Card(
+        modifier = modifier,
+        colors = CardDefaults.cardColors(containerColor = Color(0xFF162033))
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Activités (${activities.size})",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color(0xFF38BDF8),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                Text(
+                    text = "Tout sport",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = Color(0xFF94A3B8),
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            HorizontalDivider(color = Color(0xFF26354D))
+
+            if (activities.isNotEmpty()) {
+                val distFormatted = String.format(Locale.FRANCE, "%.1f km", totalDistanceKm)
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(containerColor = Color(0xFF0F172A))
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(10.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Text(
-                            text = line,
-                            modifier = Modifier.padding(12.dp),
+                            text = "Cumul : $distFormatted",
                             style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold,
                             color = Color.White
+                        )
+                        Text(
+                            text = "D+ : ${totalElevationGainM}m",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color(0xFF38BDF8)
                         )
                     }
                 }
             }
+
+            if (activities.isEmpty()) {
+                Text(
+                    text = "Aucune activité récente",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Color(0xFF94A3B8)
+                )
+            } else {
+                for (act in activities.take(6)) {
+                    val details = buildList {
+                        if (act.date.isNotBlank()) add(act.date)
+                        if (act.distanceKm.isNotBlank()) add("${act.distanceKm} km")
+                        if (act.pace.isNotBlank()) add(act.pace)
+                        if (act.elevationGainM.isNotBlank() && act.elevationGainM != "0") {
+                            add("D+${act.elevationGainM}m")
+                        }
+                        if (act.avgHrBpm.isNotBlank()) add("${act.avgHrBpm} bpm")
+                    }.joinToString(" • ")
+
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = CardDefaults.cardColors(containerColor = Color(0xFF1E293B))
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                text = act.title,
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color.White
+                            )
+                            if (details.isNotBlank()) {
+                                Text(
+                                    text = details,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = Color(0xFFCBD5E1)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MetricRowCard(
+    label: String,
+    value: String
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = Color(0xFF1E293B))
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.bodyMedium,
+                color = Color(0xFF94A3B8),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+            Text(
+                text = value,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = Color.White,
+                maxLines = 1,
+                softWrap = false
+            )
         }
     }
 }
