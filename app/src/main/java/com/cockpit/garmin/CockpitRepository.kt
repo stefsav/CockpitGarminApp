@@ -71,25 +71,22 @@ class CockpitRepository(private val context: Context) {
         val health = parseHealthSnapshot(santeArr)
 
         val runActs = parseActivitiesFromKey(root, listOf("Course", "course", "courses", "runs"))
-            .filter { !isExplicitNonRun(it) }
-            .sortedByDescending { it.date }
+            .sortedByChronologyDesc()
 
         val bikeActs = parseActivitiesFromKey(root, listOf("Vélo", "Velo", "vélo", "velo", "bike"))
-            .filter { isBikeActivity(it) }
-            .sortedByDescending { it.date }
+            .sortedByChronologyDesc()
 
         val strengthActs = parseActivitiesFromKey(root, listOf("Musculation", "musculation", "strength"))
-            .sortedByDescending { it.date }
+            .sortedByChronologyDesc()
 
         val hikeActs = parseActivitiesFromKey(root, listOf("Randonnée", "Randonnee", "randonnée", "randonnee", "Marche", "marche", "hike"))
-            .filter { isHikeActivity(it) }
-            .sortedByDescending { it.date }
+            .sortedByChronologyDesc()
 
         val yogaActs = parseActivitiesFromKey(root, listOf("Yoga", "yoga"))
-            .sortedByDescending { it.date }
+            .sortedByChronologyDesc()
 
         val allActivities = (runActs + bikeActs + strengthActs + hikeActs + yogaActs)
-            .sortedByDescending { it.date }
+            .sortedByChronologyDesc()
 
         val disciplines = listOf(
             buildDisciplineSummary(
@@ -166,27 +163,17 @@ class CockpitRepository(private val context: Context) {
         )
     }
 
-    private fun isBikeActivity(act: ActivityItem): Boolean {
-        val text = "${act.type} ${act.title}".lowercase(Locale.FRANCE)
-        return text.contains("vélo") || text.contains("velo") || text.contains("vtt") ||
-            text.contains("cycl") || text.contains("bike") || text.contains("home trainer")
-    }
-
-    private fun isHikeActivity(act: ActivityItem): Boolean {
-        val type = act.type.lowercase(Locale.FRANCE)
-        val title = act.title.lowercase(Locale.FRANCE)
-        if (type.contains("course") || type.contains("trail") || type.contains("vélo") || type.contains("velo")) {
-            return false
+    private fun List<ActivityItem>.sortedByChronologyDesc(): List<ActivityItem> =
+        sortedWith { a, b ->
+            val da = a.date.parseIsoDateOrNull()
+            val db = b.date.parseIsoDateOrNull()
+            when {
+                da != null && db != null -> db.compareTo(da)
+                da != null -> -1
+                db != null -> 1
+                else -> b.date.compareTo(a.date)
+            }
         }
-        return type.contains("rando") || type.contains("marche") || type.contains("hike") || type.contains("trek") ||
-            title.contains("rando") || title.contains("marche") || title.contains("hike") || title.contains("trek") || title.contains("balade")
-    }
-
-    private fun isExplicitNonRun(act: ActivityItem): Boolean {
-        val type = act.type.lowercase(Locale.FRANCE)
-        return type.contains("vélo") || type.contains("velo") || type.contains("vtt") ||
-            type.contains("rando") || type.contains("marche") || type.contains("yoga") || type.contains("muscu")
-    }
 
     private fun parseActivitiesFromKey(root: JSONObject, keys: List<String>): List<ActivityItem> {
         for (key in keys) {
@@ -224,9 +211,8 @@ class CockpitRepository(private val context: Context) {
             return null
         }
 
-        val denivele = obj.optCleanString("Denivele_m").ifBlank {
-            obj.optCleanString("Denivele_pos_m")
-        }
+        val denivele = obj.optCleanString("Denivele_m")
+            .ifBlank { obj.optCleanString("Denivele_pos_m") }
 
         return ActivityItem(
             date = date,
