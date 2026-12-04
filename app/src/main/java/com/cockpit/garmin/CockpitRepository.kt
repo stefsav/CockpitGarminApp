@@ -16,6 +16,9 @@ import java.util.Locale
 
 class CockpitRepository(private val context: Context) {
 
+    private val displayDateFormatter: DateTimeFormatter =
+        DateTimeFormatter.ofPattern("dd.MM.yyyy")
+
     private val cacheFile: File
         get() = File(context.filesDir, "cockpit_cache.json")
 
@@ -257,7 +260,7 @@ class CockpitRepository(private val context: Context) {
             .ifBlank { obj.optCleanString("Denivele_pos_m") }
 
         val parsedDate = date.parseFlexibleDateOrNull()
-        val formattedDate = parsedDate?.toString() ?: date
+        val formattedDate = parsedDate?.format(displayDateFormatter) ?: date
 
         return ActivityItem(
             date = formattedDate,
@@ -288,7 +291,8 @@ class CockpitRepository(private val context: Context) {
         if (objects.isEmpty()) return HealthSnapshot()
 
         val latest = objects.last()
-        val date = latest.optCleanString("Date")
+        val rawDate = latest.optCleanString("Date")
+        val date = rawDate.parseFlexibleDateOrNull()?.format(displayDateFormatter) ?: rawDate
 
         val sys = latest.optCleanString("Tension_sys").ifBlank { findLatestValue(objects, "Tension_sys") }
         val dia = latest.optCleanString("Tension_dia").ifBlank { findLatestValue(objects, "Tension_dia") }
@@ -391,7 +395,8 @@ class CockpitRepository(private val context: Context) {
 
     private fun parseAgenda(root: JSONObject, fallbackDate: String): AgendaContext {
         val agendaObj = root.optJSONObject("agenda") ?: root.optJSONObject("infos") ?: JSONObject()
-        val dateLabel = agendaObj.optCleanString("date").ifBlank { fallbackDate }
+        val rawDate = agendaObj.optCleanString("date").ifBlank { fallbackDate }
+        val dateLabel = rawDate.parseFlexibleDateOrNull()?.format(displayDateFormatter) ?: rawDate
         val nameDay = agendaObj.optCleanString("fete").ifBlank { root.optCleanString("fete") }
         val holidays = agendaObj.optCleanString("vacances").ifBlank { root.optCleanString("vacances") }
 
@@ -480,14 +485,19 @@ class CockpitRepository(private val context: Context) {
 
     private fun String.parseFlexibleDateOrNull(): LocalDate? {
         if (isBlank()) return null
-        val s = trim()
-        val isoPrefix = s.take(10)
-        runCatching { LocalDate.parse(isoPrefix, DateTimeFormatter.ISO_LOCAL_DATE) }.getOrNull()?.let { return it }
-
-        val slashFormats = listOf("dd/MM/yyyy", "d/M/yyyy", "dd-MM-yyyy", "d-M-yyyy")
-        for (pattern in slashFormats) {
-            runCatching { LocalDate.parse(s.take(10), DateTimeFormatter.ofPattern(pattern)) }
-                .getOrNull()?.let { return it }
+        val prefix = trim().take(10)
+        val patterns = listOf(
+            DateTimeFormatter.ISO_LOCAL_DATE,
+            DateTimeFormatter.ofPattern("yyyy.MM.dd"),
+            DateTimeFormatter.ofPattern("dd.MM.yyyy"),
+            DateTimeFormatter.ofPattern("d.M.yyyy"),
+            DateTimeFormatter.ofPattern("dd/MM/yyyy"),
+            DateTimeFormatter.ofPattern("d/M/yyyy"),
+            DateTimeFormatter.ofPattern("dd-MM-yyyy"),
+            DateTimeFormatter.ofPattern("d-M-yyyy")
+        )
+        for (formatter in patterns) {
+            runCatching { LocalDate.parse(prefix, formatter) }.getOrNull()?.let { return it }
         }
         return null
     }
