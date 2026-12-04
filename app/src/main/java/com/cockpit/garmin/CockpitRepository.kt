@@ -8,6 +8,9 @@ import org.json.JSONObject
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.time.temporal.WeekFields
 import java.util.Locale
 
 class CockpitRepository(private val context: Context) {
@@ -70,11 +73,15 @@ class CockpitRepository(private val context: Context) {
         val activitiesArr = findActivitiesArray(root)
         val activities = parseActivities(activitiesArr)
 
+        val disciplines = buildDisciplines(activities)
+        val agenda = parseAgenda(root, health.date)
+        val (weatherStMaurice, weatherGrasse) = parseWeatherBlocks(root)
+
         val totalDistanceKm = activities.sumOf {
-            it.distanceKm.replace(",", ".").toDoubleOrNull() ?: 0.0
+            it.distanceKm.parseDoubleFrench() ?: 0.0
         }
         val totalElevationGainM = activities.sumOf {
-            it.elevationGainM.replace(",", ".").toDoubleOrNull()?.toInt() ?: 0
+            it.elevationGainM.parseDoubleFrench()?.toInt() ?: 0
         }
 
         val parts = mutableListOf<String>()
@@ -115,6 +122,10 @@ class CockpitRepository(private val context: Context) {
             rawJson = raw,
             health = health,
             activities = activities,
+            disciplines = disciplines,
+            agenda = agenda,
+            weatherSaintMaurice = weatherStMaurice,
+            weatherGrasse = weatherGrasse,
             totalDistanceKm = totalDistanceKm,
             totalElevationGainM = totalElevationGainM
         )
@@ -187,10 +198,12 @@ class CockpitRepository(private val context: Context) {
                     distanceKm = formatDistance(dist),
                     durationSec = obj.optCleanString("Duree_sec"),
                     pace = obj.optCleanString("Allure_moy"),
+                    speedKmh = obj.optCleanString("Vitesse_moy"),
                     elevationGainM = obj.optCleanString("Denivele_m"),
                     avgHrBpm = obj.optCleanString("FC_moy"),
                     maxHrBpm = obj.optCleanString("FC_max"),
                     avgCadence = obj.optCleanString("Cadence_moy"),
+                    tonnageKg = obj.optCleanString("Tonnage_kg"),
                     caloriesKcal = obj.optCleanString("Calories_kcal")
                 )
             )
@@ -198,9 +211,193 @@ class CockpitRepository(private val context: Context) {
         return result
     }
 
+    private fun buildDisciplines(activities: List<ActivityItem>): List<DisciplineSummary> {
+        val configs = listOf(
+            DisciplineConfig("run", "Course à pied", "Route & Trail"),
+            DisciplineConfig("bike", "Vélo", "Route & VTT"),
+            DisciplineConfig("strength", "Musculation", "Renfo & Gainage"),
+            DisciplineConfig("hike", "Randonnée", "Montagne & D+"),
+            DisciplineConfig("yoga", "Yoga", "Souplesse & Flow")
+        )
+
+        val referenceDate = activities.mapNotNull { it.date.parseIsoDateOrNull() }.maxOrNull()
+            ?: LocalDate.now()
+        val weekFields = WeekFields.of(Locale.FRANCE)
+        val refWeek = referenceDate.get(weekFields.weekOfWeekBasedYear())
+        val refWeekYear = referenceDate.get(weekFields.weekBasedYear())
+        val monthLabel = referenceDate.format(DateTimeFormatter.ofPattern("MMMM yyyy", Locale.FRANCE))
+            .replaceFirstChar { it.uppercase(Locale.FRANCE) }
+        val weekLabel = "S$refWeek"
+
+        return configs.map { cfg ->
+            val matching = activities.filter { matchesDiscipline(it, cfg.key) }
+            val latest = matching.firstOrNull()
+
+            val monthActs = matching.filter { act ->
+                val d = act.date.parseIsoDateOrNull() ?: return@filter false
+                d.year == referenceDate.year && d.month == referenceDate.month
+            }
+            val weekActs = matching.filter { act ->
+                val d = act.date.parseIsoDateOrNull() ?: return@filter false
+                d.get(weekFields.weekBasedYear()) == refWeekYear &&
+                    d.get(weekFields.weekOfWeekBasedYear()) == refWeek
+            }
+
+            val isDistanceSport = cfg.key == "run" || cfg.key == "bike" || cfg.key == "hike"
+            val badge = when (cfg.key) {
+                "run" -> latest?.pace?.takeIf { it.isNotBlank() }?.let { "Moy $it/km" } ?: ""
+                "bike" -> latest?.speedKmh?.takeIf { it.isNotBlank() }?.let { "$it km/h" } ?: ""
+                else -> ""
+            }
+
+            fun makeTotal(label: String, subLabel: String, items: List<ActivityItem>): PeriodTotal {
+                return if (isDistanceSport) {
+                    val km = items.sumOf { it.distanceKm.parseDoubleFrench() ?: 0.0 }
+                    PeriodTotal(
+                        label = label,
+                        subLabel = subLabel,
+                        primaryValue = String.format(Locale.FRANCE, "%.1f km", km)
+                    )
+                } else {
+                    val tonnage = items.sumOf { it.tonnageKg.parseDoubleFrench() ?: 0.0 }
+                    val secText = if (tonnage > 0.0) {
+                        String.format(Locale.FRANCE, "%.0f kg", tonnage)
+                    } else {
+                        ""
+                    }
+                    PeriodTotal(
+                        label = label,
+                        subLabel = subLabel,
+                        primaryValue = "${items.size} séances",
+                        secondaryValue = secText
+                    )
+                }
+            }
+
+            DisciplineSummary(
+                key = cfg.key,
+                title = cfg.title,
+                subtitle = cfg.subtitle,
+                badgeValue = badge,
+                latestActivity = latest,
+                monthTotal = makeTotal("MOIS", monthLabel, monthActs),
+                weekTotal = makeTotal("SEMAINE", weekLabel, weekActs),
+                yearTotal = makeTotal("ANNÉE / TOTAL", "Historique", matching)
+            )
+        }
+    }
+
+    private fun matchesDiscipline(act: ActivityItem, key: String): Boolean {
+        val haystack = "${act.type} ${act.title}".lowercase(Locale.FRANCE)
+        return when (key) {
+            "run" -> haystack.contains("course") || haystack.contains("trail") ||
+                haystack.contains("run") || haystack.contains("cap") || haystack.contains("10k") ||
+                haystack.contains("semi") || haystack.contains("marathon")
+            "bike" -> haystack.contains("vélo") || haystack.contains("velo") ||
+                haystack.contains("vtt") || haystack.contains("cycl") || haystack.contains("bike")
+            "strength" -> haystack.contains("muscu") || haystack.contains("renfo") ||
+                haystack.contains("gainage") || haystack.contains("strength") || haystack.contains("fp")
+            "hike" -> haystack.contains("rando") || haystack.contains("marche") ||
+                haystack.contains("hike") || haystack.contains("trek")
+            "yoga" -> haystack.contains("yoga") || haystack.contains("étirement") ||
+                haystack.contains("etirement") || haystack.contains("souplesse")
+            else -> false
+        }
+    }
+
+    private fun parseAgenda(root: JSONObject, fallbackDate: String): AgendaContext {
+        val agendaObj = root.optJSONObject("agenda") ?: root.optJSONObject("infos") ?: JSONObject()
+        val dateLabel = agendaObj.optCleanString("date").ifBlank { fallbackDate }
+        val nameDay = agendaObj.optCleanString("fete").ifBlank { root.optCleanString("fete") }
+        val holidays = agendaObj.optCleanString("vacances").ifBlank { root.optCleanString("vacances") }
+
+        val goalsArr = agendaObj.optJSONArray("objectifs")
+            ?: agendaObj.optJSONArray("courses")
+            ?: root.optJSONArray("objectifs")
+            ?: root.optJSONArray("courses")
+
+        val goals = mutableListOf<RaceGoal>()
+        if (goalsArr != null) {
+            for (i in 0 until goalsArr.length()) {
+                val obj = goalsArr.optJSONObject(i) ?: continue
+                val title = obj.optCleanString("titre").ifBlank { obj.optCleanString("nom") }
+                if (title.isBlank()) continue
+                goals.add(
+                    RaceGoal(
+                        countdown = obj.optCleanString("compte_a_rebours").ifBlank { obj.optCleanString("j_moins") },
+                        indexLabel = "${i + 1} / ${goalsArr.length()}",
+                        title = title,
+                        dateTime = obj.optCleanString("date_heure").ifBlank { obj.optCleanString("date") },
+                        location = obj.optCleanString("lieu"),
+                        description = obj.optCleanString("description")
+                    )
+                )
+            }
+        }
+
+        return AgendaContext(
+            dateLabel = dateLabel,
+            nameDay = nameDay,
+            schoolHolidays = holidays,
+            goals = goals
+        )
+    }
+
+    private fun parseWeatherBlocks(root: JSONObject): Pair<WeatherLocationBlock, WeatherLocationBlock> {
+        val meteoObj = root.optJSONObject("meteo") ?: JSONObject()
+        val stMauriceBlock = parseSingleWeatherBlock(
+            obj = meteoObj.optJSONObject("saint_maurice") ?: meteoObj.optJSONObject("saintMaurice"),
+            defaultCity = "SAINT-MAURICE",
+            sideHint = "Gauche"
+        )
+        val grasseBlock = parseSingleWeatherBlock(
+            obj = meteoObj.optJSONObject("grasse"),
+            defaultCity = "GRASSE",
+            sideHint = "Droite"
+        )
+        return stMauriceBlock to grasseBlock
+    }
+
+    private fun parseSingleWeatherBlock(
+        obj: JSONObject?,
+        defaultCity: String,
+        sideHint: String
+    ): WeatherLocationBlock {
+        if (obj == null) {
+            return WeatherLocationBlock(city = defaultCity, sideHint = sideHint)
+        }
+        val city = obj.optCleanString("ville").ifBlank { defaultCity }.uppercase(Locale.FRANCE)
+        val slotsArr = obj.optJSONArray("creneaux") ?: obj.optJSONArray("horaires") ?: obj.optJSONArray("slots")
+        val slots = mutableListOf<WeatherSlot>()
+        if (slotsArr != null) {
+            for (i in 0 until slotsArr.length()) {
+                val slotObj = slotsArr.optJSONObject(i) ?: continue
+                slots.add(
+                    WeatherSlot(
+                        hour = slotObj.optCleanString("heure"),
+                        tempC = slotObj.optCleanString("temp_c").ifBlank { slotObj.optCleanString("temperature") },
+                        rainPct = slotObj.optCleanString("pluie_pct").ifBlank { slotObj.optCleanString("pluie") },
+                        windKmh = slotObj.optCleanString("vent_kmh").ifBlank { slotObj.optCleanString("vent") },
+                        condition = slotObj.optCleanString("condition").ifBlank { slotObj.optCleanString("icone") }
+                    )
+                )
+            }
+        }
+        return WeatherLocationBlock(city = city, sideHint = sideHint, slots = slots)
+    }
+
     private fun formatDistance(rawDist: String): String {
-        val parsed = rawDist.replace(",", ".").toDoubleOrNull() ?: return rawDist
+        val parsed = rawDist.parseDoubleFrench() ?: return rawDist
         return String.format(Locale.FRANCE, "%.2f", parsed)
+    }
+
+    private fun String.parseDoubleFrench(): Double? =
+        replace(",", ".").replace("[^0-9.-]".toRegex(), "").toDoubleOrNull()
+
+    private fun String.parseIsoDateOrNull(): LocalDate? {
+        if (isBlank()) return null
+        val clean = take(10)
+        return runCatching { LocalDate.parse(clean, DateTimeFormatter.ISO_LOCAL_DATE) }.getOrNull()
     }
 
     private fun JSONObject.optCleanString(key: String): String {
@@ -222,4 +419,10 @@ class CockpitRepository(private val context: Context) {
         }
         return null
     }
+
+    private data class DisciplineConfig(
+        val key: String,
+        val title: String,
+        val subtitle: String
+    )
 }
