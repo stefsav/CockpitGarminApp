@@ -69,23 +69,28 @@ class CockpitRepository(private val context: Context) {
             )
         }
 
-        val santeArr = findJsonArrayByNormalizedKey(root, setOf("sante"))
+        val santeArr = findJsonArrayByNormalizedPredicate(root) { it == "sante" }
         val health = parseHealthSnapshot(santeArr)
 
-        val runActs = parseActivitiesFromNormalizedKeys(root, setOf("course", "courses", "runs"))
-            .sortedByLatestFirst()
+        val runActs = parseActivitiesMatching(root) { n ->
+            n == "course" || n == "courses" || n == "runs" || n.startsWith("course")
+        }.sortedByLatestFirst()
 
-        val bikeActs = parseActivitiesFromNormalizedKeys(root, setOf("velo", "bike", "cyclisme", "vtt"))
-            .sortedByLatestFirst()
+        val bikeActs = parseActivitiesMatching(root) { n ->
+            n == "velo" || n == "bike" || n == "cyclisme" || n == "vtt" || n.startsWith("velo")
+        }.sortedByLatestFirst()
 
-        val strengthActs = parseActivitiesFromNormalizedKeys(root, setOf("musculation", "strength", "renfo", "renforcement"))
-            .sortedByLatestFirst()
+        val strengthActs = parseActivitiesMatching(root) { n ->
+            n.startsWith("muscu") || n.startsWith("renfo") || n == "strength"
+        }.sortedByLatestFirst()
 
-        val hikeActs = parseActivitiesFromNormalizedKeys(root, setOf("randonnee", "randonnees", "marche", "hike", "trek"))
-            .sortedByLatestFirst()
+        val hikeActs = parseActivitiesMatching(root) { n ->
+            n.startsWith("rando") || n.startsWith("marche") || n == "hike" || n == "trek"
+        }.sortedByLatestFirst()
 
-        val yogaActs = parseActivitiesFromNormalizedKeys(root, setOf("yoga"))
-            .sortedByLatestFirst()
+        val yogaActs = parseActivitiesMatching(root) { n ->
+            n == "yoga" || n.startsWith("yoga")
+        }.sortedByLatestFirst()
 
         val allActivities = (runActs + bikeActs + strengthActs + hikeActs + yogaActs)
             .sortedByLatestFirst()
@@ -170,11 +175,14 @@ class CockpitRepository(private val context: Context) {
         return temp.replace("\\p{Mn}+".toRegex(), "")
     }
 
-    private fun findJsonArrayByNormalizedKey(root: JSONObject, targetNormalizedKeys: Set<String>): JSONArray? {
+    private fun findJsonArrayByNormalizedPredicate(
+        root: JSONObject,
+        predicate: (String) -> Boolean
+    ): JSONArray? {
         val iterator = root.keys()
         while (iterator.hasNext()) {
             val k = iterator.next()
-            if (normalizeKey(k) in targetNormalizedKeys) {
+            if (predicate(normalizeKey(k))) {
                 val arr = root.optJSONArray(k)
                 if (arr != null) return arr
             }
@@ -182,11 +190,14 @@ class CockpitRepository(private val context: Context) {
         return null
     }
 
-    private fun parseActivitiesFromNormalizedKeys(root: JSONObject, targetNormalizedKeys: Set<String>): List<ActivityItem> {
+    private fun parseActivitiesMatching(
+        root: JSONObject,
+        predicate: (String) -> Boolean
+    ): List<ActivityItem> {
         val iterator = root.keys()
         while (iterator.hasNext()) {
             val k = iterator.next()
-            if (normalizeKey(k) in targetNormalizedKeys) {
+            if (predicate(normalizeKey(k))) {
                 val arr = root.optJSONArray(k)
                 if (arr != null && arr.length() > 0) {
                     val parsed = parseActivityArray(arr)
