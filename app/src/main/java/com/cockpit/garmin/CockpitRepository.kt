@@ -1,714 +1,958 @@
 package com.cockpit.garmin
 
-import android.Manifest
-import android.content.Context
-import android.content.pm.PackageManager
-import android.location.Location
-import android.location.LocationManager
-import androidx.core.content.ContextCompat
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
-import org.json.JSONArray
-import org.json.JSONObject
-import java.io.File
-import java.net.HttpURLConnection
-import java.net.URL
-import java.net.URLEncoder
-import java.text.Normalizer
-import java.time.LocalDate
-import java.time.LocalDateTime
-import java.time.format.DateTimeFormatter
-import java.time.temporal.WeekFields
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import kotlinx.coroutines.delay
+import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
-import kotlin.math.roundToInt
 
-class CockpitRepository(private val context: Context) {
+@Composable
+fun CockpitScreen(
+    viewModel: CockpitViewModel,
+    endpointUrl: String,
+    autoRefreshMinutes: Long = 15L,
+    modifier: Modifier = Modifier
+) {
+    val state by viewModel.uiState.collectAsState()
+    var showRawJson by remember { mutableStateOf(false) }
+    val lifecycleOwner = LocalLifecycleOwner.current
 
-    private val displayDateFormatter: DateTimeFormatter =
-        DateTimeFormatter.ofPattern("dd.MM.yyyy")
-
-    private val prefs = context.getSharedPreferences("cockpit_prefs", Context.MODE_PRIVATE)
-
-    private val cacheFile: File
-        get() = File(context.filesDir, "cockpit_cache.json")
-
-    fun getSelectedSecondCity(): String =
-        prefs.getString("selected_weather_city", "Grasse")?.trim().orEmpty().ifBlank { "Grasse" }
-
-    fun setSelectedSecondCity(city: String) {
-        val clean = city.trim().ifBlank { "Grasse" }
-        prefs.edit().putString("selected_weather_city", clean).apply()
-    }
-
-    fun loadCached(): CockpitPayload? {
-        if (!cacheFile.exists()) return null
-        return runCatching {
-            val text = cacheFile.readText()
-            parsePayload(text, enrichWithOpenMeteo = false)
-        }.getOrNull()
-    }
-
-    suspend fun fetchAndCache(endpointUrl: String): Result<CockpitPayload> =
-        withContext(Dispatchers.IO) {
-            runCatching {
-                val conn = (URL(endpointUrl).openConnection() as HttpURLConnection).apply {
-                    requestMethod = "GET"
-                    connectTimeout = 15000
-                    readTimeout = 20000
-                    instanceFollowRedirects = true
-                }
-                val body = conn.inputStream.bufferedReader().use { it.readText() }
-                conn.disconnect()
-                if (cacheFile.exists()) cacheFile.delete()
-                cacheFile.writeText(body)
-                parsePayload(body, enrichWithOpenMeteo = true)
+    DisposableEffect(lifecycleOwner, endpointUrl) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME && endpointUrl.isNotBlank()) {
+                viewModel.refresh(endpointUrl)
             }
         }
-
-    private fun parsePayload(raw: String, enrichWithOpenMeteo: Boolean): CockpitPayload {
-        val trimmed = raw.trim()
-        if (trimmed.isEmpty()) {
-            return CockpitPayload(
-                summaryText = "Réponse vide",
-                rawJson = ""
-            )
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
         }
-
-        val root = runCatching {
-            if (trimmed.startsWith("{")) JSONObject(trimmed) else null
-        }.getOrNull()
-
-        if (root == null) {
-            val countInfo = if (trimmed.startsWith("[")) {
-                "Données reçues (${JSONArray(trimmed).length()} éléments)"
-            } else {
-                "Données reçues"
-            }
-            return CockpitPayload(
-                summaryText = countInfo,
-                rawJson = raw
-            )
-        }
-
-        val santeArr = findJsonArrayByNormalizedPredicate(root) { it == "sante" }
-        val health = parseHealthSnapshot(santeArr)
-
-        val runActs = parseActivitiesMatching(root) { n ->
-            n == "course" || n == "courses" || n == "runs" || n.startsWith("course")
-        }.sortedByLatestFirst()
-
-        val bikeActs = parseActivitiesMatching(root) { n ->
-            n == "velo" || n == "bike" || n == "cyclisme" || n == "vtt" || n.startsWith("velo")
-        }.sortedByLatestFirst()
-
-        val strengthActs = parseActivitiesMatching(root) { n ->
-            n.startsWith("muscu") || n.startsWith("renfo") || n == "strength"
-        }.sortedByLatestFirst()
-
-        val hikeActs = parseActivitiesMatching(root) { n ->
-            n.startsWith("rando") || n.startsWith("marche") || n == "hike" || n == "trek"
-        }.sortedByLatestFirst()
-
-        val yogaActs = parseActivitiesMatching(root) { n ->
-            n == "yoga" || n.startsWith("yoga")
-        }.sortedByLatestFirst()
-
-        val allActivities = (runActs + bikeActs + strengthActs + hikeActs + yogaActs)
-            .sortedByLatestFirst()
-
-        val disciplines = listOf(
-            buildDisciplineSummary(
-                key = "run",
-                title = "Course à pied",
-                subtitle = "Route & Trail",
-                items = runActs,
-                isDistanceSport = true,
-                badge = runActs.firstOrNull()?.pace?.takeIf { it.isNotBlank() }?.let { "Moy $it/km" } ?: ""
-            ),
-            buildDisciplineSummary(
-                key = "bike",
-                title = "Vélo",
-                subtitle = "Route & VTT",
-                items = bikeActs,
-                isDistanceSport = true,
-                badge = bikeActs.firstOrNull()?.speedKmh?.takeIf { it.isNotBlank() }?.let { "$it km/h" } ?: ""
-            ),
-            buildDisciplineSummary(
-                key = "strength",
-                title = "Musculation",
-                subtitle = "Renfo & Gainage",
-                items = strengthActs,
-                isDistanceSport = false,
-                badge = ""
-            ),
-            buildDisciplineSummary(
-                key = "hike",
-                title = "Randonnée",
-                subtitle = "Montagne & D+",
-                items = hikeActs,
-                isDistanceSport = true,
-                badge = ""
-            ),
-            buildDisciplineSummary(
-                key = "yoga",
-                title = "Yoga",
-                subtitle = "Souplesse & Flow",
-                items = yogaActs,
-                isDistanceSport = false,
-                badge = ""
-            )
-        )
-
-        val agenda = parseAgenda(root, health.date)
-        val (fallbackStMaurice, fallbackGrasse) = parseWeatherBlocks(root)
-
-        val (weatherPos, weatherSecond) = if (enrichWithOpenMeteo) {
-            fetchOpenMeteoPair(fallbackStMaurice, fallbackGrasse)
-        } else {
-            fallbackStMaurice to fallbackGrasse
-        }
-
-        val totalDistanceKm = allActivities.sumOf {
-            it.distanceKm.parseDoubleFrench() ?: 0.0
-        }
-        val totalElevationGainM = allActivities.sumOf {
-            it.elevationGainM.parseDoubleFrench()?.toInt() ?: 0
-        }
-
-        val summary = buildString {
-            if (health.date.isNotBlank()) append("Santé (${health.date}) • ")
-            append(
-                "Course: ${runActs.size}, Vélo: ${bikeActs.size}, " +
-                    "Muscu: ${strengthActs.size}, Rando: ${hikeActs.size}, Yoga: ${yogaActs.size}"
-            )
-        }
-
-        return CockpitPayload(
-            summaryText = summary,
-            rawJson = raw,
-            health = health,
-            activities = allActivities,
-            disciplines = disciplines,
-            agenda = agenda,
-            weatherSaintMaurice = weatherPos,
-            weatherGrasse = weatherSecond,
-            totalDistanceKm = totalDistanceKm,
-            totalElevationGainM = totalElevationGainM
-        )
     }
 
-    private fun fetchOpenMeteoPair(
-        fallbackFirst: WeatherLocationBlock,
-        fallbackSecond: WeatherLocationBlock
-    ): Pair<WeatherLocationBlock, WeatherLocationBlock> {
-        val loc = getBestDeviceLocation()
-        val firstBlock = if (loc != null) {
-            val cityLabel = reverseGeocodeCity(loc.latitude, loc.longitude)
-                ?.uppercase(Locale.FRANCE)
-                ?: "POSITION GPS"
-            fetchOpenMeteoForecast(
-                lat = loc.latitude,
-                lon = loc.longitude,
-                cityLabel = cityLabel,
-                sideHint = "Gauche"
-            ) ?: fallbackFirst.copy(sideHint = "Gauche")
-        } else {
-            fetchOpenMeteoForecast(
-                lat = 48.8178,
-                lon = 2.4356,
-                cityLabel = "SAINT-MAURICE",
-                sideHint = "Gauche"
-            ) ?: fallbackFirst.copy(sideHint = "Gauche")
+    LaunchedEffect(endpointUrl, autoRefreshMinutes) {
+        if (endpointUrl.isBlank() || autoRefreshMinutes <= 0L) return@LaunchedEffect
+        while (true) {
+            delay(autoRefreshMinutes * 60_000L)
+            viewModel.refresh(endpointUrl)
         }
-
-        val chosenCity = getSelectedSecondCity()
-        val geocoded = geocodeCity(chosenCity)
-        val secondBlock = if (geocoded != null) {
-            fetchOpenMeteoForecast(
-                lat = geocoded.lat,
-                lon = geocoded.lon,
-                cityLabel = geocoded.name.uppercase(Locale.FRANCE),
-                sideHint = "Droite"
-            ) ?: fallbackSecond.copy(sideHint = "Droite")
-        } else {
-            fallbackSecond.copy(sideHint = "Droite")
-        }
-
-        return firstBlock to secondBlock
     }
 
-    private fun getBestDeviceLocation(): Location? {
-        val hasFine = ContextCompat.checkSelfPermission(
-            context,
-            Manifest.permission.ACCESS_FINE_LOCATION
-        ) == PackageManager.PERMISSION_GRANTED
-        val hasCoarse = ContextCompat.checkSelfPermission(
-            context,
-            Manifest.permission.ACCESS_COARSE_LOCATION
-        ) == PackageManager.PERMISSION_GRANTED
-        if (!hasFine && !hasCoarse) return null
+    val payload = state.payload
+    val health = payload.health
+    val activities = payload.activities
+    val hasAnyData = payload.rawJson.isNotBlank() ||
+        health.date.isNotBlank() ||
+        health.sleepHours.isNotBlank() ||
+        activities.isNotEmpty() ||
+        payload.disciplines.isNotEmpty()
 
-        val lm = context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager ?: return null
-        val providers = listOf(
-            LocationManager.GPS_PROVIDER,
-            LocationManager.NETWORK_PROVIDER,
-            LocationManager.PASSIVE_PROVIDER
-        )
-        var best: Location? = null
-        for (p in providers) {
-            val l = runCatching { lm.getLastKnownLocation(p) }.getOrNull() ?: continue
-            if (best == null || l.time > best.time) {
-                best = l
-            }
-        }
-        return best
-    }
-
-    private data class GeocodedPlace(
-        val name: String,
-        val lat: Double,
-        val lon: Double
-    )
-
-    private fun geocodeCity(city: String): GeocodedPlace? {
-        val encoded = URLEncoder.encode(city.trim(), "UTF-8")
-        val url = "https://geocoding-api.open-meteo.com/v1/search?name=$encoded&count=1&language=fr&format=json"
-        val jsonText = httpGetText(url) ?: return null
-        val root = runCatching { JSONObject(jsonText) }.getOrNull() ?: return null
-        val results = root.optJSONArray("results") ?: return null
-        if (results.length() == 0) return null
-        val first = results.optJSONObject(0) ?: return null
-        val lat = first.optDouble("latitude", Double.NaN)
-        val lon = first.optDouble("longitude", Double.NaN)
-        if (lat.isNaN() || lon.isNaN()) return null
-        val name = first.optCleanString("name").ifBlank { city }
-        return GeocodedPlace(name = name, lat = lat, lon = lon)
-    }
-
-    private fun reverseGeocodeCity(lat: Double, lon: Double): String? {
-        val url = "https://geocoding-api.open-meteo.com/v1/reverse?latitude=$lat&longitude=$lon&count=1&language=fr&format=json"
-        val jsonText = httpGetText(url) ?: return null
-        val root = runCatching { JSONObject(jsonText) }.getOrNull() ?: return null
-        val results = root.optJSONArray("results") ?: return null
-        if (results.length() == 0) return null
-        return results.optJSONObject(0)?.optCleanString("name")?.takeIf { it.isNotBlank() }
-    }
-
-    private fun fetchOpenMeteoForecast(
-        lat: Double,
-        lon: Double,
-        cityLabel: String,
-        sideHint: String
-    ): WeatherLocationBlock? {
-        val url =
-            "https://api.open-meteo.com/v1/forecast?latitude=$lat&longitude=$lon" +
-                "&hourly=temperature_2m,precipitation_probability,wind_speed_10m,weather_code" +
-                "&timezone=Europe%2FParis&forecast_days=2"
-        val jsonText = httpGetText(url) ?: return null
-        val root = runCatching { JSONObject(jsonText) }.getOrNull() ?: return null
-        val hourly = root.optJSONObject("hourly") ?: return null
-
-        val times = hourly.optJSONArray("time") ?: return null
-        val temps = hourly.optJSONArray("temperature_2m")
-        val rains = hourly.optJSONArray("precipitation_probability")
-        val winds = hourly.optJSONArray("wind_speed_10m")
-        val codes = hourly.optJSONArray("weather_code")
-
-        val now = LocalDateTime.now()
-        val slots = mutableListOf<WeatherSlot>()
-
-        for (i in 0 until times.length()) {
-            val isoTime = times.optString(i, "")
-            val dt = runCatching { LocalDateTime.parse(isoTime, DateTimeFormatter.ISO_LOCAL_DATE_TIME) }.getOrNull()
-            if (dt != null && dt.isBefore(now.minusMinutes(10))) continue
-
-            val hourLabel = dt?.let { String.format(Locale.FRANCE, "%02dh", it.hour) }
-                ?: (isoTime.takeLast(5).take(2) + "h")
-            val tempVal = temps?.optDouble(i, Double.NaN)?.takeIf { !it.isNaN() }
-                ?.let { "${it.roundToInt()}°C" } ?: ""
-            val rainVal = rains?.optDouble(i, Double.NaN)?.takeIf { !it.isNaN() }
-                ?.let { "${it.roundToInt()}%" } ?: ""
-            val windVal = winds?.optDouble(i, Double.NaN)?.takeIf { !it.isNaN() }
-                ?.let { "${it.roundToInt()} km/h" } ?: ""
-            val wCode = codes?.optInt(i, -1) ?: -1
-            val condIcon = wmoCodeToIcon(wCode)
-
-            slots.add(
-                WeatherSlot(
-                    hour = hourLabel,
-                    tempC = tempVal,
-                    rainPct = rainVal,
-                    windKmh = windVal,
-                    condition = condIcon
-                )
-            )
-            if (slots.size >= 2) break
-        }
-
-        if (slots.isEmpty()) return null
-        return WeatherLocationBlock(
-            city = cityLabel,
-            sideHint = sideHint,
-            slots = slots
-        )
-    }
-
-    private fun wmoCodeToIcon(code: Int): String = when (code) {
-        0 -> "☀️"
-        1, 2 -> "🌤️"
-        3 -> "☁️"
-        45, 48 -> "🌫️"
-        51, 53, 55, 56, 57 -> "🌦️"
-        61, 63, 65, 66, 67, 80, 81, 82 -> "🌧️"
-        71, 73, 75, 77, 85, 86 -> "❄️"
-        95, 96, 99 -> "⛈️"
-        else -> "🌤️"
-    }
-
-    private fun httpGetText(urlStr: String): String? = runCatching {
-        val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
-            requestMethod = "GET"
-            connectTimeout = 8000
-            readTimeout = 10000
-            instanceFollowRedirects = true
-        }
-        val text = conn.inputStream.bufferedReader().use { it.readText() }
-        conn.disconnect()
-        text
-    }.getOrNull()
-
-    private fun normalizeKey(key: String): String {
-        val temp = Normalizer.normalize(key.lowercase(Locale.FRANCE).trim(), Normalizer.Form.NFD)
-        return temp.replace("\\p{Mn}+".toRegex(), "")
-    }
-
-    private fun findJsonArrayByNormalizedPredicate(
-        root: JSONObject,
-        predicate: (String) -> Boolean
-    ): JSONArray? {
-        val iterator = root.keys()
-        while (iterator.hasNext()) {
-            val k = iterator.next()
-            if (predicate(normalizeKey(k))) {
-                val arr = root.optJSONArray(k)
-                if (arr != null) return arr
-            }
-        }
-        return null
-    }
-
-    private fun parseActivitiesMatching(
-        root: JSONObject,
-        predicate: (String) -> Boolean
-    ): List<ActivityItem> {
-        val iterator = root.keys()
-        while (iterator.hasNext()) {
-            val k = iterator.next()
-            if (predicate(normalizeKey(k))) {
-                val arr = root.optJSONArray(k)
-                if (arr != null && arr.length() > 0) {
-                    val parsed = parseActivityArray(arr)
-                    if (parsed.isNotEmpty()) return parsed
-                }
-                val obj = root.optJSONObject(k)
-                if (obj != null) {
-                    val item = parseSingleActivityObject(obj, 0)
-                    if (item != null) return listOf(item)
-                }
-            }
-        }
-        return emptyList()
-    }
-
-    private data class IndexedActivity(
-        val indexInSheet: Int,
-        val item: ActivityItem
-    )
-
-    private fun List<ActivityItem>.sortedByLatestFirst(): List<ActivityItem> {
-        val indexed = mapIndexed { idx, act -> IndexedActivity(idx, act) }
-        return indexed.sortedWith { a, b ->
-            val da = a.item.date.parseFlexibleDateOrNull()
-            val db = b.item.date.parseFlexibleDateOrNull()
-            when {
-                da != null && db != null && da != db -> db.compareTo(da)
-                da != null && db == null -> -1
-                da == null && db != null -> 1
-                else -> b.indexInSheet.compareTo(a.indexInSheet)
-            }
-        }.map { it.item }
-    }
-
-    private fun parseActivityArray(arr: JSONArray): List<ActivityItem> {
-        val result = mutableListOf<ActivityItem>()
-        for (i in 0 until arr.length()) {
-            val obj = arr.optJSONObject(i) ?: continue
-            val item = parseSingleActivityObject(obj, i)
-            if (item != null) result.add(item)
-        }
-        return result
-    }
-
-    private fun parseSingleActivityObject(obj: JSONObject, rowIndex: Int): ActivityItem? {
-        val title = obj.optCleanString("Titre")
-        val dist = obj.optCleanString("Distance_km")
-        val type = obj.optCleanString("Type")
-        val date = obj.optCleanString("Date")
-        val tonnage = obj.optCleanString("Tonnage_kg")
-        val duration = obj.optCleanString("Duree_sec")
-        if (title.isBlank() && dist.isBlank() && type.isBlank() && date.isBlank() && tonnage.isBlank() && duration.isBlank()) {
-            return null
-        }
-
-        val denivele = obj.optCleanString("Denivele_m")
-            .ifBlank { obj.optCleanString("Denivele_pos_m") }
-
-        val parsedDate = date.parseFlexibleDateOrNull()
-        val formattedDate = parsedDate?.format(displayDateFormatter) ?: date
-
-        return ActivityItem(
-            date = formattedDate,
-            title = title.ifBlank { type.ifBlank { "Séance" } },
-            type = type,
-            distanceKm = formatDistance(dist),
-            durationSec = duration,
-            pace = obj.optCleanString("Allure_moy"),
-            speedKmh = obj.optCleanString("Vitesse_moy"),
-            elevationGainM = denivele,
-            avgHrBpm = obj.optCleanString("FC_moy"),
-            maxHrBpm = obj.optCleanString("FC_max"),
-            avgCadence = obj.optCleanString("Cadence_moy"),
-            tonnageKg = tonnage,
-            caloriesKcal = obj.optCleanString("Calories_kcal")
-        )
-    }
-
-    private fun parseHealthSnapshot(santeArr: JSONArray?): HealthSnapshot {
-        if (santeArr == null || santeArr.length() == 0) return HealthSnapshot()
-
-        val objects = buildList {
-            for (i in 0 until santeArr.length()) {
-                val obj = santeArr.optJSONObject(i)
-                if (obj != null) add(obj)
-            }
-        }
-        if (objects.isEmpty()) return HealthSnapshot()
-
-        val latest = objects.last()
-        val rawDate = latest.optCleanString("Date")
-        val date = rawDate.parseFlexibleDateOrNull()?.format(displayDateFormatter) ?: rawDate
-
-        val sys = latest.optCleanString("Tension_sys").ifBlank { findLatestValue(objects, "Tension_sys") }
-        val dia = latest.optCleanString("Tension_dia").ifBlank { findLatestValue(objects, "Tension_dia") }
-        val bp = if (sys.isNotBlank() && dia.isNotBlank()) "$sys/$dia" else sys.ifBlank { dia }
-
-        return HealthSnapshot(
-            date = date,
-            weightKg = latest.optCleanString("Poids_kg").ifBlank { findLatestValue(objects, "Poids_kg") },
-            bodyFatPct = latest.optCleanString("Masse_grasse_pct").ifBlank { findLatestValue(objects, "Masse_grasse_pct") },
-            caloriesKcal = latest.optCleanString("Calories_kcal").ifBlank { findLatestValue(objects, "Calories_kcal") },
-            restingHrBpm = latest.optCleanString("FC_repos_bpm").ifBlank { findLatestValue(objects, "FC_repos_bpm") },
-            hrvMs = latest.optCleanString("VFC_ms").ifBlank { findLatestValue(objects, "VFC_ms") },
-            hrvStatus = latest.optCleanString("Statut_VFC").ifBlank { findLatestValue(objects, "Statut_VFC") },
-            stress = latest.optCleanString("Stress").ifBlank { findLatestValue(objects, "Stress") },
-            bodyBattery = latest.optCleanString("Body_battery").ifBlank { findLatestValue(objects, "Body_battery") },
-            steps = latest.optCleanString("Pas").ifBlank { findLatestValue(objects, "Pas") },
-            sleepHours = latest.optCleanString("Sommeil_h").ifBlank { findLatestValue(objects, "Sommeil_h") },
-            sleepScore = latest.optCleanString("Score_sommeil").ifBlank { findLatestValue(objects, "Score_sommeil") },
-            hydrationL = latest.optCleanString("Hydratation_L").ifBlank { findLatestValue(objects, "Hydratation_L") },
-            bloodPressure = bp,
-            floorsClimbed = latest.optCleanString("Etages_montes").ifBlank { findLatestValue(objects, "Etages_montes") },
-            fitnessAge = latest.optCleanString("Age_physique").ifBlank { findLatestValue(objects, "Age_physique") },
-            vo2Max = latest.optCleanString("VO2max").ifBlank { findLatestValue(objects, "VO2max") },
-            enduranceScore = latest.optCleanString("Score_endurance").ifBlank { findLatestValue(objects, "Score_endurance") },
-            hillScore = latest.optCleanString("Score_montee").ifBlank { findLatestValue(objects, "Score_montee") }
-        )
-    }
-
-    private fun findLatestValue(objects: List<JSONObject>, key: String): String {
-        for (i in objects.indices.reversed()) {
-            val value = objects[i].optCleanString(key)
-            if (value.isNotBlank()) return value
-        }
-        return ""
-    }
-
-    private fun buildDisciplineSummary(
-        key: String,
-        title: String,
-        subtitle: String,
-        items: List<ActivityItem>,
-        isDistanceSport: Boolean,
-        badge: String
-    ): DisciplineSummary {
-        val latest = items.firstOrNull()
-        val referenceDate = items.mapNotNull { it.date.parseFlexibleDateOrNull() }.maxOrNull()
-            ?: LocalDate.now()
-        val weekFields = WeekFields.of(Locale.FRANCE)
-        val refWeek = referenceDate.get(weekFields.weekOfWeekBasedYear())
-        val refWeekYear = referenceDate.get(weekFields.weekBasedYear())
-        val monthLabel = referenceDate.format(DateTimeFormatter.ofPattern("MMMM yyyy", Locale.FRANCE))
+    val todayFormatted = remember {
+        SimpleDateFormat("EEEE d MMMM yyyy", Locale.FRANCE)
+            .format(Date())
             .replaceFirstChar { it.uppercase(Locale.FRANCE) }
-        val weekLabel = "S$refWeek"
+    }
 
-        val monthActs = items.filter { act ->
-            val d = act.date.parseFlexibleDateOrNull() ?: return@filter false
-            d.year == referenceDate.year && d.month == referenceDate.month
-        }
-        val weekActs = items.filter { act ->
-            val d = act.date.parseFlexibleDateOrNull() ?: return@filter false
-            d.get(weekFields.weekBasedYear()) == refWeekYear &&
-                d.get(weekFields.weekOfWeekBasedYear()) == refWeek
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .verticalScroll(rememberScrollState())
+            .padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    text = "Cockpit Santé Garmin",
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = Color.White,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = if (state.isLoading) {
+                        "Synchronisation en cours..."
+                    } else {
+                        "Auto-sync : ${autoRefreshMinutes} min • Prêt"
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Color(0xFF94A3B8),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            Button(
+                onClick = { viewModel.refresh(endpointUrl) },
+                enabled = !state.isLoading
+            ) {
+                Text(
+                    text = if (state.isLoading) "Sync..." else "Actualiser",
+                    maxLines = 1,
+                    softWrap = false
+                )
+            }
         }
 
-        fun makeTotal(label: String, subLabel: String, list: List<ActivityItem>): PeriodTotal {
-            return if (isDistanceSport) {
-                val km = list.sumOf { it.distanceKm.parseDoubleFrench() ?: 0.0 }
-                PeriodTotal(
-                    label = label,
-                    subLabel = subLabel,
-                    primaryValue = String.format(Locale.FRANCE, "%.1f km", km)
+        if (state.isLoading && !hasAnyData) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                CircularProgressIndicator(color = Color.White)
+                Text(
+                    text = "Récupération des données...",
+                    color = Color.LightGray
+                )
+            }
+        }
+
+        if (!hasAnyData) {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = Color(0xFF162033))
+            ) {
+                Text(
+                    text = "En attente de données",
+                    modifier = Modifier.padding(14.dp),
+                    color = Color.White
+                )
+            }
+        } else {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.Top
+            ) {
+                LeftAgendaAndWeatherColumn(
+                    todayLabel = payload.agenda.dateLabel.ifBlank { todayFormatted },
+                    agenda = payload.agenda,
+                    weatherSaintMaurice = payload.weatherSaintMaurice,
+                    weatherGrasse = payload.weatherGrasse,
+                    onCitySelected = {
+                        if (endpointUrl.isNotBlank()) {
+                            viewModel.refresh(endpointUrl)
+                        }
+                    },
+                    modifier = Modifier.weight(0.95f)
+                )
+
+                HealthColumn(
+                    health = health,
+                    modifier = Modifier.weight(1.15f)
+                )
+
+                DisciplinesColumn(
+                    disciplines = payload.disciplines,
+                    modifier = Modifier.weight(1.35f)
+                )
+            }
+        }
+
+        if (payload.summaryText.startsWith("Erreur")) {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = Color(0xFF3B1A22))
+            ) {
+                Text(
+                    text = payload.summaryText,
+                    modifier = Modifier.padding(12.dp),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Color(0xFFFECACA)
+                )
+            }
+        }
+
+        if (payload.rawJson.isNotBlank()) {
+            OutlinedButton(
+                onClick = { showRawJson = !showRawJson },
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    text = if (showRawJson) "Masquer le JSON brut" else "Afficher le JSON brut",
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            if (showRawJson) {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(containerColor = Color(0xFF0F172A))
+                ) {
+                    Text(
+                        text = payload.rawJson,
+                        modifier = Modifier.padding(12.dp),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color(0xFFCBD5E1)
+                    )
+                }
+            }
+        }
+
+        Spacer(Modifier.height(24.dp))
+    }
+}
+
+@Composable
+private fun LeftAgendaAndWeatherColumn(
+    todayLabel: String,
+    agenda: AgendaContext,
+    weatherSaintMaurice: WeatherLocationBlock,
+    weatherGrasse: WeatherLocationBlock,
+    onCitySelected: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val prefs = remember { context.getSharedPreferences("cockpit_prefs", android.content.Context.MODE_PRIVATE) }
+    var goalIndex by remember { mutableIntStateOf(0) }
+    var showCityDialog by remember { mutableStateOf(false) }
+    var cityInput by remember {
+        mutableStateOf(prefs.getString("selected_weather_city", "Grasse") ?: "Grasse")
+    }
+    val safeGoal = agenda.goals.getOrNull(goalIndex.coerceIn(0, (agenda.goals.size - 1).coerceAtLeast(0)))
+
+    if (showCityDialog) {
+        val quickCities = listOf("Grasse", "Nice", "Chamonix", "Annecy", "Le Havre", "Paris")
+        AlertDialog(
+            onDismissRequest = { showCityDialog = false },
+            title = { Text("Ville du 2e bloc météo") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = cityInput,
+                        onValueChange = { cityInput = it },
+                        singleLine = true,
+                        label = { Text("Nom de la ville") },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        quickCities.take(3).forEach { c ->
+                            TextButton(onClick = { cityInput = c }) {
+                                Text(c, maxLines = 1, softWrap = false)
+                            }
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        quickCities.drop(3).forEach { c ->
+                            TextButton(onClick = { cityInput = c }) {
+                                Text(c, maxLines = 1, softWrap = false)
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val clean = cityInput.trim().ifBlank { "Grasse" }
+                        prefs.edit().putString("selected_weather_city", clean).apply()
+                        showCityDialog = false
+                        onCitySelected()
+                    }
+                ) {
+                    Text("Valider")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showCityDialog = false }) {
+                    Text("Annuler")
+                }
+            }
+        )
+    }
+
+    Column(
+        modifier = modifier,
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(containerColor = Color(0xFF162033))
+        ) {
+            Column(
+                modifier = Modifier.padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    text = todayLabel,
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White
+                )
+
+                if (agenda.nameDay.isNotBlank()) {
+                    InfoHighlightBox(
+                        label = "FÊTE DU JOUR",
+                        value = agenda.nameDay,
+                        accentColor = Color(0xFFA78BFA)
+                    )
+                }
+
+                if (agenda.schoolHolidays.isNotBlank()) {
+                    InfoHighlightBox(
+                        label = "VACANCES SCOLAIRES",
+                        value = agenda.schoolHolidays,
+                        accentColor = Color(0xFFFBBF24)
+                    )
+                }
+
+                if (safeGoal != null) {
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = CardDefaults.cardColors(containerColor = Color(0xFF1E293B))
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "PROCHAIN OBJECTIF",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color(0xFF38BDF8)
+                                )
+                                if (agenda.goals.size > 1) {
+                                    Text(
+                                        text = "${goalIndex + 1} / ${agenda.goals.size}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = Color(0xFF94A3B8)
+                                    )
+                                }
+                            }
+                            Text(
+                                text = safeGoal.title,
+                                style = MaterialTheme.typography.bodyLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color.White
+                            )
+                            val meta = listOfNotNull(
+                                safeGoal.countdown.takeIf { it.isNotBlank() },
+                                safeGoal.dateTime.takeIf { it.isNotBlank() },
+                                safeGoal.location.takeIf { it.isNotBlank() }
+                            ).joinToString(" • ")
+                            if (meta.isNotBlank()) {
+                                Text(
+                                    text = meta,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = Color(0xFFCBD5E1)
+                                )
+                            }
+                            if (safeGoal.description.isNotBlank()) {
+                                Text(
+                                    text = safeGoal.description,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = Color(0xFF94A3B8)
+                                )
+                            }
+                            if (agenda.goals.size > 1) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.End
+                                ) {
+                                    OutlinedButton(
+                                        onClick = { goalIndex = (goalIndex + 1) % agenda.goals.size }
+                                    ) {
+                                        Text("Suivant", maxLines = 1, softWrap = false)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    Text(
+                        text = "Agenda courses prêt pour l'ajout des objectifs dans le flux JSON.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color(0xFF94A3B8)
+                    )
+                }
+            }
+        }
+
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(containerColor = Color(0xFF162033))
+        ) {
+            Column(
+                modifier = Modifier.padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Météo",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color(0xFF38BDF8),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    TextButton(
+                        onClick = {
+                            cityInput = prefs.getString("selected_weather_city", "Grasse") ?: "Grasse"
+                            showCityDialog = true
+                        }
+                    ) {
+                        Text(
+                            text = "2 h • Ville 2",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = Color(0xFF94A3B8),
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                }
+
+                HorizontalDivider(color = Color(0xFF26354D))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.Top
+                ) {
+                    WeatherCitySection(
+                        block = weatherSaintMaurice,
+                        titleColor = Color(0xFF38BDF8),
+                        modifier = Modifier.weight(1f)
+                    )
+                    WeatherCitySection(
+                        block = weatherGrasse,
+                        titleColor = Color(0xFF34D399),
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun InfoHighlightBox(
+    label: String,
+    value: String,
+    accentColor: Color
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = Color(0xFF1E293B))
+    ) {
+        Column(
+            modifier = Modifier.padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Bold,
+                color = accentColor
+            )
+            Text(
+                text = value,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = Color.White
+            )
+        }
+    }
+}
+
+@Composable
+private fun WeatherCitySection(
+    block: WeatherLocationBlock,
+    titleColor: Color,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier,
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = block.city,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Bold,
+                color = titleColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+            if (block.sideHint.isNotBlank()) {
+                Spacer(Modifier.width(4.dp))
+                Text(
+                    text = block.sideHint,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color(0xFF94A3B8),
+                    maxLines = 1,
+                    softWrap = false
+                )
+            }
+        }
+
+        if (block.slots.isEmpty()) {
+            Text(
+                text = "En attente des créneaux météo",
+                style = MaterialTheme.typography.bodySmall,
+                color = Color(0xFF94A3B8)
+            )
+        } else {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                for (slot in block.slots.take(2)) {
+                    Card(
+                        modifier = Modifier.weight(1f),
+                        colors = CardDefaults.cardColors(containerColor = Color(0xFF1E293B))
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(vertical = 8.dp, horizontal = 6.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                text = slot.hour,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color(0xFFCBD5E1),
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                            Text(
+                                text = slot.condition.ifBlank { "🌤️" },
+                                fontSize = 22.sp,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                            Text(
+                                text = slot.tempC,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = Color(0xFF38BDF8),
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                            if (slot.rainPct.isNotBlank()) {
+                                Text(
+                                    text = "💧 ${slot.rainPct}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color(0xFFCBD5E1),
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
+                            if (slot.windKmh.isNotBlank()) {
+                                Text(
+                                    text = "💨 ${slot.windKmh}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color(0xFF94A3B8),
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HealthColumn(
+    health: HealthSnapshot,
+    modifier: Modifier = Modifier
+) {
+    Card(
+        modifier = modifier,
+        colors = CardDefaults.cardColors(containerColor = Color(0xFF162033))
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Santé & Biométrie",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color(0xFF38BDF8),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    text = "Dernier relevé",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = Color(0xFF94A3B8),
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            HorizontalDivider(color = Color(0xFF26354D))
+
+            val metrics = buildList {
+                if (health.weightKg.isNotBlank()) add("Poids" to "${health.weightKg} kg")
+                if (health.bodyFatPct.isNotBlank()) add("Masse grasse" to "${health.bodyFatPct} %")
+                if (health.restingHrBpm.isNotBlank()) add("FC repos" to "${health.restingHrBpm} bpm")
+                if (health.hrvMs.isNotBlank()) {
+                    val vfcText = if (health.hrvStatus.isNotBlank()) {
+                        "${health.hrvMs} ms (${health.hrvStatus})"
+                    } else {
+                        "${health.hrvMs} ms"
+                    }
+                    add("VFC" to vfcText)
+                }
+                if (health.bodyBattery.isNotBlank()) add("Body Battery" to health.bodyBattery)
+                if (health.stress.isNotBlank()) add("Stress" to health.stress)
+                if (health.sleepHours.isNotBlank()) {
+                    val sleepText = if (health.sleepScore.isNotBlank()) {
+                        "${health.sleepHours}h (score ${health.sleepScore})"
+                    } else {
+                        "${health.sleepHours}h"
+                    }
+                    add("Sommeil" to sleepText)
+                }
+                if (health.steps.isNotBlank()) add("Pas" to health.steps)
+                if (health.caloriesKcal.isNotBlank()) add("Calories" to "${health.caloriesKcal} kcal")
+                if (health.hydrationL.isNotBlank()) add("Hydratation" to "${health.hydrationL} L")
+                if (health.bloodPressure.isNotBlank()) add("Tension" to health.bloodPressure)
+                if (health.floorsClimbed.isNotBlank()) add("Étages" to health.floorsClimbed)
+                if (health.vo2Max.isNotBlank()) add("VO2 max" to health.vo2Max)
+                if (health.fitnessAge.isNotBlank()) add("Âge physique" to health.fitnessAge)
+                if (health.enduranceScore.isNotBlank()) add("Score endurance" to health.enduranceScore)
+                if (health.hillScore.isNotBlank()) add("Score montée" to health.hillScore)
+            }
+
+            if (metrics.isEmpty()) {
+                Text(
+                    text = "Aucune donnée santé",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Color(0xFF94A3B8)
                 )
             } else {
-                val tonnage = list.sumOf { it.tonnageKg.parseDoubleFrench() ?: 0.0 }
-                val secText = if (tonnage > 0.0) {
-                    String.format(Locale.FRANCE, "%.0f kg", tonnage)
-                } else {
-                    ""
+                for ((label, value) in metrics) {
+                    MetricRowCard(label = label, value = value)
                 }
-                PeriodTotal(
-                    label = label,
-                    subLabel = subLabel,
-                    primaryValue = "${list.size} séances",
-                    secondaryValue = secText
-                )
             }
         }
+    }
+}
 
-        return DisciplineSummary(
-            key = key,
-            title = title,
-            subtitle = subtitle,
-            badgeValue = badge,
-            latestActivity = latest,
-            monthTotal = makeTotal("MOIS", monthLabel, monthActs),
-            weekTotal = makeTotal("SEMAINE", weekLabel, weekActs),
-            yearTotal = makeTotal("ANNÉE / TOTAL", "Historique", items)
-        )
+@Composable
+private fun DisciplinesColumn(
+    disciplines: List<DisciplineSummary>,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier,
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        for (disc in disciplines) {
+            DisciplineCard(discipline = disc)
+        }
+    }
+}
+
+@Composable
+private fun DisciplineCard(discipline: DisciplineSummary) {
+    val latest = discipline.latestActivity
+    val totalCounter = discipline.yearTotal.primaryValue.ifBlank {
+        if (latest != null) "1" else "0"
     }
 
-    private fun parseAgenda(root: JSONObject, fallbackDate: String): AgendaContext {
-        val agendaObj = root.optJSONObject("agenda") ?: root.optJSONObject("infos") ?: JSONObject()
-        val rawDate = agendaObj.optCleanString("date").ifBlank { fallbackDate }
-        val dateLabel = rawDate.parseFlexibleDateOrNull()?.format(displayDateFormatter) ?: rawDate
-        val nameDay = agendaObj.optCleanString("fete").ifBlank { root.optCleanString("fete") }
-        val holidays = agendaObj.optCleanString("vacances").ifBlank { root.optCleanString("vacances") }
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = Color(0xFF162033))
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = discipline.title,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color(0xFF38BDF8),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Card(
+                            colors = CardDefaults.cardColors(containerColor = Color(0xFF0F172A))
+                        ) {
+                            Text(
+                                text = totalCounter,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = Color(0xFFE2E8F0),
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                    }
+                    if (discipline.subtitle.isNotBlank()) {
+                        Text(
+                            text = discipline.subtitle,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color(0xFF94A3B8),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+                if (discipline.badgeValue.isNotBlank()) {
+                    Spacer(Modifier.width(8.dp))
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = Color(0xFF1E293B))
+                    ) {
+                        Text(
+                            text = discipline.badgeValue,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = Color.White,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                }
+            }
 
-        val goalsArr = agendaObj.optJSONArray("objectifs")
-            ?: agendaObj.optJSONArray("courses")
-            ?: root.optJSONArray("objectifs")
-            ?: root.optJSONArray("courses")
+            HorizontalDivider(color = Color(0xFF26354D))
 
-        val goals = mutableListOf<RaceGoal>()
-        if (goalsArr != null) {
-            for (i in 0 until goalsArr.length()) {
-                val obj = goalsArr.optJSONObject(i) ?: continue
-                val title = obj.optCleanString("titre").ifBlank { obj.optCleanString("nom") }
-                if (title.isBlank()) continue
-                goals.add(
-                    RaceGoal(
-                        countdown = obj.optCleanString("compte_a_rebours").ifBlank { obj.optCleanString("j_moins") },
-                        indexLabel = "${i + 1} / ${goalsArr.length()}",
-                        title = title,
-                        dateTime = obj.optCleanString("date_heure").ifBlank { obj.optCleanString("date") },
-                        location = obj.optCleanString("lieu"),
-                        description = obj.optCleanString("description")
+            if (latest != null) {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(containerColor = Color(0xFF1E293B))
+                ) {
+                    Column(
+                        modifier = Modifier.padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            text = "DERNIÈRE ACTIVITÉ",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFF38BDF8)
+                        )
+                        Text(
+                            text = "Nom : ${latest.title}",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color.White,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        val statsLine = listOfNotNull(
+                            latest.date.takeIf { it.isNotBlank() },
+                            latest.distanceKm.takeIf { it.isNotBlank() && it != "0,00" }?.let { "$it km" },
+                            latest.pace.takeIf { it.isNotBlank() },
+                            latest.speedKmh.takeIf { it.isNotBlank() }?.let { "$it km/h" },
+                            latest.elevationGainM.takeIf { it.isNotBlank() && it != "0" }?.let { "D+ ${it}m" },
+                            latest.avgHrBpm.takeIf { it.isNotBlank() }?.let { "${it} bpm" },
+                            latest.tonnageKg.takeIf { it.isNotBlank() }?.let { "${it} kg" },
+                            latest.caloriesKcal.takeIf { it.isNotBlank() }?.let { "${it} kcal" }
+                        ).joinToString(" • ")
+                        if (statsLine.isNotBlank()) {
+                            Text(
+                                text = statsLine,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Color(0xFFCBD5E1),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+            } else {
+                Text(
+                    text = "Aucune activité enregistrée pour cette discipline",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Color(0xFF94A3B8)
+                )
+            }
+
+            PeriodTotalRow(discipline.monthTotal)
+            PeriodTotalRow(discipline.weekTotal)
+            PeriodTotalRow(discipline.yearTotal)
+        }
+    }
+}
+
+@Composable
+private fun PeriodTotalRow(total: PeriodTotal) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = Color(0xFF0F172A))
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 10.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = total.label,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = Color(0xFF94A3B8),
+                    maxLines = 1
+                )
+                if (total.subLabel.isNotBlank()) {
+                    Text(
+                        text = total.subLabel,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color(0xFF64748B),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
-                )
+                }
             }
-        }
-
-        return AgendaContext(
-            dateLabel = dateLabel,
-            nameDay = nameDay,
-            schoolHolidays = holidays,
-            goals = goals
-        )
-    }
-
-    private fun parseWeatherBlocks(root: JSONObject): Pair<WeatherLocationBlock, WeatherLocationBlock> {
-        val meteoObj = root.optJSONObject("meteo") ?: JSONObject()
-        val stMauriceBlock = parseSingleWeatherBlock(
-            obj = meteoObj.optJSONObject("saint_maurice") ?: meteoObj.optJSONObject("saintMaurice"),
-            defaultCity = "SAINT-MAURICE",
-            sideHint = "Gauche"
-        )
-        val grasseBlock = parseSingleWeatherBlock(
-            obj = meteoObj.optJSONObject("grasse"),
-            defaultCity = "GRASSE",
-            sideHint = "Droite"
-        )
-        return stMauriceBlock to grasseBlock
-    }
-
-    private fun parseSingleWeatherBlock(
-        obj: JSONObject?,
-        defaultCity: String,
-        sideHint: String
-    ): WeatherLocationBlock {
-        if (obj == null) {
-            return WeatherLocationBlock(city = defaultCity, sideHint = sideHint)
-        }
-        val city = obj.optCleanString("ville").ifBlank { defaultCity }.uppercase(Locale.FRANCE)
-        val slotsArr = obj.optJSONArray("creneaux") ?: obj.optJSONArray("horaires") ?: obj.optJSONArray("slots")
-        val slots = mutableListOf<WeatherSlot>()
-        if (slotsArr != null) {
-            for (i in 0 until slotsArr.length()) {
-                val slotObj = slotsArr.optJSONObject(i) ?: continue
-                slots.add(
-                    WeatherSlot(
-                        hour = slotObj.optCleanString("heure"),
-                        tempC = slotObj.optCleanString("temp_c").ifBlank { slotObj.optCleanString("temperature") },
-                        rainPct = slotObj.optCleanString("pluie_pct").ifBlank { slotObj.optCleanString("pluie") },
-                        windKmh = slotObj.optCleanString("vent_kmh").ifBlank { slotObj.optCleanString("vent") },
-                        condition = slotObj.optCleanString("condition").ifBlank { slotObj.optCleanString("icone") }
+            Spacer(Modifier.width(8.dp))
+            Column(horizontalAlignment = Alignment.End) {
+                Text(
+                    text = total.primaryValue,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color.White,
+                    maxLines = 1,
+                    softWrap = false
+                )
+                if (total.secondaryValue.isNotBlank()) {
+                    Text(
+                        text = total.secondaryValue,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = Color(0xFF38BDF8),
+                        maxLines = 1,
+                        softWrap = false
                     )
-                )
+                }
             }
         }
-        return WeatherLocationBlock(city = city, sideHint = sideHint, slots = slots.take(2))
     }
+}
 
-    private fun formatDistance(rawDist: String): String {
-        val parsed = rawDist.parseDoubleFrench() ?: return rawDist
-        return String.format(Locale.FRANCE, "%.2f", parsed)
-    }
-
-    private fun String.parseDoubleFrench(): Double? =
-        replace(",", ".").replace("[^0-9.-]".toRegex(), "").toDoubleOrNull()
-
-    private fun String.parseFlexibleDateOrNull(): LocalDate? {
-        if (isBlank()) return null
-        val prefix = trim().take(10)
-        val patterns = listOf(
-            DateTimeFormatter.ISO_LOCAL_DATE,
-            DateTimeFormatter.ofPattern("yyyy.MM.dd"),
-            DateTimeFormatter.ofPattern("dd.MM.yyyy"),
-            DateTimeFormatter.ofPattern("d.M.yyyy"),
-            DateTimeFormatter.ofPattern("dd/MM/yyyy"),
-            DateTimeFormatter.ofPattern("d/M/yyyy"),
-            DateTimeFormatter.ofPattern("dd-MM-yyyy"),
-            DateTimeFormatter.ofPattern("d-M-yyyy")
-        )
-        for (formatter in patterns) {
-            runCatching { LocalDate.parse(prefix, formatter) }.getOrNull()?.let { return it }
+@Composable
+private fun MetricRowCard(
+    label: String,
+    value: String
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = Color(0xFF1E293B))
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.bodyMedium,
+                color = Color(0xFF94A3B8),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text = value,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = Color.White,
+                maxLines = 1,
+                softWrap = false
+            )
         }
-        return null
-    }
-
-    private fun JSONObject.optCleanString(key: String): String {
-        if (isNull(key)) return ""
-        val value = opt(key)?.toString()?.trim() ?: return ""
-        return if (value.equals("null", ignoreCase = true)) "" else value
     }
 }
