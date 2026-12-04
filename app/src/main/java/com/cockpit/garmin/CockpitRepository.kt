@@ -288,19 +288,23 @@ class CockpitRepository(private val context: Context) {
     }
 
     private fun matchesDiscipline(act: ActivityItem, key: String): Boolean {
-        val haystack = "${act.type} ${act.title}".lowercase(Locale.FRANCE)
+        val typeLower = act.type.lowercase(Locale.FRANCE).trim()
+        val titleLower = act.title.lowercase(Locale.FRANCE).trim()
+
+        fun containsAny(vararg tokens: String): Boolean =
+            tokens.any { token -> typeLower.contains(token) || titleLower.contains(token) }
+
         return when (key) {
-            "run" -> haystack.contains("course") || haystack.contains("trail") ||
-                haystack.contains("run") || haystack.contains("cap") || haystack.contains("10k") ||
-                haystack.contains("semi") || haystack.contains("marathon")
-            "bike" -> haystack.contains("vélo") || haystack.contains("velo") ||
-                haystack.contains("vtt") || haystack.contains("cycl") || haystack.contains("bike")
-            "strength" -> haystack.contains("muscu") || haystack.contains("renfo") ||
-                haystack.contains("gainage") || haystack.contains("strength") || haystack.contains("fp")
-            "hike" -> haystack.contains("rando") || haystack.contains("marche") ||
-                haystack.contains("hike") || haystack.contains("trek")
-            "yoga" -> haystack.contains("yoga") || haystack.contains("étirement") ||
-                haystack.contains("etirement") || haystack.contains("souplesse")
+            "bike" -> containsAny("vélo", "velo", "vtt", "cycl", "bike", "home trainer")
+            "strength" -> containsAny("muscu", "renfo", "gainage", "strength", "fitness", "haltère", "haltere", "poids")
+            "hike" -> containsAny("rando", "marche", "hike", "trek", "balade")
+            "yoga" -> containsAny("yoga", "étirement", "etirement", "souplesse", "pilates", "stretching", "mobilité", "mobilite")
+            "run" -> {
+                if (containsAny("vélo", "velo", "vtt", "cycl", "bike", "muscu", "renfo", "rando", "marche", "hike", "trek", "yoga", "étirement", "etirement")) {
+                    return false
+                }
+                containsAny("course", "trail", "run", "cap", "10k", "semi", "marathon", "allure")
+            }
             else -> false
         }
     }
