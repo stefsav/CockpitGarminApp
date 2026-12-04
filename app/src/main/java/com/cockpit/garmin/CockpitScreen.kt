@@ -1,4 +1,4 @@
-package com.cockpit.garmin
+Package com.cockpit.garmin
 
 import android.content.res.Configuration
 import androidx.compose.foundation.layout.Arrangement
