@@ -71,10 +71,22 @@ class CockpitRepository(private val context: Context) {
         val health = parseHealthSnapshot(santeArr)
 
         val runActs = parseActivitiesFromKey(root, listOf("Course", "course", "courses", "runs"))
+            .filter { !isExplicitNonRun(it) }
+            .sortedByDescending { it.date }
+
         val bikeActs = parseActivitiesFromKey(root, listOf("Vélo", "Velo", "vélo", "velo", "bike"))
+            .filter { isBikeActivity(it) }
+            .sortedByDescending { it.date }
+
         val strengthActs = parseActivitiesFromKey(root, listOf("Musculation", "musculation", "strength"))
+            .sortedByDescending { it.date }
+
         val hikeActs = parseActivitiesFromKey(root, listOf("Randonnée", "Randonnee", "randonnée", "randonnee", "Marche", "marche", "hike"))
+            .filter { isHikeActivity(it) }
+            .sortedByDescending { it.date }
+
         val yogaActs = parseActivitiesFromKey(root, listOf("Yoga", "yoga"))
+            .sortedByDescending { it.date }
 
         val allActivities = (runActs + bikeActs + strengthActs + hikeActs + yogaActs)
             .sortedByDescending { it.date }
@@ -154,6 +166,28 @@ class CockpitRepository(private val context: Context) {
         )
     }
 
+    private fun isBikeActivity(act: ActivityItem): Boolean {
+        val text = "${act.type} ${act.title}".lowercase(Locale.FRANCE)
+        return text.contains("vélo") || text.contains("velo") || text.contains("vtt") ||
+            text.contains("cycl") || text.contains("bike") || text.contains("home trainer")
+    }
+
+    private fun isHikeActivity(act: ActivityItem): Boolean {
+        val type = act.type.lowercase(Locale.FRANCE)
+        val title = act.title.lowercase(Locale.FRANCE)
+        if (type.contains("course") || type.contains("trail") || type.contains("vélo") || type.contains("velo")) {
+            return false
+        }
+        return type.contains("rando") || type.contains("marche") || type.contains("hike") || type.contains("trek") ||
+            title.contains("rando") || title.contains("marche") || title.contains("hike") || title.contains("trek") || title.contains("balade")
+    }
+
+    private fun isExplicitNonRun(act: ActivityItem): Boolean {
+        val type = act.type.lowercase(Locale.FRANCE)
+        return type.contains("vélo") || type.contains("velo") || type.contains("vtt") ||
+            type.contains("rando") || type.contains("marche") || type.contains("yoga") || type.contains("muscu")
+    }
+
     private fun parseActivitiesFromKey(root: JSONObject, keys: List<String>): List<ActivityItem> {
         for (key in keys) {
             val arr = root.optJSONArray(key)
@@ -184,7 +218,11 @@ class CockpitRepository(private val context: Context) {
         val dist = obj.optCleanString("Distance_km")
         val type = obj.optCleanString("Type")
         val date = obj.optCleanString("Date")
-        if (title.isBlank() && dist.isBlank() && type.isBlank() && date.isBlank()) return null
+        val tonnage = obj.optCleanString("Tonnage_kg")
+        val duration = obj.optCleanString("Duree_sec")
+        if (title.isBlank() && dist.isBlank() && type.isBlank() && date.isBlank() && tonnage.isBlank() && duration.isBlank()) {
+            return null
+        }
 
         val denivele = obj.optCleanString("Denivele_m").ifBlank {
             obj.optCleanString("Denivele_pos_m")
@@ -195,14 +233,14 @@ class CockpitRepository(private val context: Context) {
             title = title.ifBlank { type.ifBlank { "Séance" } },
             type = type,
             distanceKm = formatDistance(dist),
-            durationSec = obj.optCleanString("Duree_sec"),
+            durationSec = duration,
             pace = obj.optCleanString("Allure_moy"),
             speedKmh = obj.optCleanString("Vitesse_moy"),
             elevationGainM = denivele,
             avgHrBpm = obj.optCleanString("FC_moy"),
             maxHrBpm = obj.optCleanString("FC_max"),
             avgCadence = obj.optCleanString("Cadence_moy"),
-            tonnageKg = obj.optCleanString("Tonnage_kg"),
+            tonnageKg = tonnage,
             caloriesKcal = obj.optCleanString("Calories_kcal")
         )
     }
