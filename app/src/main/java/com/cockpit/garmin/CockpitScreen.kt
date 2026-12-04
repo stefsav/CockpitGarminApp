@@ -392,3 +392,4 @@ private fun ActivitiesCard(
         }
     }
 }
+
