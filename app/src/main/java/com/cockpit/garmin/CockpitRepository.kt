@@ -70,64 +70,140 @@ class CockpitRepository(private val context: Context) {
         val santeArr = root.optJSONArray("sante")
         val health = parseHealthSnapshot(santeArr)
 
-        val activitiesArr = findActivitiesArray(root)
-        val activities = parseActivities(activitiesArr)
+        val runActs = parseActivitiesFromKey(root, listOf("Course", "course", "courses", "runs"))
+        val bikeActs = parseActivitiesFromKey(root, listOf("Vélo", "Velo", "vélo", "velo", "bike"))
+        val strengthActs = parseActivitiesFromKey(root, listOf("Musculation", "musculation", "strength"))
+        val hikeActs = parseActivitiesFromKey(root, listOf("Randonnée", "Randonnee", "randonnée", "randonnee", "Marche", "marche", "hike"))
+        val yogaActs = parseActivitiesFromKey(root, listOf("Yoga", "yoga"))
 
-        val disciplines = buildDisciplines(activities)
+        val allActivities = (runActs + bikeActs + strengthActs + hikeActs + yogaActs)
+            .sortedByDescending { it.date }
+
+        val disciplines = listOf(
+            buildDisciplineSummary(
+                key = "run",
+                title = "Course à pied",
+                subtitle = "Route & Trail",
+                items = runActs,
+                isDistanceSport = true,
+                badge = runActs.firstOrNull()?.pace?.takeIf { it.isNotBlank() }?.let { "Moy $it/km" } ?: ""
+            ),
+            buildDisciplineSummary(
+                key = "bike",
+                title = "Vélo",
+                subtitle = "Route & VTT",
+                items = bikeActs,
+                isDistanceSport = true,
+                badge = bikeActs.firstOrNull()?.speedKmh?.takeIf { it.isNotBlank() }?.let { "$it km/h" } ?: ""
+            ),
+            buildDisciplineSummary(
+                key = "strength",
+                title = "Musculation",
+                subtitle = "Renfo & Gainage",
+                items = strengthActs,
+                isDistanceSport = false,
+                badge = ""
+            ),
+            buildDisciplineSummary(
+                key = "hike",
+                title = "Randonnée",
+                subtitle = "Montagne & D+",
+                items = hikeActs,
+                isDistanceSport = true,
+                badge = ""
+            ),
+            buildDisciplineSummary(
+                key = "yoga",
+                title = "Yoga",
+                subtitle = "Souplesse & Flow",
+                items = yogaActs,
+                isDistanceSport = false,
+                badge = ""
+            )
+        )
+
         val agenda = parseAgenda(root, health.date)
         val (weatherStMaurice, weatherGrasse) = parseWeatherBlocks(root)
 
-        val totalDistanceKm = activities.sumOf {
+        val totalDistanceKm = allActivities.sumOf {
             it.distanceKm.parseDoubleFrench() ?: 0.0
         }
-        val totalElevationGainM = activities.sumOf {
+        val totalElevationGainM = allActivities.sumOf {
             it.elevationGainM.parseDoubleFrench()?.toInt() ?: 0
         }
 
-        val parts = mutableListOf<String>()
-        if (health.date.isNotBlank() || health.sleepHours.isNotBlank() || health.restingHrBpm.isNotBlank()) {
-            val healthLine = buildList {
-                if (health.date.isNotBlank()) add("Santé (${health.date})")
-                if (health.sleepHours.isNotBlank()) add("Sommeil ${health.sleepHours}h (${health.sleepScore})")
-                if (health.hrvMs.isNotBlank()) add("VFC ${health.hrvMs} ms (${health.hrvStatus})")
-                if (health.restingHrBpm.isNotBlank()) add("FC repos ${health.restingHrBpm} bpm")
-                if (health.bodyBattery.isNotBlank()) add("BB ${health.bodyBattery}")
-                if (health.weightKg.isNotBlank()) add("Poids ${health.weightKg} kg")
-            }.joinToString(" • ")
-            if (healthLine.isNotBlank()) parts.add(healthLine)
-        }
-
-        for (act in activities.take(4)) {
-            val actLine = buildList {
-                if (act.title.isNotBlank()) add(act.title)
-                if (act.distanceKm.isNotBlank()) add("${act.distanceKm} km")
-                if (act.pace.isNotBlank()) add(act.pace)
-                if (act.elevationGainM.isNotBlank() && act.elevationGainM != "0") {
-                    add("D+${act.elevationGainM}m")
-                }
-                if (act.avgHrBpm.isNotBlank()) add("${act.avgHrBpm} bpm")
-            }.joinToString(" • ")
-            if (actLine.isNotBlank()) parts.add(actLine)
-        }
-
-        val summary = if (parts.isEmpty()) {
-            val keys = root.keys().asSequence().toList()
-            "Données reçues (${keys.size} clés : ${keys.take(4).joinToString()})"
-        } else {
-            parts.joinToString("\n")
+        val summary = buildString {
+            if (health.date.isNotBlank()) append("Santé (${health.date}) • ")
+            append(
+                "Course: ${runActs.size}, Vélo: ${bikeActs.size}, " +
+                    "Muscu: ${strengthActs.size}, Rando: ${hikeActs.size}, Yoga: ${yogaActs.size}"
+            )
         }
 
         return CockpitPayload(
             summaryText = summary,
             rawJson = raw,
             health = health,
-            activities = activities,
+            activities = allActivities,
             disciplines = disciplines,
             agenda = agenda,
             weatherSaintMaurice = weatherStMaurice,
             weatherGrasse = weatherGrasse,
             totalDistanceKm = totalDistanceKm,
             totalElevationGainM = totalElevationGainM
+        )
+    }
+
+    private fun parseActivitiesFromKey(root: JSONObject, keys: List<String>): List<ActivityItem> {
+        for (key in keys) {
+            val arr = root.optJSONArray(key)
+            if (arr != null && arr.length() > 0) {
+                return parseActivityArray(arr)
+            }
+            val obj = root.optJSONObject(key)
+            if (obj != null) {
+                val item = parseSingleActivityObject(obj)
+                if (item != null) return listOf(item)
+            }
+        }
+        return emptyList()
+    }
+
+    private fun parseActivityArray(arr: JSONArray): List<ActivityItem> {
+        val result = mutableListOf<ActivityItem>()
+        for (i in 0 until arr.length()) {
+            val obj = arr.optJSONObject(i) ?: continue
+            val item = parseSingleActivityObject(obj)
+            if (item != null) result.add(item)
+        }
+        return result
+    }
+
+    private fun parseSingleActivityObject(obj: JSONObject): ActivityItem? {
+        val title = obj.optCleanString("Titre")
+        val dist = obj.optCleanString("Distance_km")
+        val type = obj.optCleanString("Type")
+        val date = obj.optCleanString("Date")
+        if (title.isBlank() && dist.isBlank() && type.isBlank() && date.isBlank()) return null
+
+        val denivele = obj.optCleanString("Denivele_m").ifBlank {
+            obj.optCleanString("Denivele_pos_m")
+        }
+
+        return ActivityItem(
+            date = date,
+            title = title.ifBlank { type.ifBlank { "Séance" } },
+            type = type,
+            distanceKm = formatDistance(dist),
+            durationSec = obj.optCleanString("Duree_sec"),
+            pace = obj.optCleanString("Allure_moy"),
+            speedKmh = obj.optCleanString("Vitesse_moy"),
+            elevationGainM = denivele,
+            avgHrBpm = obj.optCleanString("FC_moy"),
+            maxHrBpm = obj.optCleanString("FC_max"),
+            avgCadence = obj.optCleanString("Cadence_moy"),
+            tonnageKg = obj.optCleanString("Tonnage_kg"),
+            caloriesKcal = obj.optCleanString("Calories_kcal")
         )
     }
 
@@ -180,47 +256,16 @@ class CockpitRepository(private val context: Context) {
         return ""
     }
 
-    private fun parseActivities(arr: JSONArray?): List<ActivityItem> {
-        if (arr == null || arr.length() == 0) return emptyList()
-        val result = mutableListOf<ActivityItem>()
-        for (i in 0 until arr.length()) {
-            val obj = arr.optJSONObject(i) ?: continue
-            val title = obj.optCleanString("Titre")
-            val dist = obj.optCleanString("Distance_km")
-            val type = obj.optCleanString("Type")
-            if (title.isBlank() && dist.isBlank() && type.isBlank()) continue
-
-            result.add(
-                ActivityItem(
-                    date = obj.optCleanString("Date"),
-                    title = title.ifBlank { type.ifBlank { "Séance" } },
-                    type = type,
-                    distanceKm = formatDistance(dist),
-                    durationSec = obj.optCleanString("Duree_sec"),
-                    pace = obj.optCleanString("Allure_moy"),
-                    speedKmh = obj.optCleanString("Vitesse_moy"),
-                    elevationGainM = obj.optCleanString("Denivele_m"),
-                    avgHrBpm = obj.optCleanString("FC_moy"),
-                    maxHrBpm = obj.optCleanString("FC_max"),
-                    avgCadence = obj.optCleanString("Cadence_moy"),
-                    tonnageKg = obj.optCleanString("Tonnage_kg"),
-                    caloriesKcal = obj.optCleanString("Calories_kcal")
-                )
-            )
-        }
-        return result
-    }
-
-    private fun buildDisciplines(activities: List<ActivityItem>): List<DisciplineSummary> {
-        val configs = listOf(
-            DisciplineConfig("run", "Course à pied", "Route & Trail"),
-            DisciplineConfig("bike", "Vélo", "Route & VTT"),
-            DisciplineConfig("strength", "Musculation", "Renfo & Gainage"),
-            DisciplineConfig("hike", "Randonnée", "Montagne & D+"),
-            DisciplineConfig("yoga", "Yoga", "Souplesse & Flow")
-        )
-
-        val referenceDate = activities.mapNotNull { it.date.parseIsoDateOrNull() }.maxOrNull()
+    private fun buildDisciplineSummary(
+        key: String,
+        title: String,
+        subtitle: String,
+        items: List<ActivityItem>,
+        isDistanceSport: Boolean,
+        badge: String
+    ): DisciplineSummary {
+        val latest = items.firstOrNull()
+        val referenceDate = items.mapNotNull { it.date.parseIsoDateOrNull() }.maxOrNull()
             ?: LocalDate.now()
         val weekFields = WeekFields.of(Locale.FRANCE)
         val refWeek = referenceDate.get(weekFields.weekOfWeekBasedYear())
@@ -229,84 +274,50 @@ class CockpitRepository(private val context: Context) {
             .replaceFirstChar { it.uppercase(Locale.FRANCE) }
         val weekLabel = "S$refWeek"
 
-        return configs.map { cfg ->
-            val matching = activities.filter { matchesDiscipline(it, cfg.key) }
-            val latest = matching.firstOrNull()
+        val monthActs = items.filter { act ->
+            val d = act.date.parseIsoDateOrNull() ?: return@filter false
+            d.year == referenceDate.year && d.month == referenceDate.month
+        }
+        val weekActs = items.filter { act ->
+            val d = act.date.parseIsoDateOrNull() ?: return@filter false
+            d.get(weekFields.weekBasedYear()) == refWeekYear &&
+                d.get(weekFields.weekOfWeekBasedYear()) == refWeek
+        }
 
-            val monthActs = matching.filter { act ->
-                val d = act.date.parseIsoDateOrNull() ?: return@filter false
-                d.year == referenceDate.year && d.month == referenceDate.month
-            }
-            val weekActs = matching.filter { act ->
-                val d = act.date.parseIsoDateOrNull() ?: return@filter false
-                d.get(weekFields.weekBasedYear()) == refWeekYear &&
-                    d.get(weekFields.weekOfWeekBasedYear()) == refWeek
-            }
-
-            val isDistanceSport = cfg.key == "run" || cfg.key == "bike" || cfg.key == "hike"
-            val badge = when (cfg.key) {
-                "run" -> latest?.pace?.takeIf { it.isNotBlank() }?.let { "Moy $it/km" } ?: ""
-                "bike" -> latest?.speedKmh?.takeIf { it.isNotBlank() }?.let { "$it km/h" } ?: ""
-                else -> ""
-            }
-
-            fun makeTotal(label: String, subLabel: String, items: List<ActivityItem>): PeriodTotal {
-                return if (isDistanceSport) {
-                    val km = items.sumOf { it.distanceKm.parseDoubleFrench() ?: 0.0 }
-                    PeriodTotal(
-                        label = label,
-                        subLabel = subLabel,
-                        primaryValue = String.format(Locale.FRANCE, "%.1f km", km)
-                    )
+        fun makeTotal(label: String, subLabel: String, list: List<ActivityItem>): PeriodTotal {
+            return if (isDistanceSport) {
+                val km = list.sumOf { it.distanceKm.parseDoubleFrench() ?: 0.0 }
+                PeriodTotal(
+                    label = label,
+                    subLabel = subLabel,
+                    primaryValue = String.format(Locale.FRANCE, "%.1f km", km)
+                )
+            } else {
+                val tonnage = list.sumOf { it.tonnageKg.parseDoubleFrench() ?: 0.0 }
+                val secText = if (tonnage > 0.0) {
+                    String.format(Locale.FRANCE, "%.0f kg", tonnage)
                 } else {
-                    val tonnage = items.sumOf { it.tonnageKg.parseDoubleFrench() ?: 0.0 }
-                    val secText = if (tonnage > 0.0) {
-                        String.format(Locale.FRANCE, "%.0f kg", tonnage)
-                    } else {
-                        ""
-                    }
-                    PeriodTotal(
-                        label = label,
-                        subLabel = subLabel,
-                        primaryValue = "${items.size} séances",
-                        secondaryValue = secText
-                    )
+                    ""
                 }
+                PeriodTotal(
+                    label = label,
+                    subLabel = subLabel,
+                    primaryValue = "${list.size} séances",
+                    secondaryValue = secText
+                )
             }
-
-            DisciplineSummary(
-                key = cfg.key,
-                title = cfg.title,
-                subtitle = cfg.subtitle,
-                badgeValue = badge,
-                latestActivity = latest,
-                monthTotal = makeTotal("MOIS", monthLabel, monthActs),
-                weekTotal = makeTotal("SEMAINE", weekLabel, weekActs),
-                yearTotal = makeTotal("ANNÉE / TOTAL", "Historique", matching)
-            )
         }
-    }
 
-    private fun matchesDiscipline(act: ActivityItem, key: String): Boolean {
-        val typeLower = act.type.lowercase(Locale.FRANCE).trim()
-        val titleLower = act.title.lowercase(Locale.FRANCE).trim()
-
-        fun containsAny(vararg tokens: String): Boolean =
-            tokens.any { token -> typeLower.contains(token) || titleLower.contains(token) }
-
-        return when (key) {
-            "bike" -> containsAny("vélo", "velo", "vtt", "cycl", "bike", "home trainer")
-            "strength" -> containsAny("muscu", "renfo", "gainage", "strength", "fitness", "haltère", "haltere", "poids")
-            "hike" -> containsAny("rando", "marche", "hike", "trek", "balade")
-            "yoga" -> containsAny("yoga", "étirement", "etirement", "souplesse", "pilates", "stretching", "mobilité", "mobilite")
-            "run" -> {
-                if (containsAny("vélo", "velo", "vtt", "cycl", "bike", "muscu", "renfo", "rando", "marche", "hike", "trek", "yoga", "étirement", "etirement")) {
-                    return false
-                }
-                containsAny("course", "trail", "run", "cap", "10k", "semi", "marathon", "allure")
-            }
-            else -> false
-        }
+        return DisciplineSummary(
+            key = key,
+            title = title,
+            subtitle = subtitle,
+            badgeValue = badge,
+            latestActivity = latest,
+            monthTotal = makeTotal("MOIS", monthLabel, monthActs),
+            weekTotal = makeTotal("SEMAINE", weekLabel, weekActs),
+            yearTotal = makeTotal("ANNÉE / TOTAL", "Historique", items)
+        )
     }
 
     private fun parseAgenda(root: JSONObject, fallbackDate: String): AgendaContext {
@@ -409,24 +420,4 @@ class CockpitRepository(private val context: Context) {
         val value = opt(key)?.toString()?.trim() ?: return ""
         return if (value.equals("null", ignoreCase = true)) "" else value
     }
-
-    private fun findActivitiesArray(root: JSONObject): JSONArray? {
-        val candidateKeys = listOf("activites", "activities", "seances", "runs", "courses", "data")
-        for (key in candidateKeys) {
-            val arr = root.optJSONArray(key)
-            if (arr != null && arr.length() > 0) return arr
-        }
-        for (key in root.keys()) {
-            if (key == "sante") continue
-            val arr = root.optJSONArray(key)
-            if (arr != null && arr.length() > 0) return arr
-        }
-        return null
-    }
-
-    private data class DisciplineConfig(
-        val key: String,
-        val title: String,
-        val subtitle: String
-    )
 }
