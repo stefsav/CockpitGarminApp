@@ -71,11 +71,13 @@ fun CockpitScreen(
     }
 
     val payload = state.payload
-    val hasStructured = payload.healthMetrics.isNotEmpty() || payload.activities.isNotEmpty()
-    val fallbackLines = payload.summaryText
+    val lines = payload.summaryText
         .lines()
         .map { it.trim() }
         .filter { it.isNotEmpty() }
+
+    val healthLines = lines.filter { it.startsWith("Santé") }
+    val activityLines = lines.filter { !it.startsWith("Santé") }
 
     Column(
         modifier = modifier
@@ -125,7 +127,7 @@ fun CockpitScreen(
             }
         }
 
-        if (state.isLoading && !hasStructured && fallbackLines.isEmpty()) {
+        if (state.isLoading && lines.isEmpty()) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -138,31 +140,16 @@ fun CockpitScreen(
             }
         }
 
-        if (!hasStructured) {
-            if (fallbackLines.isEmpty()) {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(containerColor = Color(0xFF162033))
-                ) {
-                    Text(
-                        text = "En attente de données",
-                        modifier = Modifier.padding(14.dp),
-                        color = Color.White
-                    )
-                }
-            } else {
-                for (line in fallbackLines) {
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = CardDefaults.cardColors(containerColor = Color(0xFF162033))
-                    ) {
-                        Text(
-                            text = line,
-                            modifier = Modifier.padding(14.dp),
-                            color = Color.White
-                        )
-                    }
-                }
+        if (lines.isEmpty()) {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = Color(0xFF162033))
+            ) {
+                Text(
+                    text = "En attente de données",
+                    modifier = Modifier.padding(14.dp),
+                    color = Color.White
+                )
             }
         } else if (isLandscape) {
             Row(
@@ -170,13 +157,18 @@ fun CockpitScreen(
                 horizontalArrangement = Arrangement.spacedBy(14.dp),
                 verticalAlignment = Alignment.Top
             ) {
-                HealthCard(
-                    healthDate = payload.healthDate,
-                    metrics = payload.healthMetrics,
+                SummarySectionCard(
+                    title = "Santé & Biométrie",
+                    subtitle = "Dernier relevé",
+                    items = healthLines,
+                    emptyText = "Aucune donnée santé",
                     modifier = Modifier.weight(1f)
                 )
-                ActivitiesCard(
-                    activities = payload.activities,
+                SummarySectionCard(
+                    title = "Activités (${activityLines.size})",
+                    subtitle = "Toutes disciplines",
+                    items = activityLines,
+                    emptyText = "Aucune activité récente",
                     modifier = Modifier.weight(1.5f)
                 )
             }
@@ -185,13 +177,18 @@ fun CockpitScreen(
                 modifier = Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                HealthCard(
-                    healthDate = payload.healthDate,
-                    metrics = payload.healthMetrics,
+                SummarySectionCard(
+                    title = "Santé & Biométrie",
+                    subtitle = "Dernier relevé",
+                    items = healthLines,
+                    emptyText = "Aucune donnée santé",
                     modifier = Modifier.fillMaxWidth()
                 )
-                ActivitiesCard(
-                    activities = payload.activities,
+                SummarySectionCard(
+                    title = "Activités (${activityLines.size})",
+                    subtitle = "Toutes disciplines",
+                    items = activityLines,
+                    emptyText = "Aucune activité récente",
                     modifier = Modifier.fillMaxWidth()
                 )
             }
@@ -227,85 +224,11 @@ fun CockpitScreen(
 }
 
 @Composable
-private fun HealthCard(
-    healthDate: String,
-    metrics: List<HealthMetricItem>,
-    modifier: Modifier = Modifier
-) {
-    Card(
-        modifier = modifier,
-        colors = CardDefaults.cardColors(containerColor = Color(0xFF162033))
-    ) {
-        Column(
-            modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "Santé & Biométrie",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = Color(0xFF38BDF8),
-                    modifier = Modifier.weight(1f),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                if (healthDate.isNotBlank()) {
-                    Text(
-                        text = healthDate,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = Color(0xFF94A3B8)
-                    )
-                }
-            }
-
-            HorizontalDivider(color = Color(0xFF26354D))
-
-            if (metrics.isEmpty()) {
-                Text(
-                    text = "Aucune donnée santé disponible",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = Color(0xFF94A3B8)
-                )
-            } else {
-                for (i in metrics.indices) {
-                    val item = metrics[i]
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 2.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = item.label,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = Color(0xFFCBD5E1),
-                            modifier = Modifier.weight(1f)
-                        )
-                        Text(
-                            text = item.value,
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = Color.White
-                        )
-                    }
-                    if (i < metrics.lastIndex) {
-                        HorizontalDivider(color = Color(0xFF1E2D42))
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ActivitiesCard(
-    activities: List<ActivityItem>,
+private fun SummarySectionCard(
+    title: String,
+    subtitle: String,
+    items: List<String>,
+    emptyText: String,
     modifier: Modifier = Modifier
 ) {
     Card(
@@ -322,13 +245,13 @@ private fun ActivitiesCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Activités (${activities.size})",
+                    text = title,
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
                     color = Color(0xFF38BDF8)
                 )
                 Text(
-                    text = "Toutes disciplines",
+                    text = subtitle,
                     style = MaterialTheme.typography.labelMedium,
                     color = Color(0xFF94A3B8)
                 )
@@ -336,56 +259,24 @@ private fun ActivitiesCard(
 
             HorizontalDivider(color = Color(0xFF26354D))
 
-            if (activities.isEmpty()) {
+            if (items.isEmpty()) {
                 Text(
-                    text = "Aucune activité disponible",
+                    text = emptyText,
                     style = MaterialTheme.typography.bodyMedium,
                     color = Color(0xFF94A3B8)
                 )
             } else {
-                for (act in activities) {
-                    val meta = listOfNotNull(
-                        act.type.takeIf { it.isNotBlank() },
-                        act.date.takeIf { it.isNotBlank() }
-                    ).joinToString(" • ")
-
-                    val stats = listOfNotNull(
-                        act.distanceKm.takeIf { it.isNotBlank() },
-                        act.paceOrSpeed.takeIf { it.isNotBlank() },
-                        act.elevationM.takeIf { it.isNotBlank() },
-                        act.hrAvg.takeIf { it.isNotBlank() },
-                        act.calories.takeIf { it.isNotBlank() }
-                    ).joinToString(" • ")
-
+                for (line in items) {
                     Card(
                         modifier = Modifier.fillMaxWidth(),
                         colors = CardDefaults.cardColors(containerColor = Color(0xFF1E293B))
                     ) {
-                        Column(
+                        Text(
+                            text = line,
                             modifier = Modifier.padding(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            if (meta.isNotBlank()) {
-                                Text(
-                                    text = meta,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = Color(0xFF38BDF8)
-                                )
-                            }
-                            Text(
-                                text = act.title,
-                                style = MaterialTheme.typography.bodyLarge,
-                                fontWeight = FontWeight.SemiBold,
-                                color = Color.White
-                            )
-                            if (stats.isNotBlank()) {
-                                Text(
-                                    text = stats,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = Color(0xFFE2E8F0)
-                                )
-                            }
-                        }
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = Color.White
+                        )
                     }
                 }
             }
