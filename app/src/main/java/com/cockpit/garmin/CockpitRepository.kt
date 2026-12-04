@@ -1,6 +1,11 @@
 package com.cockpit.garmin
 
+import android.Manifest
 import android.content.Context
+import android.content.pm.PackageManager
+import android.location.Location
+import android.location.LocationManager
+import androidx.core.content.ContextCompat
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -8,25 +13,38 @@ import org.json.JSONObject
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
+import java.net.URLEncoder
 import java.text.Normalizer
 import java.time.LocalDate
+import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.time.temporal.WeekFields
 import java.util.Locale
+import kotlin.math.roundToInt
 
 class CockpitRepository(private val context: Context) {
 
     private val displayDateFormatter: DateTimeFormatter =
         DateTimeFormatter.ofPattern("dd.MM.yyyy")
 
+    private val prefs = context.getSharedPreferences("cockpit_prefs", Context.MODE_PRIVATE)
+
     private val cacheFile: File
         get() = File(context.filesDir, "cockpit_cache.json")
+
+    fun getSelectedSecondCity(): String =
+        prefs.getString("selected_weather_city", "Grasse")?.trim().orEmpty().ifBlank { "Grasse" }
+
+    fun setSelectedSecondCity(city: String) {
+        val clean = city.trim().ifBlank { "Grasse" }
+        prefs.edit().putString("selected_weather_city", clean).apply()
+    }
 
     fun loadCached(): CockpitPayload? {
         if (!cacheFile.exists()) return null
         return runCatching {
             val text = cacheFile.readText()
-            parsePayload(text)
+            parsePayload(text, enrichWithOpenMeteo = false)
         }.getOrNull()
     }
 
@@ -43,11 +61,11 @@ class CockpitRepository(private val context: Context) {
                 conn.disconnect()
                 if (cacheFile.exists()) cacheFile.delete()
                 cacheFile.writeText(body)
-                parsePayload(body)
+                parsePayload(body, enrichWithOpenMeteo = true)
             }
         }
 
-    private fun parsePayload(raw: String): CockpitPayload {
+    private fun parsePayload(raw: String, enrichWithOpenMeteo: Boolean): CockpitPayload {
         val trimmed = raw.trim()
         if (trimmed.isEmpty()) {
             return CockpitPayload(
@@ -142,7 +160,13 @@ class CockpitRepository(private val context: Context) {
         )
 
         val agenda = parseAgenda(root, health.date)
-        val (weatherStMaurice, weatherGrasse) = parseWeatherBlocks(root)
+        val (fallbackStMaurice, fallbackGrasse) = parseWeatherBlocks(root)
+
+        val (weatherPos, weatherSecond) = if (enrichWithOpenMeteo) {
+            fetchOpenMeteoPair(fallbackStMaurice, fallbackGrasse)
+        } else {
+            fallbackStMaurice to fallbackGrasse
+        }
 
         val totalDistanceKm = allActivities.sumOf {
             it.distanceKm.parseDoubleFrench() ?: 0.0
@@ -166,12 +190,176 @@ class CockpitRepository(private val context: Context) {
             activities = allActivities,
             disciplines = disciplines,
             agenda = agenda,
-            weatherSaintMaurice = weatherStMaurice,
-            weatherGrasse = weatherGrasse,
+            weatherSaintMaurice = weatherPos,
+            weatherGrasse = weatherSecond,
             totalDistanceKm = totalDistanceKm,
             totalElevationGainM = totalElevationGainM
         )
     }
+
+    private fun fetchOpenMeteoPair(
+        fallbackFirst: WeatherLocationBlock,
+        fallbackSecond: WeatherLocationBlock
+    ): Pair<WeatherLocationBlock, WeatherLocationBlock> {
+        val loc = getBestDeviceLocation()
+        val firstBlock = if (loc != null) {
+            val cityLabel = reverseGeocodeCity(loc.latitude, loc.longitude)
+                ?.uppercase(Locale.FRANCE)
+                ?: "POSITION GPS"
+            fetchOpenMeteoForecast(
+                lat = loc.latitude,
+                lon = loc.longitude,
+                cityLabel = cityLabel,
+                sideHint = "GPS"
+            ) ?: fallbackFirst
+        } else {
+            fetchOpenMeteoForecast(
+                lat = 48.8178,
+                lon = 2.4356,
+                cityLabel = "SAINT-MAURICE",
+                sideHint = "Repli"
+            ) ?: fallbackFirst
+        }
+
+        val chosenCity = getSelectedSecondCity()
+        val geocoded = geocodeCity(chosenCity)
+        val secondBlock = if (geocoded != null) {
+            fetchOpenMeteoForecast(
+                lat = geocoded.lat,
+                lon = geocoded.lon,
+                cityLabel = geocoded.name.uppercase(Locale.FRANCE),
+                sideHint = "Choix"
+            ) ?: fallbackSecond
+        } else {
+            fallbackSecond
+        }
+
+        return firstBlock to secondBlock
+    }
+
+    private fun getBestDeviceLocation(): Location? {
+        val hasFine = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.ACCESS_FINE_LOCATION
+        ) == PackageManager.PERMISSION_GRANTED
+        val hasCoarse = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.ACCESS_COARSE_LOCATION
+        ) == PackageManager.PERMISSION_GRANTED
+        if (!hasFine && !hasCoarse) return null
+
+        val lm = context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager ?: return null
+        val providers = listOf(
+            LocationManager.GPS_PROVIDER,
+            LocationManager.NETWORK_PROVIDER,
+            LocationManager.PASSIVE_PROVIDER
+        )
+        var best: Location? = null
+        for (p in providers) {
+            val l = runCatching { lm.getLastKnownLocation(p) }.getOrNull() ?: continue
+            if (best == null || l.time > best.time) {
+                best = l
+            }
+        }
+        return best
+    }
+
+    private data class GeocodedPlace(
+        val name: String,
+        val lat: Double,
+        val lon: Double
+    )
+
+    private fun geocodeCity(city: String): GeocodedPlace? {
+        val encoded = URLEncoder.encode(city.trim(), "UTF-8")
+        val url = "https://geocoding-api.open-meteo.com/v1/search?name=$encoded&count=1&language=fr&format=json"
+        val jsonText = httpGetText(url) ?: return null
+        val root = runCatching { JSONObject(jsonText) }.getOrNull() ?: return null
+        val results = root.optJSONArray("results") ?: return null
+        if (results.length() == 0) return null
+        val first = results.optJSONObject(0) ?: return null
+        val lat = first.optDouble("latitude", Double.NaN)
+        val lon = first.optDouble("longitude", Double.NaN)
+        if (lat.isNaN() || lon.isNaN()) return null
+        val name = first.optCleanString("name").ifBlank { city }
+        return GeocodedPlace(name = name, lat = lat, lon = lon)
+    }
+
+    private fun reverseGeocodeCity(lat: Double, lon: Double): String? {
+        val url = "https://geocoding-api.open-meteo.com/v1/reverse?latitude=$lat&longitude=$lon&count=1&language=fr&format=json"
+        val jsonText = httpGetText(url) ?: return null
+        val root = runCatching { JSONObject(jsonText) }.getOrNull() ?: return null
+        val results = root.optJSONArray("results") ?: return null
+        if (results.length() == 0) return null
+        return results.optJSONObject(0)?.optCleanString("name")?.takeIf { it.isNotBlank() }
+    }
+
+    private fun fetchOpenMeteoForecast(
+        lat: Double,
+        lon: Double,
+        cityLabel: String,
+        sideHint: String
+    ): WeatherLocationBlock? {
+        val url =
+            "https://api.open-meteo.com/v1/forecast?latitude=$lat&longitude=$lon" +
+                "&hourly=temperature_2m,precipitation_probability,wind_speed_10m" +
+                "&timezone=Europe%2FParis&forecast_days=2"
+        val jsonText = httpGetText(url) ?: return null
+        val root = runCatching { JSONObject(jsonText) }.getOrNull() ?: return null
+        val hourly = root.optJSONObject("hourly") ?: return null
+
+        val times = hourly.optJSONArray("time") ?: return null
+        val temps = hourly.optJSONArray("temperature_2m")
+        val rains = hourly.optJSONArray("precipitation_probability")
+        val winds = hourly.optJSONArray("wind_speed_10m")
+
+        val now = LocalDateTime.now()
+        val slots = mutableListOf<WeatherSlot>()
+
+        for (i in 0 until times.length()) {
+            val isoTime = times.optString(i, "")
+            val dt = runCatching { LocalDateTime.parse(isoTime, DateTimeFormatter.ISO_LOCAL_DATE_TIME) }.getOrNull()
+            if (dt != null && dt.isBefore(now.minusMinutes(30))) continue
+
+            val hourLabel = dt?.format(DateTimeFormatter.ofPattern("HH:mm")) ?: isoTime.takeLast(5)
+            val tempVal = temps?.optDouble(i, Double.NaN)?.takeIf { !it.isNaN() }
+                ?.let { "${it.roundToInt()}°" } ?: ""
+            val rainVal = rains?.optDouble(i, Double.NaN)?.takeIf { !it.isNaN() }
+                ?.let { "${it.roundToInt()}%" } ?: ""
+            val windVal = winds?.optDouble(i, Double.NaN)?.takeIf { !it.isNaN() }
+                ?.let { "${it.roundToInt()} km/h" } ?: ""
+
+            slots.add(
+                WeatherSlot(
+                    hour = hourLabel,
+                    tempC = tempVal,
+                    rainPct = rainVal,
+                    windKmh = windVal,
+                    condition = ""
+                )
+            )
+            if (slots.size >= 4) break
+        }
+
+        if (slots.isEmpty()) return null
+        return WeatherLocationBlock(
+            city = cityLabel,
+            sideHint = sideHint,
+            slots = slots
+        )
+    }
+
+    private fun httpGetText(urlStr: String): String? = runCatching {
+        val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
+            requestMethod = "GET"
+            connectTimeout = 8000
+            readTimeout = 10000
+            instanceFollowRedirects = true
+        }
+        val text = conn.inputStream.bufferedReader().use { it.readText() }
+        conn.disconnect()
+        text
+    }.getOrNull()
 
     private fun normalizeKey(key: String): String {
         val temp = Normalizer.normalize(key.lowercase(Locale.FRANCE).trim(), Normalizer.Form.NFD)
