@@ -37,6 +37,7 @@ class CockpitRepository(private val context: Context) {
                 }
                 val body = conn.inputStream.bufferedReader().use { it.readText() }
                 conn.disconnect()
+                if (cacheFile.exists()) cacheFile.delete()
                 cacheFile.writeText(body)
                 parsePayload(body)
             }
