@@ -8,6 +8,7 @@ import org.json.JSONObject
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
+import java.text.Normalizer
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.time.temporal.WeekFields
@@ -68,26 +69,26 @@ class CockpitRepository(private val context: Context) {
             )
         }
 
-        val santeArr = root.optJSONArray("sante")
+        val santeArr = findJsonArrayByNormalizedKey(root, setOf("sante"))
         val health = parseHealthSnapshot(santeArr)
 
-        val runActs = parseActivitiesFromKey(root, listOf("Course", "course", "courses", "runs"))
-            .sortedByChronologyDesc()
+        val runActs = parseActivitiesFromNormalizedKeys(root, setOf("course", "courses", "runs"))
+            .sortedByLatestFirst()
 
-        val bikeActs = parseActivitiesFromKey(root, listOf("Vélo", "Velo", "vélo", "velo", "bike"))
-            .sortedByChronologyDesc()
+        val bikeActs = parseActivitiesFromNormalizedKeys(root, setOf("velo", "bike", "cyclisme", "vtt"))
+            .sortedByLatestFirst()
 
-        val strengthActs = parseActivitiesFromKey(root, listOf("Musculation", "musculation", "strength"))
-            .sortedByChronologyDesc()
+        val strengthActs = parseActivitiesFromNormalizedKeys(root, setOf("musculation", "strength", "renfo", "renforcement"))
+            .sortedByLatestFirst()
 
-        val hikeActs = parseActivitiesFromKey(root, listOf("Randonnée", "Randonnee", "randonnée", "randonnee", "Marche", "marche", "hike"))
-            .sortedByChronologyDesc()
+        val hikeActs = parseActivitiesFromNormalizedKeys(root, setOf("randonnee", "randonnees", "marche", "hike", "trek"))
+            .sortedByLatestFirst()
 
-        val yogaActs = parseActivitiesFromKey(root, listOf("Yoga", "yoga"))
-            .sortedByChronologyDesc()
+        val yogaActs = parseActivitiesFromNormalizedKeys(root, setOf("yoga"))
+            .sortedByLatestFirst()
 
         val allActivities = (runActs + bikeActs + strengthActs + hikeActs + yogaActs)
-            .sortedByChronologyDesc()
+            .sortedByLatestFirst()
 
         val disciplines = listOf(
             buildDisciplineSummary(
@@ -164,44 +165,73 @@ class CockpitRepository(private val context: Context) {
         )
     }
 
-    private fun List<ActivityItem>.sortedByChronologyDesc(): List<ActivityItem> =
-        sortedWith { a, b ->
-            val da = a.date.parseIsoDateOrNull()
-            val db = b.date.parseIsoDateOrNull()
-            when {
-                da != null && db != null -> db.compareTo(da)
-                da != null -> -1
-                db != null -> 1
-                else -> b.date.compareTo(a.date)
+    private fun normalizeKey(key: String): String {
+        val temp = Normalizer.normalize(key.lowercase(Locale.FRANCE).trim(), Normalizer.Form.NFD)
+        return temp.replace("\\p{Mn}+".toRegex(), "")
+    }
+
+    private fun findJsonArrayByNormalizedKey(root: JSONObject, targetNormalizedKeys: Set<String>): JSONArray? {
+        val iterator = root.keys()
+        while (iterator.hasNext()) {
+            val k = iterator.next()
+            if (normalizeKey(k) in targetNormalizedKeys) {
+                val arr = root.optJSONArray(k)
+                if (arr != null) return arr
             }
         }
+        return null
+    }
 
-    private fun parseActivitiesFromKey(root: JSONObject, keys: List<String>): List<ActivityItem> {
-        for (key in keys) {
-            val arr = root.optJSONArray(key)
-            if (arr != null && arr.length() > 0) {
-                return parseActivityArray(arr)
-            }
-            val obj = root.optJSONObject(key)
-            if (obj != null) {
-                val item = parseSingleActivityObject(obj)
-                if (item != null) return listOf(item)
+    private fun parseActivitiesFromNormalizedKeys(root: JSONObject, targetNormalizedKeys: Set<String>): List<ActivityItem> {
+        val iterator = root.keys()
+        while (iterator.hasNext()) {
+            val k = iterator.next()
+            if (normalizeKey(k) in targetNormalizedKeys) {
+                val arr = root.optJSONArray(k)
+                if (arr != null && arr.length() > 0) {
+                    val parsed = parseActivityArray(arr)
+                    if (parsed.isNotEmpty()) return parsed
+                }
+                val obj = root.optJSONObject(k)
+                if (obj != null) {
+                    val item = parseSingleActivityObject(obj, 0)
+                    if (item != null) return listOf(item)
+                }
             }
         }
         return emptyList()
+    }
+
+    private data class IndexedActivity(
+        val indexInSheet: Int,
+        val item: ActivityItem
+    )
+
+    private fun List<ActivityItem>.sortedByLatestFirst(): List<ActivityItem> {
+        val indexed = mapIndexed { idx, act -> IndexedActivity(idx, act) }
+        return indexed.sortedWith { a, b ->
+            val da = a.item.date.parseFlexibleDateOrNull()
+            val db = b.item.date.parseFlexibleDateOrNull()
+            when {
+                da != null && db != null && da != db -> db.compareTo(da)
+                da != null && db == null -> -1
+                da == null && db != null -> 1
+                else -> b.indexInSheet.compareTo(a.indexInSheet)
+            }
+        }.map { it.item }
     }
 
     private fun parseActivityArray(arr: JSONArray): List<ActivityItem> {
         val result = mutableListOf<ActivityItem>()
         for (i in 0 until arr.length()) {
             val obj = arr.optJSONObject(i) ?: continue
-            val item = parseSingleActivityObject(obj)
+            val item = parseSingleActivityObject(obj, i)
             if (item != null) result.add(item)
         }
         return result
     }
 
-    private fun parseSingleActivityObject(obj: JSONObject): ActivityItem? {
+    private fun parseSingleActivityObject(obj: JSONObject, rowIndex: Int): ActivityItem? {
         val title = obj.optCleanString("Titre")
         val dist = obj.optCleanString("Distance_km")
         val type = obj.optCleanString("Type")
@@ -215,8 +245,11 @@ class CockpitRepository(private val context: Context) {
         val denivele = obj.optCleanString("Denivele_m")
             .ifBlank { obj.optCleanString("Denivele_pos_m") }
 
+        val parsedDate = date.parseFlexibleDateOrNull()
+        val formattedDate = parsedDate?.toString() ?: date
+
         return ActivityItem(
-            date = date,
+            date = formattedDate,
             title = title.ifBlank { type.ifBlank { "Séance" } },
             type = type,
             distanceKm = formatDistance(dist),
@@ -290,7 +323,7 @@ class CockpitRepository(private val context: Context) {
         badge: String
     ): DisciplineSummary {
         val latest = items.firstOrNull()
-        val referenceDate = items.mapNotNull { it.date.parseIsoDateOrNull() }.maxOrNull()
+        val referenceDate = items.mapNotNull { it.date.parseFlexibleDateOrNull() }.maxOrNull()
             ?: LocalDate.now()
         val weekFields = WeekFields.of(Locale.FRANCE)
         val refWeek = referenceDate.get(weekFields.weekOfWeekBasedYear())
@@ -300,11 +333,11 @@ class CockpitRepository(private val context: Context) {
         val weekLabel = "S$refWeek"
 
         val monthActs = items.filter { act ->
-            val d = act.date.parseIsoDateOrNull() ?: return@filter false
+            val d = act.date.parseFlexibleDateOrNull() ?: return@filter false
             d.year == referenceDate.year && d.month == referenceDate.month
         }
         val weekActs = items.filter { act ->
-            val d = act.date.parseIsoDateOrNull() ?: return@filter false
+            val d = act.date.parseFlexibleDateOrNull() ?: return@filter false
             d.get(weekFields.weekBasedYear()) == refWeekYear &&
                 d.get(weekFields.weekOfWeekBasedYear()) == refWeek
         }
@@ -434,10 +467,18 @@ class CockpitRepository(private val context: Context) {
     private fun String.parseDoubleFrench(): Double? =
         replace(",", ".").replace("[^0-9.-]".toRegex(), "").toDoubleOrNull()
 
-    private fun String.parseIsoDateOrNull(): LocalDate? {
+    private fun String.parseFlexibleDateOrNull(): LocalDate? {
         if (isBlank()) return null
-        val clean = take(10)
-        return runCatching { LocalDate.parse(clean, DateTimeFormatter.ISO_LOCAL_DATE) }.getOrNull()
+        val s = trim()
+        val isoPrefix = s.take(10)
+        runCatching { LocalDate.parse(isoPrefix, DateTimeFormatter.ISO_LOCAL_DATE) }.getOrNull()?.let { return it }
+
+        val slashFormats = listOf("dd/MM/yyyy", "d/M/yyyy", "dd-MM-yyyy", "d-M-yyyy")
+        for (pattern in slashFormats) {
+            runCatching { LocalDate.parse(s.take(10), DateTimeFormatter.ofPattern(pattern)) }
+                .getOrNull()?.let { return it }
+        }
+        return null
     }
 
     private fun JSONObject.optCleanString(key: String): String {
