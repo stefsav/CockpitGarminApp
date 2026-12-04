@@ -16,16 +16,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
-data class CockpitPayload(
-    val summaryText: String = "",
-    val rawJson: String = ""
-)
-
-data class CockpitUiState(
-    val isLoading: Boolean = false,
-    val payload: CockpitPayload = CockpitPayload()
-)
-
 class CockpitViewModel(application: Application) : AndroidViewModel(application) {
 
     private val repository = CockpitRepository(application.applicationContext)
@@ -57,7 +47,11 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
                         isLoading = false,
                         payload = CockpitPayload(
                             summaryText = "Erreur : $msg",
-                            rawJson = fallback.rawJson
+                            rawJson = fallback.rawJson,
+                            health = fallback.health,
+                            activities = fallback.activities,
+                            totalDistanceKm = fallback.totalDistanceKm,
+                            totalElevationGainM = fallback.totalElevationGainM
                         )
                     )
                 }
