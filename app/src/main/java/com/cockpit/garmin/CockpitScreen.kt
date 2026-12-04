@@ -81,12 +81,17 @@ fun CockpitScreen(
     val hasAnyData = payload.rawJson.isNotBlank() ||
         health.date.isNotBlank() ||
         health.sleepHours.isNotBlank() ||
-        activities.isNotEmpty()
+        activities.isNotEmpty() ||
+        payload.disciplines.isNotEmpty()
 
     val todayFormatted = remember {
         SimpleDateFormat("EEEE d MMMM yyyy", Locale.FRANCE)
             .format(Date())
             .replaceFirstChar { it.uppercase(Locale.FRANCE) }
+    }
+
+    val displayDisciplines = remember(payload.disciplines, activities) {
+        buildScreenDisciplines(payload.disciplines, activities)
     }
 
     Column(
@@ -183,7 +188,7 @@ fun CockpitScreen(
                 )
 
                 DisciplinesColumn(
-                    disciplines = payload.disciplines,
+                    disciplines = displayDisciplines,
                     modifier = Modifier.weight(1.35f)
                 )
             }
@@ -231,6 +236,66 @@ fun CockpitScreen(
         }
 
         Spacer(Modifier.height(24.dp))
+    }
+}
+
+private fun buildScreenDisciplines(
+    fromPayload: List<DisciplineSummary>,
+    activities: List<ActivityItem>
+): List<DisciplineSummary> {
+    val byKey = fromPayload.associateBy { it.key }
+    val specs = listOf(
+        Triple("run", "Course à pied", "Route & Trail"),
+        Triple("bike", "Vélo", "Route & VTT"),
+        Triple("strength", "Musculation", "Renfo & Gainage"),
+        Triple("hike", "Randonnée", "Montagne & D+"),
+        Triple("yoga", "Yoga", "Souplesse & Flow")
+    )
+
+    return specs.map { (key, title, subtitle) ->
+        val existing = byKey[key]
+        val filteredLatest = activities.firstOrNull { matchesStrictDiscipline(it, key) }
+        val chosenLatest = filteredLatest ?: existing?.latestActivity
+        existing?.copy(
+            title = title,
+            subtitle = subtitle,
+            latestActivity = chosenLatest
+        ) ?: DisciplineSummary(
+            key = key,
+            title = title,
+            subtitle = subtitle,
+            latestActivity = chosenLatest
+        )
+    }
+}
+
+private fun matchesStrictDiscipline(act: ActivityItem, key: String): Boolean {
+    val type = act.type.lowercase(Locale.FRANCE).trim()
+    val title = act.title.lowercase(Locale.FRANCE).trim()
+
+    fun hasToken(vararg tokens: String): Boolean =
+        tokens.any { t -> type.contains(t) || title.contains(t) }
+
+    return when (key) {
+        "bike" -> hasToken("vélo", "velo", "vtt", "cycl", "bike", "home trainer")
+        "hike" -> hasToken("randonnée", "randonnee", "rando", "marche", "hike", "trek")
+        "yoga" -> hasToken("yoga", "méditation", "meditation", "surya", "étirement", "etirement", "souplesse")
+        "strength" -> {
+            if (hasToken("vélo", "velo", "vtt", "cycl", "bike", "randonnée", "randonnee", "rando", "marche", "hike", "trek", "yoga", "méditation", "meditation", "surya")) {
+                return false
+            }
+            val hasStrengthWord = hasToken("muscu", "renfo", "gainage", "strength", "fitness", "haltère", "haltere", "séance haut", "scéance haut", "séance bas", "scéance bas", "pectoraux", "jambes")
+            val hasTonnage = act.tonnageKg.isNotBlank() && act.tonnageKg != "0"
+            val isRunWord = type.contains("course") || type.contains("trail") || title.contains("course") || title.contains("trail") || title.contains("negative split") || title.contains("ef ")
+            (hasStrengthWord || hasTonnage) && !isRunWord
+        }
+        "run" -> {
+            if (hasToken("vélo", "velo", "vtt", "cycl", "bike", "randonnée", "randonnee", "rando", "marche", "hike", "trek", "yoga", "méditation", "meditation", "surya", "muscu", "renfo", "gainage")) {
+                return false
+            }
+            type.contains("course") || type.contains("trail") || title.contains("course") || title.contains("trail") || act.pace.isNotBlank()
+        }
+        else -> false
     }
 }
 
