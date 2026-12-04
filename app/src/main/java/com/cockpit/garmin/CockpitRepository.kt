@@ -210,15 +210,15 @@ class CockpitRepository(private val context: Context) {
                 lat = loc.latitude,
                 lon = loc.longitude,
                 cityLabel = cityLabel,
-                sideHint = "GPS"
-            ) ?: fallbackFirst
+                sideHint = "Gauche"
+            ) ?: fallbackFirst.copy(sideHint = "Gauche")
         } else {
             fetchOpenMeteoForecast(
                 lat = 48.8178,
                 lon = 2.4356,
                 cityLabel = "SAINT-MAURICE",
-                sideHint = "Repli"
-            ) ?: fallbackFirst
+                sideHint = "Gauche"
+            ) ?: fallbackFirst.copy(sideHint = "Gauche")
         }
 
         val chosenCity = getSelectedSecondCity()
@@ -228,10 +228,10 @@ class CockpitRepository(private val context: Context) {
                 lat = geocoded.lat,
                 lon = geocoded.lon,
                 cityLabel = geocoded.name.uppercase(Locale.FRANCE),
-                sideHint = "Choix"
-            ) ?: fallbackSecond
+                sideHint = "Droite"
+            ) ?: fallbackSecond.copy(sideHint = "Droite")
         } else {
-            fallbackSecond
+            fallbackSecond.copy(sideHint = "Droite")
         }
 
         return firstBlock to secondBlock
@@ -302,7 +302,7 @@ class CockpitRepository(private val context: Context) {
     ): WeatherLocationBlock? {
         val url =
             "https://api.open-meteo.com/v1/forecast?latitude=$lat&longitude=$lon" +
-                "&hourly=temperature_2m,precipitation_probability,wind_speed_10m" +
+                "&hourly=temperature_2m,precipitation_probability,wind_speed_10m,weather_code" +
                 "&timezone=Europe%2FParis&forecast_days=2"
         val jsonText = httpGetText(url) ?: return null
         val root = runCatching { JSONObject(jsonText) }.getOrNull() ?: return null
@@ -312,6 +312,7 @@ class CockpitRepository(private val context: Context) {
         val temps = hourly.optJSONArray("temperature_2m")
         val rains = hourly.optJSONArray("precipitation_probability")
         val winds = hourly.optJSONArray("wind_speed_10m")
+        val codes = hourly.optJSONArray("weather_code")
 
         val now = LocalDateTime.now()
         val slots = mutableListOf<WeatherSlot>()
@@ -319,15 +320,18 @@ class CockpitRepository(private val context: Context) {
         for (i in 0 until times.length()) {
             val isoTime = times.optString(i, "")
             val dt = runCatching { LocalDateTime.parse(isoTime, DateTimeFormatter.ISO_LOCAL_DATE_TIME) }.getOrNull()
-            if (dt != null && dt.isBefore(now.minusMinutes(30))) continue
+            if (dt != null && dt.isBefore(now.minusMinutes(10))) continue
 
-            val hourLabel = dt?.format(DateTimeFormatter.ofPattern("HH:mm")) ?: isoTime.takeLast(5)
+            val hourLabel = dt?.let { String.format(Locale.FRANCE, "%02dh", it.hour) }
+                ?: (isoTime.takeLast(5).take(2) + "h")
             val tempVal = temps?.optDouble(i, Double.NaN)?.takeIf { !it.isNaN() }
-                ?.let { "${it.roundToInt()}°" } ?: ""
+                ?.let { "${it.roundToInt()}°C" } ?: ""
             val rainVal = rains?.optDouble(i, Double.NaN)?.takeIf { !it.isNaN() }
                 ?.let { "${it.roundToInt()}%" } ?: ""
             val windVal = winds?.optDouble(i, Double.NaN)?.takeIf { !it.isNaN() }
                 ?.let { "${it.roundToInt()} km/h" } ?: ""
+            val wCode = codes?.optInt(i, -1) ?: -1
+            val condIcon = wmoCodeToIcon(wCode)
 
             slots.add(
                 WeatherSlot(
@@ -335,10 +339,10 @@ class CockpitRepository(private val context: Context) {
                     tempC = tempVal,
                     rainPct = rainVal,
                     windKmh = windVal,
-                    condition = ""
+                    condition = condIcon
                 )
             )
-            if (slots.size >= 4) break
+            if (slots.size >= 2) break
         }
 
         if (slots.isEmpty()) return null
@@ -347,6 +351,18 @@ class CockpitRepository(private val context: Context) {
             sideHint = sideHint,
             slots = slots
         )
+    }
+
+    private fun wmoCodeToIcon(code: Int): String = when (code) {
+        0 -> "☀️"
+        1, 2 -> "🌤️"
+        3 -> "☁️"
+        45, 48 -> "🌫️"
+        51, 53, 55, 56, 57 -> "🌦️"
+        61, 63, 65, 66, 67, 80, 81, 82 -> "🌧️"
+        71, 73, 75, 77, 85, 86 -> "❄️"
+        95, 96, 99 -> "⛈️"
+        else -> "🌤️"
     }
 
     private fun httpGetText(urlStr: String): String? = runCatching {
@@ -660,7 +676,7 @@ class CockpitRepository(private val context: Context) {
                 )
             }
         }
-        return WeatherLocationBlock(city = city, sideHint = sideHint, slots = slots)
+        return WeatherLocationBlock(city = city, sideHint = sideHint, slots = slots.take(2))
     }
 
     private fun formatDistance(rawDist: String): String {
