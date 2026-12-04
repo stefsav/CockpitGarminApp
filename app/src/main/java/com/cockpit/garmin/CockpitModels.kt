@@ -29,11 +29,61 @@ data class ActivityItem(
     val distanceKm: String = "",
     val durationSec: String = "",
     val pace: String = "",
+    val speedKmh: String = "",
     val elevationGainM: String = "",
     val avgHrBpm: String = "",
     val maxHrBpm: String = "",
     val avgCadence: String = "",
+    val tonnageKg: String = "",
     val caloriesKcal: String = ""
+)
+
+data class PeriodTotal(
+    val label: String = "",
+    val subLabel: String = "",
+    val primaryValue: String = "",
+    val secondaryValue: String = ""
+)
+
+data class DisciplineSummary(
+    val key: String = "",
+    val title: String = "",
+    val subtitle: String = "",
+    val badgeValue: String = "",
+    val latestActivity: ActivityItem? = null,
+    val monthTotal: PeriodTotal = PeriodTotal(),
+    val weekTotal: PeriodTotal = PeriodTotal(),
+    val yearTotal: PeriodTotal = PeriodTotal()
+)
+
+data class WeatherSlot(
+    val hour: String = "",
+    val tempC: String = "",
+    val rainPct: String = "",
+    val windKmh: String = "",
+    val condition: String = ""
+)
+
+data class WeatherLocationBlock(
+    val city: String = "",
+    val sideHint: String = "",
+    val slots: List<WeatherSlot> = emptyList()
+)
+
+data class RaceGoal(
+    val countdown: String = "",
+    val indexLabel: String = "",
+    val title: String = "",
+    val dateTime: String = "",
+    val location: String = "",
+    val description: String = ""
+)
+
+data class AgendaContext(
+    val dateLabel: String = "",
+    val nameDay: String = "",
+    val schoolHolidays: String = "",
+    val goals: List<RaceGoal> = emptyList()
 )
 
 data class CockpitPayload(
@@ -41,6 +91,16 @@ data class CockpitPayload(
     val rawJson: String = "",
     val health: HealthSnapshot = HealthSnapshot(),
     val activities: List<ActivityItem> = emptyList(),
+    val disciplines: List<DisciplineSummary> = emptyList(),
+    val agenda: AgendaContext = AgendaContext(),
+    val weatherSaintMaurice: WeatherLocationBlock = WeatherLocationBlock(
+        city = "SAINT-MAURICE",
+        sideHint = "Gauche"
+    ),
+    val weatherGrasse: WeatherLocationBlock = WeatherLocationBlock(
+        city = "GRASSE",
+        sideHint = "Droite"
+    ),
     val totalDistanceKm: Double = 0.0,
     val totalElevationGainM: Int = 0
 )
