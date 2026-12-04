@@ -1,6 +1,5 @@
 package com.cockpit.garmin
 
-import android.content.res.Configuration
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -28,7 +27,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -46,8 +44,6 @@ fun CockpitScreen(
 ) {
     val state by viewModel.uiState.collectAsState()
     var showRawJson by remember { mutableStateOf(false) }
-    val configuration = LocalConfiguration.current
-    val isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
     val lifecycleOwner = LocalLifecycleOwner.current
 
     DisposableEffect(lifecycleOwner, endpointUrl) {
@@ -151,7 +147,7 @@ fun CockpitScreen(
                     color = Color.White
                 )
             }
-        } else if (isLandscape) {
+        } else {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(14.dp),
@@ -166,30 +162,10 @@ fun CockpitScreen(
                 )
                 SummarySectionCard(
                     title = "Activités (${activityLines.size})",
-                    subtitle = "Toutes disciplines",
+                    subtitle = "Tout sport",
                     items = activityLines,
                     emptyText = "Aucune activité récente",
                     modifier = Modifier.weight(1.5f)
-                )
-            }
-        } else {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
-            ) {
-                SummarySectionCard(
-                    title = "Santé & Biométrie",
-                    subtitle = "Dernier relevé",
-                    items = healthLines,
-                    emptyText = "Aucune donnée santé",
-                    modifier = Modifier.fillMaxWidth()
-                )
-                SummarySectionCard(
-                    title = "Activités (${activityLines.size})",
-                    subtitle = "Toutes disciplines",
-                    items = activityLines,
-                    emptyText = "Aucune activité récente",
-                    modifier = Modifier.fillMaxWidth()
                 )
             }
         }
@@ -248,12 +224,18 @@ private fun SummarySectionCard(
                     text = title,
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
-                    color = Color(0xFF38BDF8)
+                    color = Color(0xFF38BDF8),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
                 )
                 Text(
                     text = subtitle,
                     style = MaterialTheme.typography.labelMedium,
-                    color = Color(0xFF94A3B8)
+                    color = Color(0xFF94A3B8),
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
 
