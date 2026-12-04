@@ -614,6 +614,10 @@ private fun DisciplinesColumn(
 @Composable
 private fun DisciplineCard(discipline: DisciplineSummary) {
     val latest = discipline.latestActivity
+    val totalCounter = discipline.yearTotal.primaryValue.ifBlank {
+        if (latest != null) "1" else "0"
+    }
+
     Card(
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = Color(0xFF162033))
@@ -628,14 +632,32 @@ private fun DisciplineCard(discipline: DisciplineSummary) {
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = discipline.title,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = Color(0xFF38BDF8),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = discipline.title,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color(0xFF38BDF8),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Card(
+                            colors = CardDefaults.cardColors(containerColor = Color(0xFF0F172A))
+                        ) {
+                            Text(
+                                text = totalCounter,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = Color(0xFFE2E8F0),
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                    }
                     if (discipline.subtitle.isNotBlank()) {
                         Text(
                             text = discipline.subtitle,
