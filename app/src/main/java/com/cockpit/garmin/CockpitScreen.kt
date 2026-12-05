@@ -98,6 +98,7 @@ fun CockpitScreen(
     val hasAnyData = payload.rawJson.isNotBlank() ||
         health.date.isNotBlank() ||
         health.sleepHours.isNotBlank() ||
+        health.nutritionCaloriesKcal.isNotBlank() ||
         activities.isNotEmpty() ||
         payload.disciplines.isNotEmpty()
 
@@ -700,6 +701,72 @@ private fun HealthColumn(
     health: HealthSnapshot,
     modifier: Modifier = Modifier
 ) {
+    val recoveryMetrics = buildList {
+        if (health.sleepHours.isNotBlank()) {
+            val sleepText = if (health.sleepScore.isNotBlank()) {
+                "${health.sleepHours}h (score ${health.sleepScore})"
+            } else {
+                "${health.sleepHours}h"
+            }
+            add("Sommeil" to sleepText)
+        }
+        if (health.hrvMs.isNotBlank()) {
+            val vfcText = if (health.hrvStatus.isNotBlank()) {
+                "${health.hrvMs} ms (${health.hrvStatus})"
+            } else {
+                "${health.hrvMs} ms"
+            }
+            add("VFC" to vfcText)
+        }
+        if (health.bodyBattery.isNotBlank()) add("Body Battery" to health.bodyBattery)
+        if (health.stress.isNotBlank()) add("Stress" to health.stress)
+    }
+
+    val cardioMetrics = buildList {
+        if (health.restingHrBpm.isNotBlank()) add("FC repos" to "${health.restingHrBpm} bpm")
+        if (health.bloodPressure.isNotBlank()) add("Tension" to health.bloodPressure)
+    }
+
+    val performanceMetrics = buildList {
+        if (health.vo2Max.isNotBlank()) add("VO2 max" to health.vo2Max)
+        if (health.enduranceScore.isNotBlank()) add("Score endurance" to health.enduranceScore)
+        if (health.hillScore.isNotBlank()) add("Score montée" to health.hillScore)
+        if (health.fitnessAge.isNotBlank()) add("Âge physique" to "${health.fitnessAge} ans")
+    }
+
+    val dailyActivityMetrics = buildList {
+        if (health.steps.isNotBlank()) add("Pas" to health.steps)
+        if (health.floorsClimbed.isNotBlank()) add("Étages montés" to health.floorsClimbed)
+        if (health.caloriesKcal.isNotBlank()) add("Dépense kcal" to "${health.caloriesKcal} kcal")
+        if (health.hydrationL.isNotBlank()) add("Hydratation" to "${health.hydrationL} L")
+    }
+
+    val bodyAndNutritionMetrics = buildList {
+        if (health.weightKg.isNotBlank()) add("Poids" to "${health.weightKg} kg")
+        if (health.bodyFatPct.isNotBlank()) add("Masse grasse" to "${health.bodyFatPct} %")
+        if (health.nutritionCaloriesKcal.isNotBlank()) {
+            val datePrefix = health.nutritionDate.takeIf { it.isNotBlank() }?.let { " ($it)" } ?: ""
+            add("Apports Yazio$datePrefix" to "${health.nutritionCaloriesKcal} kcal")
+        }
+        val macroParts = listOfNotNull(
+            health.nutritionCarbsG.takeIf { it.isNotBlank() }?.let { "G ${it}g" },
+            health.nutritionProteinG.takeIf { it.isNotBlank() }?.let { "P ${it}g" },
+            health.nutritionFatG.takeIf { it.isNotBlank() }?.let { "L ${it}g" }
+        )
+        if (macroParts.isNotEmpty()) {
+            add("Macros" to macroParts.joinToString(" • "))
+        }
+        if (health.nutritionMealsSummary.isNotBlank()) {
+            add("Repas" to health.nutritionMealsSummary)
+        }
+    }
+
+    val hasAnyHealthBlock = recoveryMetrics.isNotEmpty() ||
+        cardioMetrics.isNotEmpty() ||
+        performanceMetrics.isNotEmpty() ||
+        dailyActivityMetrics.isNotEmpty() ||
+        bodyAndNutritionMetrics.isNotEmpty()
+
     Card(
         modifier = modifier,
         colors = CardDefaults.cardColors(containerColor = Color(0xFF162033))
@@ -724,7 +791,7 @@ private fun HealthColumn(
                 )
                 Spacer(Modifier.width(6.dp))
                 Text(
-                    text = "Dernier relevé",
+                    text = health.date.ifBlank { "Dernier relevé" },
                     style = MaterialTheme.typography.labelMedium,
                     color = Color(0xFF94A3B8),
                     maxLines = 1,
@@ -735,48 +802,90 @@ private fun HealthColumn(
 
             HorizontalDivider(color = Color(0xFF26354D))
 
-            val metrics = buildList {
-                if (health.weightKg.isNotBlank()) add("Poids" to "${health.weightKg} kg")
-                if (health.bodyFatPct.isNotBlank()) add("Masse grasse" to "${health.bodyFatPct} %")
-                if (health.restingHrBpm.isNotBlank()) add("FC repos" to "${health.restingHrBpm} bpm")
-                if (health.hrvMs.isNotBlank()) {
-                    val vfcText = if (health.hrvStatus.isNotBlank()) {
-                        "${health.hrvMs} ms (${health.hrvStatus})"
-                    } else {
-                        "${health.hrvMs} ms"
-                    }
-                    add("VFC" to vfcText)
-                }
-                if (health.bodyBattery.isNotBlank()) add("Body Battery" to health.bodyBattery)
-                if (health.stress.isNotBlank()) add("Stress" to health.stress)
-                if (health.sleepHours.isNotBlank()) {
-                    val sleepText = if (health.sleepScore.isNotBlank()) {
-                        "${health.sleepHours}h (score ${health.sleepScore})"
-                    } else {
-                        "${health.sleepHours}h"
-                    }
-                    add("Sommeil" to sleepText)
-                }
-                if (health.steps.isNotBlank()) add("Pas" to health.steps)
-                if (health.caloriesKcal.isNotBlank()) add("Calories" to "${health.caloriesKcal} kcal")
-                if (health.hydrationL.isNotBlank()) add("Hydratation" to "${health.hydrationL} L")
-                if (health.bloodPressure.isNotBlank()) add("Tension" to health.bloodPressure)
-                if (health.floorsClimbed.isNotBlank()) add("Étages" to health.floorsClimbed)
-                if (health.vo2Max.isNotBlank()) add("VO2 max" to health.vo2Max)
-                if (health.fitnessAge.isNotBlank()) add("Âge physique" to health.fitnessAge)
-                if (health.enduranceScore.isNotBlank()) add("Score endurance" to health.enduranceScore)
-                if (health.hillScore.isNotBlank()) add("Score montée" to health.hillScore)
-            }
-
-            if (metrics.isEmpty()) {
+            if (!hasAnyHealthBlock) {
                 Text(
                     text = "Aucune donnée santé",
                     style = MaterialTheme.typography.bodyMedium,
                     color = Color(0xFF94A3B8)
                 )
             } else {
-                for ((label, value) in metrics) {
-                    MetricRowCard(label = label, value = value)
+                HealthCategoryBlock(
+                    title = "SOMMEIL & RÉCUPÉRATION",
+                    accentColor = Color(0xFFA78BFA),
+                    items = recoveryMetrics
+                )
+                HealthCategoryBlock(
+                    title = "CARDIO & TENSION",
+                    accentColor = Color(0xFFF87171),
+                    items = cardioMetrics
+                )
+                HealthCategoryBlock(
+                    title = "PERFORMANCE & CAPACITÉ",
+                    accentColor = Color(0xFF38BDF8),
+                    items = performanceMetrics
+                )
+                HealthCategoryBlock(
+                    title = "ACTIVITÉ & HYDRATATION",
+                    accentColor = Color(0xFFFBBF24),
+                    items = dailyActivityMetrics
+                )
+                HealthCategoryBlock(
+                    title = "COMPOSITION & NUTRITION",
+                    accentColor = Color(0xFF34D399),
+                    items = bodyAndNutritionMetrics
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun HealthCategoryBlock(
+    title: String,
+    accentColor: Color,
+    items: List<Pair<String, String>>
+) {
+    if (items.isEmpty()) return
+
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = Color(0xFF1E293B))
+    ) {
+        Column(
+            modifier = Modifier.padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Bold,
+                color = accentColor
+            )
+            items.forEachIndexed { index, (label, value) ->
+                if (index > 0) {
+                    HorizontalDivider(color = Color(0xFF293548))
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color(0xFF94A3B8),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = value,
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color.White,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
         }
@@ -999,43 +1108,6 @@ private fun PeriodTotalRow(total: PeriodTotal) {
                     )
                 }
             }
-        }
-    }
-}
-
-@Composable
-private fun MetricRowCard(
-    label: String,
-    value: String
-) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = Color(0xFF1E293B))
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.bodyMedium,
-                color = Color(0xFF94A3B8),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f)
-            )
-            Spacer(Modifier.width(8.dp))
-            Text(
-                text = value,
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.SemiBold,
-                color = Color.White,
-                maxLines = 1,
-                softWrap = false
-            )
         }
     }
 }
