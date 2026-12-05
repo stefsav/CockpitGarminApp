@@ -18,6 +18,7 @@ import java.text.Normalizer
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
+import java.time.temporal.ChronoUnit
 import java.time.temporal.WeekFields
 import java.util.Locale
 import kotlin.math.roundToInt
@@ -599,40 +600,92 @@ class CockpitRepository(private val context: Context) {
 
     private fun parseAgenda(root: JSONObject, fallbackDate: String): AgendaContext {
         val agendaObj = root.optJSONObject("agenda") ?: root.optJSONObject("infos") ?: JSONObject()
-        val rawDate = agendaObj.optCleanString("date").ifBlank { fallbackDate }
-        val dateLabel = rawDate.parseFlexibleDateOrNull()?.format(displayDateFormatter) ?: rawDate
-        val nameDay = agendaObj.optCleanString("fete").ifBlank { root.optCleanString("fete") }
-        val holidays = agendaObj.optCleanString("vacances").ifBlank { root.optCleanString("vacances") }
+        val rawDate = agendaObj.optCleanString("date")
+            .ifBlank { root.optCleanString("date") }
+            .ifBlank { fallbackDate }
+        val parsedRefDate = rawDate.parseFlexibleDateOrNull() ?: LocalDate.now()
+        val dateLabel = parsedRefDate.format(displayDateFormatter)
+
+        val nameDay = agendaObj.optCleanString("fete")
+            .ifBlank { agendaObj.optCleanString("fete_du_jour") }
+            .ifBlank { agendaObj.optCleanString("saint") }
+            .ifBlank { root.optCleanString("fete") }
+
+        val holidays = agendaObj.optCleanString("vacances")
+            .ifBlank { agendaObj.optCleanString("vacances_scolaires") }
+            .ifBlank { agendaObj.optCleanString("zone") }
+            .ifBlank { root.optCleanString("vacances") }
 
         val goalsArr = agendaObj.optJSONArray("objectifs")
             ?: agendaObj.optJSONArray("courses")
+            ?: agendaObj.optJSONArray("evenements")
             ?: root.optJSONArray("objectifs")
             ?: root.optJSONArray("courses")
+            ?: root.optJSONArray("evenements")
 
-        val goals = mutableListOf<RaceGoal>()
+        data class SortableGoal(val targetDate: LocalDate?, val goal: RaceGoal)
+
+        val rawGoals = mutableListOf<SortableGoal>()
         if (goalsArr != null) {
             for (i in 0 until goalsArr.length()) {
                 val obj = goalsArr.optJSONObject(i) ?: continue
                 val title = obj.optCleanString("titre").ifBlank { obj.optCleanString("nom") }
                 if (title.isBlank()) continue
-                goals.add(
-                    RaceGoal(
-                        countdown = obj.optCleanString("compte_a_rebours").ifBlank { obj.optCleanString("j_moins") },
-                        indexLabel = "${i + 1} / ${goalsArr.length()}",
-                        title = title,
-                        dateTime = obj.optCleanString("date_heure").ifBlank { obj.optCleanString("date") },
-                        location = obj.optCleanString("lieu"),
-                        description = obj.optCleanString("description")
+
+                val rawGoalDate = obj.optCleanString("date_heure").ifBlank { obj.optCleanString("date") }
+                val parsedGoalDate = rawGoalDate.parseFlexibleDateOrNull()
+                val formattedGoalDate = parsedGoalDate?.format(displayDateFormatter) ?: rawGoalDate
+
+                val explicitCountdown = obj.optCleanString("compte_a_rebours")
+                    .ifBlank { obj.optCleanString("j_moins") }
+
+                val computedCountdown = explicitCountdown.ifBlank {
+                    if (parsedGoalDate != null) {
+                        val days = ChronoUnit.DAYS.between(parsedRefDate, parsedGoalDate)
+                        when {
+                            days > 0L -> "J-$days"
+                            days == 0L -> "Aujourd'hui"
+                            else -> "J+${-days}"
+                        }
+                    } else {
+                        ""
+                    }
+                }
+
+                rawGoals.add(
+                    SortableGoal(
+                        targetDate = parsedGoalDate,
+                        goal = RaceGoal(
+                            countdown = computedCountdown,
+                            indexLabel = "",
+                            title = title,
+                            dateTime = formattedGoalDate,
+                            location = obj.optCleanString("lieu"),
+                            description = obj.optCleanString("description")
+                        )
                     )
                 )
             }
         }
 
+        val sortedGoals = rawGoals
+            .sortedWith { a, b ->
+                when {
+                    a.targetDate != null && b.targetDate != null -> a.targetDate.compareTo(b.targetDate)
+                    a.targetDate != null && b.targetDate == null -> -1
+                    a.targetDate == null && b.targetDate != null -> 1
+                    else -> 0
+                }
+            }
+            .mapIndexed { idx, entry ->
+                entry.goal.copy(indexLabel = "${idx + 1} / ${rawGoals.size}")
+            }
+
         return AgendaContext(
             dateLabel = dateLabel,
             nameDay = nameDay,
             schoolHolidays = holidays,
-            goals = goals
+            goals = sortedGoals
         )
     }
 
