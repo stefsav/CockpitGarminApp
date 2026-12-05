@@ -1,5 +1,23 @@
 package com.cockpit.garmin
 
+data class CockpitUiState(
+    val isLoading: Boolean = false,
+    val payload: CockpitPayload = CockpitPayload()
+)
+
+data class CockpitPayload(
+    val summaryText: String = "",
+    val rawJson: String = "",
+    val health: HealthSnapshot = HealthSnapshot(),
+    val activities: List<ActivityItem> = emptyList(),
+    val disciplines: List<DisciplineSummary> = emptyList(),
+    val agenda: AgendaContext = AgendaContext(),
+    val weatherSaintMaurice: WeatherLocationBlock = WeatherLocationBlock(),
+    val weatherGrasse: WeatherLocationBlock = WeatherLocationBlock(),
+    val totalDistanceKm: Double = 0.0,
+    val totalElevationGainM: Int = 0
+)
+
 data class HealthSnapshot(
     val date: String = "",
     val weightKg: String = "",
@@ -38,13 +56,6 @@ data class ActivityItem(
     val caloriesKcal: String = ""
 )
 
-data class PeriodTotal(
-    val label: String = "",
-    val subLabel: String = "",
-    val primaryValue: String = "",
-    val secondaryValue: String = ""
-)
-
 data class DisciplineSummary(
     val key: String = "",
     val title: String = "",
@@ -53,21 +64,22 @@ data class DisciplineSummary(
     val latestActivity: ActivityItem? = null,
     val monthTotal: PeriodTotal = PeriodTotal(),
     val weekTotal: PeriodTotal = PeriodTotal(),
-    val yearTotal: PeriodTotal = PeriodTotal()
+    val yearTotal: PeriodTotal = PeriodTotal(),
+    val allTimeTotal: PeriodTotal = PeriodTotal()
 )
 
-data class WeatherSlot(
-    val hour: String = "",
-    val tempC: String = "",
-    val rainPct: String = "",
-    val windKmh: String = "",
-    val condition: String = ""
+data class PeriodTotal(
+    val label: String = "",
+    val subLabel: String = "",
+    val primaryValue: String = "",
+    val secondaryValue: String = ""
 )
 
-data class WeatherLocationBlock(
-    val city: String = "",
-    val sideHint: String = "",
-    val slots: List<WeatherSlot> = emptyList()
+data class AgendaContext(
+    val dateLabel: String = "",
+    val nameDay: String = "",
+    val schoolHolidays: String = "",
+    val goals: List<RaceGoal> = emptyList()
 )
 
 data class RaceGoal(
@@ -79,33 +91,16 @@ data class RaceGoal(
     val description: String = ""
 )
 
-data class AgendaContext(
-    val dateLabel: String = "",
-    val nameDay: String = "",
-    val schoolHolidays: String = "",
-    val goals: List<RaceGoal> = emptyList()
+data class WeatherLocationBlock(
+    val city: String = "",
+    val sideHint: String = "",
+    val slots: List<WeatherSlot> = emptyList()
 )
 
-data class CockpitPayload(
-    val summaryText: String = "",
-    val rawJson: String = "",
-    val health: HealthSnapshot = HealthSnapshot(),
-    val activities: List<ActivityItem> = emptyList(),
-    val disciplines: List<DisciplineSummary> = emptyList(),
-    val agenda: AgendaContext = AgendaContext(),
-    val weatherSaintMaurice: WeatherLocationBlock = WeatherLocationBlock(
-        city = "SAINT-MAURICE",
-        sideHint = "Gauche"
-    ),
-    val weatherGrasse: WeatherLocationBlock = WeatherLocationBlock(
-        city = "GRASSE",
-        sideHint = "Droite"
-    ),
-    val totalDistanceKm: Double = 0.0,
-    val totalElevationGainM: Int = 0
-)
-
-data class CockpitUiState(
-    val isLoading: Boolean = false,
-    val payload: CockpitPayload = CockpitPayload()
+data class WeatherSlot(
+    val hour: String = "",
+    val tempC: String = "",
+    val rainPct: String = "",
+    val windKmh: String = "",
+    val condition: String = ""
 )
