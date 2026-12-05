@@ -62,6 +62,12 @@ import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
+private data class HealthMetricEntry(
+    val label: String,
+    val value: String,
+    val dateLabel: String = ""
+)
+
 private fun formatFrenchDayMonthYear(date: LocalDate = LocalDate.now()): String {
     val dayName = date.format(DateTimeFormatter.ofPattern("EEEE", Locale.FRANCE))
         .lowercase(Locale.FRANCE)
@@ -789,7 +795,7 @@ private fun HealthColumn(
             } else {
                 "${health.sleepHours}h"
             }
-            add("Sommeil" to sleepText)
+            add(HealthMetricEntry("Sommeil", sleepText, health.sleepDate))
         }
         if (health.hrvMs.isNotBlank()) {
             val vfcText = if (health.hrvStatus.isNotBlank()) {
@@ -797,37 +803,70 @@ private fun HealthColumn(
             } else {
                 "${health.hrvMs} ms"
             }
-            add("VFC" to vfcText)
+            add(HealthMetricEntry("VFC", vfcText, health.hrvDate))
         }
-        if (health.bodyBattery.isNotBlank()) add("Body Battery" to health.bodyBattery)
-        if (health.stress.isNotBlank()) add("Stress" to health.stress)
+        if (health.bodyBattery.isNotBlank()) {
+            add(HealthMetricEntry("Body Battery", health.bodyBattery, health.bodyBatteryDate))
+        }
+        if (health.stress.isNotBlank()) {
+            add(HealthMetricEntry("Stress", health.stress, health.stressDate))
+        }
     }
 
     val cardioMetrics = buildList {
-        if (health.restingHrBpm.isNotBlank()) add("FC repos" to "${health.restingHrBpm} bpm")
-        if (health.bloodPressure.isNotBlank()) add("Tension" to health.bloodPressure)
+        if (health.restingHrBpm.isNotBlank()) {
+            add(HealthMetricEntry("FC repos", "${health.restingHrBpm} bpm", health.restingHrDate))
+        }
+        if (health.bloodPressure.isNotBlank()) {
+            add(HealthMetricEntry("Tension", health.bloodPressure, health.bloodPressureDate))
+        }
     }
 
     val performanceMetrics = buildList {
-        if (health.vo2Max.isNotBlank()) add("VO2 max" to health.vo2Max)
-        if (health.enduranceScore.isNotBlank()) add("Score endurance" to health.enduranceScore)
-        if (health.hillScore.isNotBlank()) add("Score montée" to health.hillScore)
-        if (health.fitnessAge.isNotBlank()) add("Âge physique" to "${health.fitnessAge} ans")
+        if (health.vo2Max.isNotBlank()) {
+            add(HealthMetricEntry("VO2 max", health.vo2Max, health.vo2MaxDate))
+        }
+        if (health.enduranceScore.isNotBlank()) {
+            add(HealthMetricEntry("Score endurance", health.enduranceScore, health.enduranceScoreDate))
+        }
+        if (health.hillScore.isNotBlank()) {
+            add(HealthMetricEntry("Score montée", health.hillScore, health.hillScoreDate))
+        }
+        if (health.fitnessAge.isNotBlank()) {
+            add(HealthMetricEntry("Âge physique", "${health.fitnessAge} ans", health.fitnessAgeDate))
+        }
     }
 
     val dailyActivityMetrics = buildList {
-        if (health.steps.isNotBlank()) add("Pas" to health.steps)
-        if (health.floorsClimbed.isNotBlank()) add("Étages montés" to health.floorsClimbed)
-        if (health.caloriesKcal.isNotBlank()) add("Dépense kcal" to "${health.caloriesKcal} kcal")
-        if (health.hydrationL.isNotBlank()) add("Hydratation" to "${health.hydrationL} L")
+        if (health.steps.isNotBlank()) {
+            add(HealthMetricEntry("Pas", health.steps, health.stepsDate))
+        }
+        if (health.floorsClimbed.isNotBlank()) {
+            add(HealthMetricEntry("Étages montés", health.floorsClimbed, health.floorsDate))
+        }
+        if (health.caloriesKcal.isNotBlank()) {
+            add(HealthMetricEntry("Dépense kcal", "${health.caloriesKcal} kcal", health.caloriesDate))
+        }
+        if (health.hydrationL.isNotBlank()) {
+            add(HealthMetricEntry("Hydratation", "${health.hydrationL} L", health.hydrationDate))
+        }
     }
 
     val bodyAndNutritionMetrics = buildList {
-        if (health.weightKg.isNotBlank()) add("Poids" to "${health.weightKg} kg")
-        if (health.bodyFatPct.isNotBlank()) add("Masse grasse" to "${health.bodyFatPct} %")
+        if (health.weightKg.isNotBlank()) {
+            add(HealthMetricEntry("Poids", "${health.weightKg} kg", health.weightDate))
+        }
+        if (health.bodyFatPct.isNotBlank()) {
+            add(HealthMetricEntry("Masse grasse", "${health.bodyFatPct} %", health.bodyFatDate))
+        }
         if (health.nutritionCaloriesKcal.isNotBlank()) {
-            val datePrefix = health.nutritionDate.takeIf { it.isNotBlank() }?.let { " ($it)" } ?: ""
-            add("Apports Yazio$datePrefix" to "${health.nutritionCaloriesKcal} kcal")
+            add(
+                HealthMetricEntry(
+                    label = "Apports Yazio",
+                    value = "${health.nutritionCaloriesKcal} kcal",
+                    dateLabel = health.nutritionDate
+                )
+            )
         }
         val macroParts = listOfNotNull(
             health.nutritionCarbsG.takeIf { it.isNotBlank() }?.let { "G ${it}g" },
@@ -835,10 +874,10 @@ private fun HealthColumn(
             health.nutritionFatG.takeIf { it.isNotBlank() }?.let { "L ${it}g" }
         )
         if (macroParts.isNotEmpty()) {
-            add("Macros" to macroParts.joinToString(" • "))
+            add(HealthMetricEntry("Macros", macroParts.joinToString(" • "), health.nutritionDate))
         }
         if (health.nutritionMealsSummary.isNotBlank()) {
-            add("Repas" to health.nutritionMealsSummary)
+            add(HealthMetricEntry("Repas", health.nutritionMealsSummary, health.nutritionDate))
         }
     }
 
@@ -941,7 +980,7 @@ private fun HealthCategoryBlock(
     title: String,
     accentColor: Color,
     icon: ImageVector,
-    items: List<Pair<String, String>>
+    items: List<HealthMetricEntry>
 ) {
     if (items.isEmpty()) return
 
@@ -970,7 +1009,7 @@ private fun HealthCategoryBlock(
                     color = accentColor
                 )
             }
-            items.forEachIndexed { index, (label, value) ->
+            items.forEachIndexed { index, entry ->
                 if (index > 0) {
                     HorizontalDivider(color = Color(0xFF293548))
                 }
@@ -979,16 +1018,22 @@ private fun HealthCategoryBlock(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    val leftText = if (entry.dateLabel.isNotBlank()) {
+                        "${entry.label} • ${entry.dateLabel}"
+                    } else {
+                        entry.label
+                    }
                     Text(
-                        text = label,
+                        text = leftText,
                         style = MaterialTheme.typography.bodySmall,
                         color = Color(0xFF94A3B8),
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
                     )
                     Spacer(Modifier.width(8.dp))
                     Text(
-                        text = value,
+                        text = entry.value,
                         style = MaterialTheme.typography.bodySmall,
                         fontWeight = FontWeight.SemiBold,
                         color = Color.White,
