@@ -592,14 +592,18 @@ class CockpitRepository(private val context: Context) {
 
     private fun extractTimeLabel(rawDateOrTime: String): String {
         val trimmed = rawDateOrTime.trim()
-        if (trimmed.isBlank() || trimmed.startsWith("1899-12-30")) return ""
-        val matcher = Pattern.compile("\\b([01]?\\d|2[0-3])[:h]([0-5]\\d)\\b").matcher(trimmed)
+        if (trimmed.isBlank()) return ""
+
+        val matcher = Pattern.compile("(?<!\\d)([01]?\\d|2[0-3])[:h]([0-5]\\d)(?::[0-5]\\d)?(?!\\d)").matcher(trimmed)
         if (matcher.find()) {
             val h = matcher.group(1)?.toIntOrNull() ?: return ""
             val m = matcher.group(2)?.toIntOrNull() ?: return ""
-            if (h == 0 && m == 0 && trimmed.contains("T00:00")) return ""
+            if (h == 0 && m == 0 && (trimmed.contains("T00:00") || trimmed.endsWith(" 00:00") || trimmed.endsWith(" 00:00:00"))) {
+                return ""
+            }
             return String.format(Locale.FRANCE, "%02dh%02d", h, m)
         }
+
         runCatching {
             val ldt = LocalDateTime.parse(trimmed, DateTimeFormatter.ISO_LOCAL_DATE_TIME)
             if (ldt.toLocalTime() != LocalTime.MIDNIGHT) {
@@ -651,6 +655,8 @@ class CockpitRepository(private val context: Context) {
         val rawHour = obj.optCleanString("Heure")
             .ifBlank { obj.optCleanString("Heure_debut") }
             .ifBlank { obj.optCleanString("Start_time") }
+            .ifBlank { obj.optCleanString("startTimeLocal") }
+            .ifBlank { obj.optCleanString("Date_heure") }
         val timeLabel = extractTimeLabel(rawHour).ifBlank { extractTimeLabel(date) }
 
         val parsedDate = date.parseFlexibleDateOrNull()
