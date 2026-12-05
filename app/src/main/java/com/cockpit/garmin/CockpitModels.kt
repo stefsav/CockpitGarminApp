@@ -37,7 +37,13 @@ data class HealthSnapshot(
     val fitnessAge: String = "",
     val vo2Max: String = "",
     val enduranceScore: String = "",
-    val hillScore: String = ""
+    val hillScore: String = "",
+    val nutritionDate: String = "",
+    val nutritionCaloriesKcal: String = "",
+    val nutritionCarbsG: String = "",
+    val nutritionProteinG: String = "",
+    val nutritionFatG: String = "",
+    val nutritionMealsSummary: String = ""
 )
 
 data class ActivityItem(
