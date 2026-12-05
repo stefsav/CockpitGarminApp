@@ -1,6 +1,7 @@
 package com.cockpit.garmin
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -95,86 +96,116 @@ fun CockpitScreen(
             .replaceFirstChar { it.uppercase(Locale.FRANCE) }
     }
 
-    Column(
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
             .statusBarsPadding()
             .navigationBarsPadding()
-            .verticalScroll(rememberScrollState())
-            .padding(14.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.CenterVertically
+        val isWideLandscape = maxWidth >= 720.dp
+
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(2.dp)
-            ) {
-                Text(
-                    text = "Cockpit Santé Garmin",
-                    style = MaterialTheme.typography.headlineSmall,
-                    color = Color.White,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = if (state.isLoading) {
-                        "Synchronisation en cours..."
-                    } else {
-                        "Auto-sync : ${autoRefreshMinutes} min • Prêt"
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Color(0xFF94A3B8),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-
-            Button(
-                onClick = { viewModel.refresh(endpointUrl) },
-                enabled = !state.isLoading
-            ) {
-                Text(
-                    text = if (state.isLoading) "Sync..." else "Actualiser",
-                    maxLines = 1,
-                    softWrap = false
-                )
-            }
-        }
-
-        if (state.isLoading && !hasAnyData) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                CircularProgressIndicator(color = Color.White)
-                Text(
-                    text = "Récupération des données...",
-                    color = Color.LightGray
-                )
-            }
-        }
-
-        if (!hasAnyData) {
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(containerColor = Color(0xFF162033))
-            ) {
-                Text(
-                    text = "En attente de données",
-                    modifier = Modifier.padding(14.dp),
-                    color = Color.White
-                )
-            }
-        } else {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalAlignment = Alignment.Top
+                verticalAlignment = Alignment.CenterVertically
             ) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Text(
+                        text = "Cockpit Santé Garmin",
+                        style = MaterialTheme.typography.headlineSmall,
+                        color = Color.White,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = if (state.isLoading) {
+                            "Synchronisation en cours..."
+                        } else {
+                            "Auto-sync : ${autoRefreshMinutes} min • Prêt"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color(0xFF94A3B8),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                Button(
+                    onClick = { viewModel.refresh(endpointUrl) },
+                    enabled = !state.isLoading
+                ) {
+                    Text(
+                        text = if (state.isLoading) "Sync..." else "Actualiser",
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+            }
+
+            if (state.isLoading && !hasAnyData) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    CircularProgressIndicator(color = Color.White)
+                    Text(
+                        text = "Récupération des données...",
+                        color = Color.LightGray
+                    )
+                }
+            }
+
+            if (!hasAnyData) {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(containerColor = Color(0xFF162033))
+                ) {
+                    Text(
+                        text = "En attente de données",
+                        modifier = Modifier.padding(14.dp),
+                        color = Color.White
+                    )
+                }
+            } else if (isWideLandscape) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.Top
+                ) {
+                    LeftAgendaAndWeatherColumn(
+                        todayLabel = payload.agenda.dateLabel.ifBlank { todayFormatted },
+                        agenda = payload.agenda,
+                        weatherSaintMaurice = payload.weatherSaintMaurice,
+                        weatherGrasse = payload.weatherGrasse,
+                        onCitySelected = {
+                            if (endpointUrl.isNotBlank()) {
+                                viewModel.refresh(endpointUrl)
+                            }
+                        },
+                        modifier = Modifier.weight(0.95f)
+                    )
+
+                    HealthColumn(
+                        health = health,
+                        modifier = Modifier.weight(1.15f)
+                    )
+
+                    DisciplinesColumn(
+                        disciplines = payload.disciplines,
+                        modifier = Modifier.weight(1.35f)
+                    )
+                }
+            } else {
                 LeftAgendaAndWeatherColumn(
                     todayLabel = payload.agenda.dateLabel.ifBlank { todayFormatted },
                     agenda = payload.agenda,
@@ -185,63 +216,63 @@ fun CockpitScreen(
                             viewModel.refresh(endpointUrl)
                         }
                     },
-                    modifier = Modifier.weight(0.95f)
+                    modifier = Modifier.fillMaxWidth()
                 )
 
                 HealthColumn(
                     health = health,
-                    modifier = Modifier.weight(1.15f)
+                    modifier = Modifier.fillMaxWidth()
                 )
 
                 DisciplinesColumn(
                     disciplines = payload.disciplines,
-                    modifier = Modifier.weight(1.35f)
-                )
-            }
-        }
-
-        if (payload.summaryText.startsWith("Erreur")) {
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(containerColor = Color(0xFF3B1A22))
-            ) {
-                Text(
-                    text = payload.summaryText,
-                    modifier = Modifier.padding(12.dp),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = Color(0xFFFECACA)
-                )
-            }
-        }
-
-        if (payload.rawJson.isNotBlank()) {
-            OutlinedButton(
-                onClick = { showRawJson = !showRawJson },
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text(
-                    text = if (showRawJson) "Masquer le JSON brut" else "Afficher le JSON brut",
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    modifier = Modifier.fillMaxWidth()
                 )
             }
 
-            if (showRawJson) {
+            if (payload.summaryText.startsWith("Erreur")) {
                 Card(
                     modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(containerColor = Color(0xFF0F172A))
+                    colors = CardDefaults.cardColors(containerColor = Color(0xFF3B1A22))
                 ) {
                     Text(
-                        text = payload.rawJson,
+                        text = payload.summaryText,
                         modifier = Modifier.padding(12.dp),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = Color(0xFFCBD5E1)
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = Color(0xFFFECACA)
                     )
                 }
             }
-        }
 
-        Spacer(Modifier.height(24.dp))
+            if (payload.rawJson.isNotBlank()) {
+                OutlinedButton(
+                    onClick = { showRawJson = !showRawJson },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = if (showRawJson) "Masquer le JSON brut" else "Afficher le JSON brut",
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                if (showRawJson) {
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = CardDefaults.cardColors(containerColor = Color(0xFF0F172A))
+                    ) {
+                        Text(
+                            text = payload.rawJson,
+                            modifier = Modifier.padding(12.dp),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color(0xFFCBD5E1)
+                        )
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(24.dp))
+        }
     }
 }
 
