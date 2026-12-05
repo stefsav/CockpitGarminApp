@@ -232,14 +232,14 @@ fun CockpitScreen(
                         modifier = Modifier.weight(0.95f)
                     )
 
-                    DisciplinesLandscapeGrid(
+                    DisciplinesGroupedCenterColumn(
                         disciplines = payload.disciplines,
-                        modifier = Modifier.weight(2.35f)
+                        modifier = Modifier.weight(2.45f)
                     )
 
                     HealthColumn(
                         health = health,
-                        modifier = Modifier.weight(1.15f)
+                        modifier = Modifier.weight(1.2f)
                     )
                 }
             } else {
@@ -314,61 +314,404 @@ fun CockpitScreen(
 }
 
 @Composable
-private fun DisciplinesLandscapeGrid(
+private fun DisciplinesGroupedCenterColumn(
     disciplines: List<DisciplineSummary>,
     modifier: Modifier = Modifier
 ) {
-    val topRow = disciplines.take(3)
-    val bottomRow = disciplines.drop(3).take(2)
-    val remaining = disciplines.drop(5)
+    val mainDisciplines = disciplines.take(3)
+    val secondaryDisciplines = disciplines.drop(3).take(2)
+    val extraDisciplines = disciplines.drop(5)
 
     Column(
         modifier = modifier,
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        if (topRow.isNotEmpty()) {
+        if (mainDisciplines.isNotEmpty()) {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = Color(0xFF162033))
+            ) {
+                Column(
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = "DERNIÈRE ACTIVITÉ",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = Color(0xFF38BDF8),
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.Top
+                    ) {
+                        for (disc in mainDisciplines) {
+                            LatestActivitySubCard(
+                                discipline = disc,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                        repeat((3 - mainDisciplines.size).coerceAtLeast(0)) {
+                            Spacer(modifier = Modifier.weight(1f))
+                        }
+                    }
+                }
+            }
+
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = Color(0xFF162033))
+            ) {
+                Column(
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        text = "SUIVI PAR PÉRIODE",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = Color(0xFF38BDF8),
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                    for (disc in mainDisciplines) {
+                        DisciplinePeriodsBlock(
+                            discipline = disc,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                }
+            }
+        }
+
+        if (secondaryDisciplines.isNotEmpty()) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.Top
             ) {
-                for (disc in topRow) {
-                    DisciplineCard(
+                for (disc in secondaryDisciplines) {
+                    SecondaryDisciplineCard(
                         discipline = disc,
-                        compact = true,
                         modifier = Modifier.weight(1f)
                     )
                 }
-                repeat((3 - topRow.size).coerceAtLeast(0)) {
+                if (secondaryDisciplines.size == 1) {
                     Spacer(modifier = Modifier.weight(1f))
                 }
             }
         }
 
-        if (bottomRow.isNotEmpty()) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalAlignment = Alignment.Top
-            ) {
-                for (disc in bottomRow) {
-                    DisciplineCard(
-                        discipline = disc,
-                        compact = true,
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-                if (bottomRow.size == 2) {
-                    Spacer(modifier = Modifier.weight(1f))
-                }
-            }
-        }
-
-        if (remaining.isNotEmpty()) {
+        if (extraDisciplines.isNotEmpty()) {
             DisciplinesPortraitColumn(
-                disciplines = remaining,
+                disciplines = extraDisciplines,
                 modifier = Modifier.fillMaxWidth()
             )
+        }
+    }
+}
+
+@Composable
+private fun LatestActivitySubCard(
+    discipline: DisciplineSummary,
+    modifier: Modifier = Modifier
+) {
+    val latest = discipline.latestActivity
+    val icon = disciplineIcon(discipline.key, discipline.title)
+
+    Card(
+        modifier = modifier,
+        colors = CardDefaults.cardColors(containerColor = Color(0xFF1E293B))
+    ) {
+        Column(
+            modifier = Modifier.padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = Color(0xFF38BDF8),
+                        modifier = Modifier.size(15.dp)
+                    )
+                    Text(
+                        text = discipline.title,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = Color(0xFF38BDF8),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                if (discipline.badgeValue.isNotBlank()) {
+                    Spacer(Modifier.width(4.dp))
+                    Text(
+                        text = discipline.badgeValue,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color(0xFFCBD5E1),
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+            }
+
+            if (latest != null) {
+                if (latest.date.isNotBlank()) {
+                    Text(
+                        text = latest.date,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color(0xFF94A3B8),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Text(
+                    text = "Nom : ${latest.title}",
+                    style = MaterialTheme.typography.bodySmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color.White,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                val statsLine = listOfNotNull(
+                    latest.durationSec.takeIf { it.isNotBlank() }?.let { "Temps : $it" },
+                    latest.distanceKm.takeIf { it.isNotBlank() && it != "0,00" }?.let { "$it km" },
+                    latest.pace.takeIf { it.isNotBlank() },
+                    latest.speedKmh.takeIf { it.isNotBlank() }?.let { "$it km/h" },
+                    latest.elevationGainM.takeIf { it.isNotBlank() && it != "0" }?.let { "D+ ${it}m" },
+                    latest.avgHrBpm.takeIf { it.isNotBlank() }?.let { "${it} bpm" },
+                    latest.tonnageKg.takeIf { it.isNotBlank() }?.let { "${it} kg" },
+                    latest.caloriesKcal.takeIf { it.isNotBlank() }?.let { "${it} kcal" }
+                ).joinToString(" • ")
+                if (statsLine.isNotBlank()) {
+                    Text(
+                        text = statsLine,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color(0xFFCBD5E1),
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            } else {
+                Text(
+                    text = "Aucune activité récente",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Color(0xFF94A3B8)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun DisciplinePeriodsBlock(
+    discipline: DisciplineSummary,
+    modifier: Modifier = Modifier
+) {
+    val icon = disciplineIcon(discipline.key, discipline.title)
+    val rows = listOf(
+        discipline.monthTotal,
+        discipline.weekTotal,
+        discipline.yearTotal,
+        discipline.allTimeTotal
+    ).filter { it.label.isNotBlank() || it.primaryValue.isNotBlank() }
+
+    Card(
+        modifier = modifier,
+        colors = CardDefaults.cardColors(containerColor = Color(0xFF1E293B))
+    ) {
+        Column(
+            modifier = Modifier.padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = Color(0xFF38BDF8),
+                    modifier = Modifier.size(15.dp)
+                )
+                Text(
+                    text = discipline.title,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = Color(0xFF38BDF8),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            rows.forEachIndexed { idx, total ->
+                if (idx > 0) {
+                    HorizontalDivider(color = Color(0xFF293548))
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = total.label,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFFCBD5E1),
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                        if (total.subLabel.isNotBlank()) {
+                            Text(
+                                text = total.subLabel,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color(0xFF94A3B8),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        if (total.secondaryValue.isNotBlank()) {
+                            Text(
+                                text = total.secondaryValue,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color(0xFF38BDF8),
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                        Text(
+                            text = total.primaryValue,
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color.White,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SecondaryDisciplineCard(
+    discipline: DisciplineSummary,
+    modifier: Modifier = Modifier
+) {
+    val latest = discipline.latestActivity
+    val counter = discipline.allTimeTotal.primaryValue.ifBlank {
+        discipline.yearTotal.primaryValue
+    }
+    val icon = disciplineIcon(discipline.key, discipline.title)
+
+    Card(
+        modifier = modifier,
+        colors = CardDefaults.cardColors(containerColor = Color(0xFF162033))
+    ) {
+        Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = Color(0xFF38BDF8),
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Text(
+                        text = discipline.title,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color(0xFF38BDF8),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                if (counter.isNotBlank()) {
+                    Spacer(Modifier.width(6.dp))
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = Color(0xFF0F172A))
+                    ) {
+                        Text(
+                            text = counter,
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFFE2E8F0),
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                }
+            }
+
+            if (latest != null) {
+                if (latest.date.isNotBlank()) {
+                    Text(
+                        text = latest.date,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color(0xFF94A3B8),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Text(
+                    text = "Nom : ${latest.title}",
+                    style = MaterialTheme.typography.bodySmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color.White,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                val statsLine = listOfNotNull(
+                    latest.durationSec.takeIf { it.isNotBlank() }?.let { "Temps : $it" },
+                    latest.distanceKm.takeIf { it.isNotBlank() && it != "0,00" }?.let { "$it km" },
+                    latest.avgHrBpm.takeIf { it.isNotBlank() }?.let { "${it} bpm" },
+                    latest.caloriesKcal.takeIf { it.isNotBlank() }?.let { "${it} kcal" }
+                ).joinToString(" • ")
+                if (statsLine.isNotBlank()) {
+                    Text(
+                        text = statsLine,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color(0xFFCBD5E1),
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+
+            PeriodTotalRow(discipline.monthTotal, compact = true)
+            PeriodTotalRow(discipline.allTimeTotal, compact = true)
         }
     }
 }
@@ -383,9 +726,8 @@ private fun DisciplinesPortraitColumn(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         for (disc in disciplines) {
-            DisciplineCard(
+            SecondaryDisciplineCard(
                 discipline = disc,
-                compact = false,
                 modifier = Modifier.fillMaxWidth()
             )
         }
@@ -999,7 +1341,7 @@ private fun HealthColumn(
                         fontWeight = FontWeight.SemiBold,
                         color = Color(0xFF38BDF8),
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        softWrap = false
                     )
                 }
                 Spacer(Modifier.width(6.dp))
@@ -1008,8 +1350,7 @@ private fun HealthColumn(
                     style = MaterialTheme.typography.labelMedium,
                     color = Color(0xFF94A3B8),
                     maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis
+                    softWrap = false
                 )
             }
 
@@ -1110,8 +1451,8 @@ private fun HealthCategoryBlock(
                         style = MaterialTheme.typography.bodySmall,
                         color = Color(0xFF94A3B8),
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
+                        softWrap = false,
+                        modifier = Modifier.weight(1f, fill = false)
                     )
                     Spacer(Modifier.width(8.dp))
                     Text(
@@ -1124,168 +1465,6 @@ private fun HealthCategoryBlock(
                     )
                 }
             }
-        }
-    }
-}
-
-@Composable
-private fun DisciplineCard(
-    discipline: DisciplineSummary,
-    compact: Boolean,
-    modifier: Modifier = Modifier
-) {
-    val latest = discipline.latestActivity
-    val allTimeCounter = discipline.allTimeTotal.primaryValue.ifBlank {
-        discipline.yearTotal.primaryValue.ifBlank {
-            if (latest != null) "1" else "0"
-        }
-    }
-    val icon = disciplineIcon(discipline.key, discipline.title)
-    val cardPadding = if (compact) 11.dp else 14.dp
-
-    Card(
-        modifier = modifier,
-        colors = CardDefaults.cardColors(containerColor = Color(0xFF162033))
-    ) {
-        Column(
-            modifier = Modifier.padding(cardPadding),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp)
-                    ) {
-                        Icon(
-                            imageVector = icon,
-                            contentDescription = null,
-                            tint = Color(0xFF38BDF8),
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Text(
-                            text = discipline.title,
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = Color(0xFF38BDF8),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false)
-                        )
-                        Card(
-                            colors = CardDefaults.cardColors(containerColor = Color(0xFF0F172A))
-                        ) {
-                            Text(
-                                text = allTimeCounter,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = Color(0xFFE2E8F0),
-                                maxLines = 1,
-                                softWrap = false
-                            )
-                        }
-                    }
-                    if (discipline.subtitle.isNotBlank()) {
-                        Text(
-                            text = discipline.subtitle,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = Color(0xFF94A3B8),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-                if (discipline.badgeValue.isNotBlank()) {
-                    Spacer(Modifier.width(6.dp))
-                    Card(
-                        colors = CardDefaults.cardColors(containerColor = Color(0xFF1E293B))
-                    ) {
-                        Text(
-                            text = discipline.badgeValue,
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = Color.White,
-                            maxLines = 1,
-                            softWrap = false
-                        )
-                    }
-                }
-            }
-
-            HorizontalDivider(color = Color(0xFF26354D))
-
-            if (latest != null) {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(containerColor = Color(0xFF1E293B))
-                ) {
-                    Column(
-                        modifier = Modifier.padding(9.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        Text(
-                            text = "DERNIÈRE ACTIVITÉ",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = Color(0xFF38BDF8),
-                            maxLines = 1,
-                            softWrap = false
-                        )
-                        if (latest.date.isNotBlank()) {
-                            Text(
-                                text = latest.date,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = Color(0xFFCBD5E1),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        Text(
-                            text = "Nom : ${latest.title}",
-                            style = MaterialTheme.typography.bodySmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = Color.White,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        val statsLine = listOfNotNull(
-                            latest.durationSec.takeIf { it.isNotBlank() }?.let { "Temps : $it" },
-                            latest.distanceKm.takeIf { it.isNotBlank() && it != "0,00" }?.let { "$it km" },
-                            latest.pace.takeIf { it.isNotBlank() },
-                            latest.speedKmh.takeIf { it.isNotBlank() }?.let { "$it km/h" },
-                            latest.elevationGainM.takeIf { it.isNotBlank() && it != "0" }?.let { "D+ ${it}m" },
-                            latest.avgHrBpm.takeIf { it.isNotBlank() }?.let { "${it} bpm" },
-                            latest.tonnageKg.takeIf { it.isNotBlank() }?.let { "${it} kg" },
-                            latest.caloriesKcal.takeIf { it.isNotBlank() }?.let { "${it} kcal" }
-                        ).joinToString(" • ")
-                        if (statsLine.isNotBlank()) {
-                            Text(
-                                text = statsLine,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = Color(0xFFCBD5E1),
-                                maxLines = 3,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-                }
-            } else {
-                Text(
-                    text = "Aucune activité enregistrée pour cette discipline",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Color(0xFF94A3B8)
-                )
-            }
-
-            PeriodTotalRow(discipline.monthTotal, compact = compact)
-            PeriodTotalRow(discipline.weekTotal, compact = compact)
-            PeriodTotalRow(discipline.yearTotal, compact = compact)
-            PeriodTotalRow(discipline.allTimeTotal, compact = compact)
         }
     }
 }
@@ -1311,7 +1490,7 @@ private fun PeriodTotalRow(total: PeriodTotal, compact: Boolean) {
                     fontWeight = FontWeight.Bold,
                     color = Color(0xFF94A3B8),
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    softWrap = false
                 )
                 if (total.subLabel.isNotBlank()) {
                     Text(
