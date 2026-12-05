@@ -686,6 +686,30 @@ class CockpitRepository(private val context: Context) {
         )
     }
 
+    private data class DatedMetricValue(
+        val value: String,
+        val shortDate: String
+    )
+
+    private fun formatShortDate(rawDate: String): String {
+        val parsed = rawDate.parseFlexibleDateOrNull() ?: return ""
+        return String.format(Locale.FRANCE, "%02d/%02d", parsed.dayOfMonth, parsed.monthValue)
+    }
+
+    private fun findLatestValueWithDate(objects: List<JSONObject>, key: String): DatedMetricValue {
+        for (i in objects.indices.reversed()) {
+            val obj = objects[i]
+            val value = obj.optCleanString(key)
+            if (value.isNotBlank()) {
+                return DatedMetricValue(
+                    value = value,
+                    shortDate = formatShortDate(obj.optCleanString("Date"))
+                )
+            }
+        }
+        return DatedMetricValue(value = "", shortDate = "")
+    }
+
     private fun parseHealthSnapshot(
         santeArr: JSONArray?,
         nutritionArr: JSONArray? = null
@@ -718,51 +742,88 @@ class CockpitRepository(private val context: Context) {
         val rawDate = latest.optCleanString("Date")
         val date = rawDate.parseFlexibleDateOrNull()?.let { formatFrenchDayMonthYear(it) } ?: rawDate
 
-        val sys = latest.optCleanString("Tension_sys").ifBlank { findLatestValue(santeObjects, "Tension_sys") }
-        val dia = latest.optCleanString("Tension_dia").ifBlank { findLatestValue(santeObjects, "Tension_dia") }
-        val bp = if (sys.isNotBlank() && dia.isNotBlank()) "$sys/$dia" else sys.ifBlank { dia }
+        val sysMetric = findLatestValueWithDate(santeObjects, "Tension_sys")
+        val diaMetric = findLatestValueWithDate(santeObjects, "Tension_dia")
+        val bp = if (sysMetric.value.isNotBlank() && diaMetric.value.isNotBlank()) {
+            "${sysMetric.value}/${diaMetric.value}"
+        } else {
+            sysMetric.value.ifBlank { diaMetric.value }
+        }
+        val bpDate = sysMetric.shortDate.ifBlank { diaMetric.shortDate }
+
+        val weightMetric = findLatestValueWithDate(santeObjects, "Poids_kg")
+        val bodyFatMetric = findLatestValueWithDate(santeObjects, "Masse_grasse_pct")
+        val caloriesMetric = findLatestValueWithDate(santeObjects, "Calories_kcal")
+        val restingHrMetric = findLatestValueWithDate(santeObjects, "FC_repos_bpm")
+        val hrvMetric = findLatestValueWithDate(santeObjects, "VFC_ms")
+        val hrvStatusMetric = findLatestValueWithDate(santeObjects, "Statut_VFC")
+        val stressMetric = findLatestValueWithDate(santeObjects, "Stress")
+        val bodyBatteryMetric = findLatestValueWithDate(santeObjects, "Body_battery")
+        val stepsMetric = findLatestValueWithDate(santeObjects, "Pas")
+        val sleepMetric = findLatestValueWithDate(santeObjects, "Sommeil_h")
+        val sleepScoreMetric = findLatestValueWithDate(santeObjects, "Score_sommeil")
+        val hydrationMetric = findLatestValueWithDate(santeObjects, "Hydratation_L")
+        val floorsMetric = findLatestValueWithDate(santeObjects, "Etages_montes")
+        val fitnessAgeMetric = findLatestValueWithDate(santeObjects, "Age_physique")
+        val vo2MaxMetric = findLatestValueWithDate(santeObjects, "VO2max")
+        val enduranceMetric = findLatestValueWithDate(santeObjects, "Score_endurance")
+        val hillMetric = findLatestValueWithDate(santeObjects, "Score_montee")
 
         val latestNutri = nutriObjects.lastOrNull()
         val rawNutriDate = latestNutri?.optCleanString("Date").orEmpty()
-        val nutriDateFormatted = rawNutriDate.parseFlexibleDateOrNull()?.let {
-            String.format(Locale.FRANCE, "%02d/%02d", it.dayOfMonth, it.monthValue)
-        } ?: rawNutriDate
+        val nutriDateFormatted = formatShortDate(rawNutriDate).ifBlank { rawNutriDate }
 
         val nutriKcal = latestNutri?.optCleanString("Calories_kcal")?.ifBlank {
-            findLatestValue(nutriObjects, "Calories_kcal")
+            findLatestValueWithDate(nutriObjects, "Calories_kcal").value
         }.orEmpty()
         val nutriCarbs = latestNutri?.optCleanString("Glucides_g")?.ifBlank {
-            findLatestValue(nutriObjects, "Glucides_g")
+            findLatestValueWithDate(nutriObjects, "Glucides_g").value
         }.orEmpty()
         val nutriProtein = latestNutri?.optCleanString("Proteines_g")?.ifBlank {
-            findLatestValue(nutriObjects, "Proteines_g")
+            findLatestValueWithDate(nutriObjects, "Proteines_g").value
         }.orEmpty()
         val nutriFat = latestNutri?.optCleanString("Lipides_g")?.ifBlank {
-            findLatestValue(nutriObjects, "Lipides_g")
+            findLatestValueWithDate(nutriObjects, "Lipides_g").value
         }.orEmpty()
 
         val mealsSummary = buildMealsSummary(latestNutri)
 
         return HealthSnapshot(
             date = date,
-            weightKg = latest.optCleanString("Poids_kg").ifBlank { findLatestValue(santeObjects, "Poids_kg") },
-            bodyFatPct = latest.optCleanString("Masse_grasse_pct").ifBlank { findLatestValue(santeObjects, "Masse_grasse_pct") },
-            caloriesKcal = latest.optCleanString("Calories_kcal").ifBlank { findLatestValue(santeObjects, "Calories_kcal") },
-            restingHrBpm = latest.optCleanString("FC_repos_bpm").ifBlank { findLatestValue(santeObjects, "FC_repos_bpm") },
-            hrvMs = latest.optCleanString("VFC_ms").ifBlank { findLatestValue(santeObjects, "VFC_ms") },
-            hrvStatus = latest.optCleanString("Statut_VFC").ifBlank { findLatestValue(santeObjects, "Statut_VFC") },
-            stress = latest.optCleanString("Stress").ifBlank { findLatestValue(santeObjects, "Stress") },
-            bodyBattery = latest.optCleanString("Body_battery").ifBlank { findLatestValue(santeObjects, "Body_battery") },
-            steps = latest.optCleanString("Pas").ifBlank { findLatestValue(santeObjects, "Pas") },
-            sleepHours = latest.optCleanString("Sommeil_h").ifBlank { findLatestValue(santeObjects, "Sommeil_h") },
-            sleepScore = latest.optCleanString("Score_sommeil").ifBlank { findLatestValue(santeObjects, "Score_sommeil") },
-            hydrationL = latest.optCleanString("Hydratation_L").ifBlank { findLatestValue(santeObjects, "Hydratation_L") },
+            weightKg = weightMetric.value,
+            weightDate = weightMetric.shortDate,
+            bodyFatPct = bodyFatMetric.value,
+            bodyFatDate = bodyFatMetric.shortDate,
+            caloriesKcal = caloriesMetric.value,
+            caloriesDate = caloriesMetric.shortDate,
+            restingHrBpm = restingHrMetric.value,
+            restingHrDate = restingHrMetric.shortDate,
+            hrvMs = hrvMetric.value,
+            hrvStatus = hrvStatusMetric.value,
+            hrvDate = hrvMetric.shortDate.ifBlank { hrvStatusMetric.shortDate },
+            stress = stressMetric.value,
+            stressDate = stressMetric.shortDate,
+            bodyBattery = bodyBatteryMetric.value,
+            bodyBatteryDate = bodyBatteryMetric.shortDate,
+            steps = stepsMetric.value,
+            stepsDate = stepsMetric.shortDate,
+            sleepHours = sleepMetric.value,
+            sleepScore = sleepScoreMetric.value,
+            sleepDate = sleepMetric.shortDate.ifBlank { sleepScoreMetric.shortDate },
+            hydrationL = hydrationMetric.value,
+            hydrationDate = hydrationMetric.shortDate,
             bloodPressure = bp,
-            floorsClimbed = latest.optCleanString("Etages_montes").ifBlank { findLatestValue(santeObjects, "Etages_montes") },
-            fitnessAge = latest.optCleanString("Age_physique").ifBlank { findLatestValue(santeObjects, "Age_physique") },
-            vo2Max = latest.optCleanString("VO2max").ifBlank { findLatestValue(santeObjects, "VO2max") },
-            enduranceScore = latest.optCleanString("Score_endurance").ifBlank { findLatestValue(santeObjects, "Score_endurance") },
-            hillScore = latest.optCleanString("Score_montee").ifBlank { findLatestValue(santeObjects, "Score_montee") },
+            bloodPressureDate = bpDate,
+            floorsClimbed = floorsMetric.value,
+            floorsDate = floorsMetric.shortDate,
+            fitnessAge = fitnessAgeMetric.value,
+            fitnessAgeDate = fitnessAgeMetric.shortDate,
+            vo2Max = vo2MaxMetric.value,
+            vo2MaxDate = vo2MaxMetric.shortDate,
+            enduranceScore = enduranceMetric.value,
+            enduranceScoreDate = enduranceMetric.shortDate,
+            hillScore = hillMetric.value,
+            hillScoreDate = hillMetric.shortDate,
             nutritionDate = nutriDateFormatted,
             nutritionCaloriesKcal = nutriKcal,
             nutritionCarbsG = nutriCarbs,
@@ -789,14 +850,6 @@ class CockpitRepository(private val context: Context) {
         addMeal("Diner", "Dîner")
 
         return parts.joinToString(" • ")
-    }
-
-    private fun findLatestValue(objects: List<JSONObject>, key: String): String {
-        for (i in objects.indices.reversed()) {
-            val value = objects[i].optCleanString(key)
-            if (value.isNotBlank()) return value
-        }
-        return ""
     }
 
     private fun buildDisciplineSummary(
