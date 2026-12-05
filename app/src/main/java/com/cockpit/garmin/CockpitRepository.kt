@@ -104,7 +104,8 @@ class CockpitRepository(private val context: Context) {
         }
 
         val santeArr = findJsonArrayByNormalizedPredicate(root) { it == "sante" }
-        val health = parseHealthSnapshot(santeArr)
+        val nutritionArr = findJsonArrayByNormalizedPredicate(root) { it == "nutrition" || it.startsWith("nutri") }
+        val health = parseHealthSnapshot(santeArr, nutritionArr)
 
         val runActs = parseActivitiesMatching(root) { n ->
             n == "course" || n == "courses" || n == "runs" || n.startsWith("course")
@@ -590,16 +591,17 @@ class CockpitRepository(private val context: Context) {
     }
 
     private fun extractTimeLabel(rawDateOrTime: String): String {
-        if (rawDateOrTime.isBlank()) return ""
-        val matcher = Pattern.compile("\\b([01]?\\d|2[0-3])[:h]([0-5]\\d)\\b").matcher(rawDateOrTime)
+        val trimmed = rawDateOrTime.trim()
+        if (trimmed.isBlank() || trimmed.startsWith("1899-12-30")) return ""
+        val matcher = Pattern.compile("\\b([01]?\\d|2[0-3])[:h]([0-5]\\d)\\b").matcher(trimmed)
         if (matcher.find()) {
             val h = matcher.group(1)?.toIntOrNull() ?: return ""
             val m = matcher.group(2)?.toIntOrNull() ?: return ""
-            if (h == 0 && m == 0 && rawDateOrTime.contains("T00:00")) return ""
+            if (h == 0 && m == 0 && trimmed.contains("T00:00")) return ""
             return String.format(Locale.FRANCE, "%02dh%02d", h, m)
         }
         runCatching {
-            val ldt = LocalDateTime.parse(rawDateOrTime.trim(), DateTimeFormatter.ISO_LOCAL_DATE_TIME)
+            val ldt = LocalDateTime.parse(trimmed, DateTimeFormatter.ISO_LOCAL_DATE_TIME)
             if (ldt.toLocalTime() != LocalTime.MIDNIGHT) {
                 return String.format(Locale.FRANCE, "%02dh%02d", ldt.hour, ldt.minute)
             }
@@ -610,6 +612,10 @@ class CockpitRepository(private val context: Context) {
     private fun formatDurationLabel(rawDuration: String): String {
         if (rawDuration.isBlank()) return ""
         val trimmed = rawDuration.trim()
+        if (trimmed.startsWith("1899-12-30")) {
+            val timePart = extractTimeLabel(trimmed)
+            return if (timePart.isNotBlank()) timePart.replace("h", " min ") + " s" else ""
+        }
         if (trimmed.contains("min", ignoreCase = true) || trimmed.contains("h", ignoreCase = true)) {
             return trimmed
         }
@@ -674,46 +680,109 @@ class CockpitRepository(private val context: Context) {
         )
     }
 
-    private fun parseHealthSnapshot(santeArr: JSONArray?): HealthSnapshot {
-        if (santeArr == null || santeArr.length() == 0) return HealthSnapshot()
-
-        val objects = buildList {
-            for (i in 0 until santeArr.length()) {
-                val obj = santeArr.optJSONObject(i)
-                if (obj != null) add(obj)
+    private fun parseHealthSnapshot(
+        santeArr: JSONArray?,
+        nutritionArr: JSONArray? = null
+    ): HealthSnapshot {
+        val santeObjects = if (santeArr != null && santeArr.length() > 0) {
+            buildList {
+                for (i in 0 until santeArr.length()) {
+                    val obj = santeArr.optJSONObject(i)
+                    if (obj != null) add(obj)
+                }
             }
+        } else {
+            emptyList()
         }
-        if (objects.isEmpty()) return HealthSnapshot()
 
-        val latest = objects.last()
+        val nutriObjects = if (nutritionArr != null && nutritionArr.length() > 0) {
+            buildList {
+                for (i in 0 until nutritionArr.length()) {
+                    val obj = nutritionArr.optJSONObject(i)
+                    if (obj != null) add(obj)
+                }
+            }
+        } else {
+            emptyList()
+        }
+
+        if (santeObjects.isEmpty() && nutriObjects.isEmpty()) return HealthSnapshot()
+
+        val latest = santeObjects.lastOrNull() ?: JSONObject()
         val rawDate = latest.optCleanString("Date")
         val date = rawDate.parseFlexibleDateOrNull()?.let { formatFrenchDayMonthYear(it) } ?: rawDate
 
-        val sys = latest.optCleanString("Tension_sys").ifBlank { findLatestValue(objects, "Tension_sys") }
-        val dia = latest.optCleanString("Tension_dia").ifBlank { findLatestValue(objects, "Tension_dia") }
+        val sys = latest.optCleanString("Tension_sys").ifBlank { findLatestValue(santeObjects, "Tension_sys") }
+        val dia = latest.optCleanString("Tension_dia").ifBlank { findLatestValue(santeObjects, "Tension_dia") }
         val bp = if (sys.isNotBlank() && dia.isNotBlank()) "$sys/$dia" else sys.ifBlank { dia }
+
+        val latestNutri = nutriObjects.lastOrNull()
+        val rawNutriDate = latestNutri?.optCleanString("Date").orEmpty()
+        val nutriDateFormatted = rawNutriDate.parseFlexibleDateOrNull()?.let {
+            String.format(Locale.FRANCE, "%02d/%02d", it.dayOfMonth, it.monthValue)
+        } ?: rawNutriDate
+
+        val nutriKcal = latestNutri?.optCleanString("Calories_kcal")?.ifBlank {
+            findLatestValue(nutriObjects, "Calories_kcal")
+        }.orEmpty()
+        val nutriCarbs = latestNutri?.optCleanString("Glucides_g")?.ifBlank {
+            findLatestValue(nutriObjects, "Glucides_g")
+        }.orEmpty()
+        val nutriProtein = latestNutri?.optCleanString("Proteines_g")?.ifBlank {
+            findLatestValue(nutriObjects, "Proteines_g")
+        }.orEmpty()
+        val nutriFat = latestNutri?.optCleanString("Lipides_g")?.ifBlank {
+            findLatestValue(nutriObjects, "Lipides_g")
+        }.orEmpty()
+
+        val mealsSummary = buildMealsSummary(latestNutri)
 
         return HealthSnapshot(
             date = date,
-            weightKg = latest.optCleanString("Poids_kg").ifBlank { findLatestValue(objects, "Poids_kg") },
-            bodyFatPct = latest.optCleanString("Masse_grasse_pct").ifBlank { findLatestValue(objects, "Masse_grasse_pct") },
-            caloriesKcal = latest.optCleanString("Calories_kcal").ifBlank { findLatestValue(objects, "Calories_kcal") },
-            restingHrBpm = latest.optCleanString("FC_repos_bpm").ifBlank { findLatestValue(objects, "FC_repos_bpm") },
-            hrvMs = latest.optCleanString("VFC_ms").ifBlank { findLatestValue(objects, "VFC_ms") },
-            hrvStatus = latest.optCleanString("Statut_VFC").ifBlank { findLatestValue(objects, "Statut_VFC") },
-            stress = latest.optCleanString("Stress").ifBlank { findLatestValue(objects, "Stress") },
-            bodyBattery = latest.optCleanString("Body_battery").ifBlank { findLatestValue(objects, "Body_battery") },
-            steps = latest.optCleanString("Pas").ifBlank { findLatestValue(objects, "Pas") },
-            sleepHours = latest.optCleanString("Sommeil_h").ifBlank { findLatestValue(objects, "Sommeil_h") },
-            sleepScore = latest.optCleanString("Score_sommeil").ifBlank { findLatestValue(objects, "Score_sommeil") },
-            hydrationL = latest.optCleanString("Hydratation_L").ifBlank { findLatestValue(objects, "Hydratation_L") },
+            weightKg = latest.optCleanString("Poids_kg").ifBlank { findLatestValue(santeObjects, "Poids_kg") },
+            bodyFatPct = latest.optCleanString("Masse_grasse_pct").ifBlank { findLatestValue(santeObjects, "Masse_grasse_pct") },
+            caloriesKcal = latest.optCleanString("Calories_kcal").ifBlank { findLatestValue(santeObjects, "Calories_kcal") },
+            restingHrBpm = latest.optCleanString("FC_repos_bpm").ifBlank { findLatestValue(santeObjects, "FC_repos_bpm") },
+            hrvMs = latest.optCleanString("VFC_ms").ifBlank { findLatestValue(santeObjects, "VFC_ms") },
+            hrvStatus = latest.optCleanString("Statut_VFC").ifBlank { findLatestValue(santeObjects, "Statut_VFC") },
+            stress = latest.optCleanString("Stress").ifBlank { findLatestValue(santeObjects, "Stress") },
+            bodyBattery = latest.optCleanString("Body_battery").ifBlank { findLatestValue(santeObjects, "Body_battery") },
+            steps = latest.optCleanString("Pas").ifBlank { findLatestValue(santeObjects, "Pas") },
+            sleepHours = latest.optCleanString("Sommeil_h").ifBlank { findLatestValue(santeObjects, "Sommeil_h") },
+            sleepScore = latest.optCleanString("Score_sommeil").ifBlank { findLatestValue(santeObjects, "Score_sommeil") },
+            hydrationL = latest.optCleanString("Hydratation_L").ifBlank { findLatestValue(santeObjects, "Hydratation_L") },
             bloodPressure = bp,
-            floorsClimbed = latest.optCleanString("Etages_montes").ifBlank { findLatestValue(objects, "Etages_montes") },
-            fitnessAge = latest.optCleanString("Age_physique").ifBlank { findLatestValue(objects, "Age_physique") },
-            vo2Max = latest.optCleanString("VO2max").ifBlank { findLatestValue(objects, "VO2max") },
-            enduranceScore = latest.optCleanString("Score_endurance").ifBlank { findLatestValue(objects, "Score_endurance") },
-            hillScore = latest.optCleanString("Score_montee").ifBlank { findLatestValue(objects, "Score_montee") }
+            floorsClimbed = latest.optCleanString("Etages_montes").ifBlank { findLatestValue(santeObjects, "Etages_montes") },
+            fitnessAge = latest.optCleanString("Age_physique").ifBlank { findLatestValue(santeObjects, "Age_physique") },
+            vo2Max = latest.optCleanString("VO2max").ifBlank { findLatestValue(santeObjects, "VO2max") },
+            enduranceScore = latest.optCleanString("Score_endurance").ifBlank { findLatestValue(santeObjects, "Score_endurance") },
+            hillScore = latest.optCleanString("Score_montee").ifBlank { findLatestValue(santeObjects, "Score_montee") },
+            nutritionDate = nutriDateFormatted,
+            nutritionCaloriesKcal = nutriKcal,
+            nutritionCarbsG = nutriCarbs,
+            nutritionProteinG = nutriProtein,
+            nutritionFatG = nutriFat,
+            nutritionMealsSummary = mealsSummary
         )
+    }
+
+    private fun buildMealsSummary(nutriObj: JSONObject?): String {
+        if (nutriObj == null) return ""
+        val parts = mutableListOf<String>()
+
+        fun addMeal(prefix: String, label: String) {
+            val kcal = nutriObj.optCleanString("${prefix}_kcal").parseDoubleFrench()
+            if (kcal != null && kcal > 0.0) {
+                parts.add("$label ${kcal.roundToInt()}")
+            }
+        }
+
+        addMeal("Pdej", "P.déj")
+        addMeal("Dej", "Déj")
+        addMeal("Encas", "Encas")
+        addMeal("Diner", "Dîner")
+
+        return parts.joinToString(" • ")
     }
 
     private fun findLatestValue(objects: List<JSONObject>, key: String): String {
