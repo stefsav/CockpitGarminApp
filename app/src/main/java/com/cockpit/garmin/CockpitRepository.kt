@@ -18,12 +18,14 @@ import java.text.Normalizer
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
+import java.time.LocalTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.DateTimeParseException
 import java.time.temporal.ChronoUnit
 import java.time.temporal.WeekFields
 import java.util.Locale
+import java.util.regex.Pattern
 import kotlin.math.roundToInt
 
 class CockpitRepository(private val context: Context) {
@@ -587,6 +589,43 @@ class CockpitRepository(private val context: Context) {
         return result
     }
 
+    private fun extractTimeLabel(rawDateOrTime: String): String {
+        if (rawDateOrTime.isBlank()) return ""
+        val matcher = Pattern.compile("\\b([01]?\\d|2[0-3])[:h]([0-5]\\d)\\b").matcher(rawDateOrTime)
+        if (matcher.find()) {
+            val h = matcher.group(1)?.toIntOrNull() ?: return ""
+            val m = matcher.group(2)?.toIntOrNull() ?: return ""
+            if (h == 0 && m == 0 && rawDateOrTime.contains("T00:00")) return ""
+            return String.format(Locale.FRANCE, "%02dh%02d", h, m)
+        }
+        runCatching {
+            val ldt = LocalDateTime.parse(rawDateOrTime.trim(), DateTimeFormatter.ISO_LOCAL_DATE_TIME)
+            if (ldt.toLocalTime() != LocalTime.MIDNIGHT) {
+                return String.format(Locale.FRANCE, "%02dh%02d", ldt.hour, ldt.minute)
+            }
+        }
+        return ""
+    }
+
+    private fun formatDurationLabel(rawDuration: String): String {
+        if (rawDuration.isBlank()) return ""
+        val trimmed = rawDuration.trim()
+        if (trimmed.contains("min", ignoreCase = true) || trimmed.contains("h", ignoreCase = true)) {
+            return trimmed
+        }
+        val num = trimmed.parseDoubleFrench() ?: return trimmed
+        val totalSec = num.roundToInt()
+        if (totalSec <= 0) return ""
+        val hours = totalSec / 3600
+        val minutes = (totalSec % 3600) / 60
+        return if (hours > 0) {
+            String.format(Locale.FRANCE, "%dh%02d", hours, minutes)
+        } else {
+            val remSec = totalSec % 60
+            if (minutes > 0) "${minutes} min" else "${remSec} s"
+        }
+    }
+
     private fun parseSingleActivityObject(obj: JSONObject, rowIndex: Int): ActivityItem? {
         val title = obj.optCleanString("Titre")
         val dist = obj.optCleanString("Distance_km")
@@ -594,6 +633,8 @@ class CockpitRepository(private val context: Context) {
         val date = obj.optCleanString("Date")
         val tonnage = obj.optCleanString("Tonnage_kg")
         val duration = obj.optCleanString("Duree_sec")
+            .ifBlank { obj.optCleanString("Duree") }
+            .ifBlank { obj.optCleanString("Temps") }
         if (title.isBlank() && dist.isBlank() && type.isBlank() && date.isBlank() && tonnage.isBlank() && duration.isBlank()) {
             return null
         }
@@ -601,15 +642,27 @@ class CockpitRepository(private val context: Context) {
         val denivele = obj.optCleanString("Denivele_m")
             .ifBlank { obj.optCleanString("Denivele_pos_m") }
 
+        val rawHour = obj.optCleanString("Heure")
+            .ifBlank { obj.optCleanString("Heure_debut") }
+            .ifBlank { obj.optCleanString("Start_time") }
+        val timeLabel = extractTimeLabel(rawHour).ifBlank { extractTimeLabel(date) }
+
         val parsedDate = date.parseFlexibleDateOrNull()
-        val formattedDate = parsedDate?.let { formatFrenchDayMonthYear(it) } ?: date
+        val baseDateLabel = parsedDate?.let { formatFrenchDayMonthYear(it) } ?: date
+        val formattedDate = if (timeLabel.isNotBlank() && !baseDateLabel.contains(timeLabel)) {
+            "$baseDateLabel • $timeLabel"
+        } else {
+            baseDateLabel
+        }
+
+        val durationFormatted = formatDurationLabel(duration)
 
         return ActivityItem(
             date = formattedDate,
             title = title.ifBlank { type.ifBlank { "Séance" } },
             type = type,
             distanceKm = formatDistance(dist),
-            durationSec = duration,
+            durationSec = durationFormatted,
             pace = obj.optCleanString("Allure_moy"),
             speedKmh = obj.optCleanString("Vitesse_moy"),
             elevationGainM = denivele,
