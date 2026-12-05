@@ -885,22 +885,34 @@ private fun DisciplineCard(discipline: DisciplineSummary) {
                         modifier = Modifier.padding(10.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        Text(
-                            text = "DERNIÈRE ACTIVITÉ",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = Color(0xFF38BDF8)
-                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "DERNIÈRE ACTIVITÉ",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = Color(0xFF38BDF8)
+                            )
+                            if (latest.date.isNotBlank()) {
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    text = latest.date,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color(0xFFCBD5E1),
+                                    softWrap = false
+                                )
+                            }
+                        }
                         Text(
                             text = "Nom : ${latest.title}",
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.SemiBold,
-                            color = Color.White,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            color = Color.White
                         )
                         val statsLine = listOfNotNull(
-                            latest.date.takeIf { it.isNotBlank() },
                             latest.distanceKm.takeIf { it.isNotBlank() && it != "0,00" }?.let { "$it km" },
                             latest.pace.takeIf { it.isNotBlank() },
                             latest.speedKmh.takeIf { it.isNotBlank() }?.let { "$it km/h" },
@@ -913,9 +925,7 @@ private fun DisciplineCard(discipline: DisciplineSummary) {
                             Text(
                                 text = statsLine,
                                 style = MaterialTheme.typography.bodySmall,
-                                color = Color(0xFFCBD5E1),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                                color = Color(0xFFCBD5E1)
                             )
                         }
                     }
