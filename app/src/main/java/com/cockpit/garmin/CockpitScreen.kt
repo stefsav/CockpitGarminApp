@@ -913,6 +913,7 @@ private fun DisciplineCard(discipline: DisciplineSummary) {
                             color = Color.White
                         )
                         val statsLine = listOfNotNull(
+                            latest.durationSec.takeIf { it.isNotBlank() }?.let { "Temps : $it" },
                             latest.distanceKm.takeIf { it.isNotBlank() && it != "0,00" }?.let { "$it km" },
                             latest.pace.takeIf { it.isNotBlank() },
                             latest.speedKmh.takeIf { it.isNotBlank() }?.let { "$it km/h" },
