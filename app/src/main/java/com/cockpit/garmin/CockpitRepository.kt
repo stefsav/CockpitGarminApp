@@ -45,7 +45,7 @@ class CockpitRepository(private val context: Context) {
         if (!cacheFile.exists()) return null
         return runCatching {
             val text = cacheFile.readText()
-            parsePayload(text, enrichWithOpenMeteo = false)
+            parsePayload(text, enrichExternalData = false)
         }.getOrNull()
     }
 
@@ -62,11 +62,11 @@ class CockpitRepository(private val context: Context) {
                 conn.disconnect()
                 if (cacheFile.exists()) cacheFile.delete()
                 cacheFile.writeText(body)
-                parsePayload(body, enrichWithOpenMeteo = true)
+                parsePayload(body, enrichExternalData = true)
             }
         }
 
-    private fun parsePayload(raw: String, enrichWithOpenMeteo: Boolean): CockpitPayload {
+    private fun parsePayload(raw: String, enrichExternalData: Boolean): CockpitPayload {
         val trimmed = raw.trim()
         if (trimmed.isEmpty()) {
             return CockpitPayload(
@@ -160,10 +160,19 @@ class CockpitRepository(private val context: Context) {
             )
         )
 
-        val agenda = parseAgenda(root, health.date)
+        val baseAgenda = parseAgenda(root, health.date)
+        val agenda = if (enrichExternalData && baseAgenda.schoolHolidays.isBlank()) {
+            val refDate = baseAgenda.dateLabel.parseFlexibleDateOrNull() ?: LocalDate.now()
+            val fetchedHolidays = fetchSchoolHolidaysLabel(refDate, academie = "Créteil")
+                ?: "Hors période scolaire"
+            baseAgenda.copy(schoolHolidays = fetchedHolidays)
+        } else {
+            baseAgenda
+        }
+
         val (fallbackStMaurice, fallbackGrasse) = parseWeatherBlocks(root)
 
-        val (weatherPos, weatherSecond) = if (enrichWithOpenMeteo) {
+        val (weatherPos, weatherSecond) = if (enrichExternalData) {
             fetchOpenMeteoPair(fallbackStMaurice, fallbackGrasse)
         } else {
             fallbackStMaurice to fallbackGrasse
@@ -196,6 +205,37 @@ class CockpitRepository(private val context: Context) {
             totalDistanceKm = totalDistanceKm,
             totalElevationGainM = totalElevationGainM
         )
+    }
+
+    private fun fetchSchoolHolidaysLabel(date: LocalDate, academie: String): String? {
+        val iso = date.format(DateTimeFormatter.ISO_LOCAL_DATE)
+        val encodedAcademie = URLEncoder.encode(academie, "UTF-8")
+        val whereClause = URLEncoder.encode(
+            "academie=\"$encodedAcademie\" AND start_date<=\"${iso}T23:59:59+00:00\" AND end_date>=\"${iso}T00:00:00+00:00\"",
+            "UTF-8"
+        )
+        val url =
+            "https://data.education.gouv.fr/api/explore/v2.1/catalog/datasets/fr-en-calendrier-scolaire/records?where=$whereClause&limit=3"
+        val jsonText = httpGetText(url) ?: return null
+        val root = runCatching { JSONObject(jsonText) }.getOrNull() ?: return null
+        val results = root.optJSONArray("results") ?: return null
+        if (results.length() == 0) return null
+
+        val labels = mutableListOf<String>()
+        for (i in 0 until results.length()) {
+            val item = results.optJSONObject(i) ?: continue
+            val desc = item.optCleanString("description")
+            val zone = item.optCleanString("zones")
+            val combined = if (desc.isNotBlank() && zone.isNotBlank() && !desc.contains(zone, ignoreCase = true)) {
+                "$desc ($zone)"
+            } else {
+                desc.ifBlank { zone }
+            }
+            if (combined.isNotBlank() && combined !in labels) {
+                labels.add(combined)
+            }
+        }
+        return if (labels.isEmpty()) null else labels.joinToString(" • ")
     }
 
     private fun fetchOpenMeteoPair(
