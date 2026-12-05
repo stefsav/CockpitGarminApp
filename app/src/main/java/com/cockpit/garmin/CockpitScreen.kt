@@ -1,5 +1,6 @@
 package com.cockpit.garmin
 
+import android.content.Context
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -46,9 +47,19 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import kotlinx.coroutines.delay
-import java.text.SimpleDateFormat
-import java.util.Date
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
 import java.util.Locale
+
+private fun formatFrenchDayMonthYear(date: LocalDate = LocalDate.now()): String {
+    val dayName = date.format(DateTimeFormatter.ofPattern("EEEE", Locale.FRANCE))
+        .lowercase(Locale.FRANCE)
+    val shortMonthRaw = date.format(DateTimeFormatter.ofPattern("MMM", Locale.FRANCE))
+        .replace(".", "")
+        .trim()
+    val shortMonth = shortMonthRaw.replaceFirstChar { it.uppercase(Locale.FRANCE) }
+    return "$dayName ${date.dayOfMonth} $shortMonth ${date.year}"
+}
 
 @Composable
 fun CockpitScreen(
@@ -90,11 +101,7 @@ fun CockpitScreen(
         activities.isNotEmpty() ||
         payload.disciplines.isNotEmpty()
 
-    val todayFormatted = remember {
-        SimpleDateFormat("EEEE d MMMM yyyy", Locale.FRANCE)
-            .format(Date())
-            .replaceFirstChar { it.uppercase(Locale.FRANCE) }
-    }
+    val todayFormatted = remember { formatFrenchDayMonthYear() }
 
     BoxWithConstraints(
         modifier = modifier
@@ -286,7 +293,7 @@ private fun LeftAgendaAndWeatherColumn(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    val prefs = remember { context.getSharedPreferences("cockpit_prefs", android.content.Context.MODE_PRIVATE) }
+    val prefs = remember { context.getSharedPreferences("cockpit_prefs", Context.MODE_PRIVATE) }
     var goalIndex by remember { mutableIntStateOf(0) }
     var showCityDialog by remember { mutableStateOf(false) }
     var cityInput by remember {
@@ -794,8 +801,10 @@ private fun DisciplinesColumn(
 @Composable
 private fun DisciplineCard(discipline: DisciplineSummary) {
     val latest = discipline.latestActivity
-    val totalCounter = discipline.yearTotal.primaryValue.ifBlank {
-        if (latest != null) "1" else "0"
+    val allTimeCounter = discipline.allTimeTotal.primaryValue.ifBlank {
+        discipline.yearTotal.primaryValue.ifBlank {
+            if (latest != null) "1" else "0"
+        }
     }
 
     Card(
@@ -828,7 +837,7 @@ private fun DisciplineCard(discipline: DisciplineSummary) {
                             colors = CardDefaults.cardColors(containerColor = Color(0xFF0F172A))
                         ) {
                             Text(
-                                text = totalCounter,
+                                text = allTimeCounter,
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.Bold,
@@ -922,12 +931,14 @@ private fun DisciplineCard(discipline: DisciplineSummary) {
             PeriodTotalRow(discipline.monthTotal)
             PeriodTotalRow(discipline.weekTotal)
             PeriodTotalRow(discipline.yearTotal)
+            PeriodTotalRow(discipline.allTimeTotal)
         }
     }
 }
 
 @Composable
 private fun PeriodTotalRow(total: PeriodTotal) {
+    if (total.label.isBlank() && total.primaryValue.isBlank()) return
     Card(
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = Color(0xFF0F172A))
