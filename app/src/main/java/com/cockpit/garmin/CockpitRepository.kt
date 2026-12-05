@@ -15,8 +15,10 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
 import java.text.Normalizer
+import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
+import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.DateTimeParseException
 import java.time.temporal.ChronoUnit
@@ -169,11 +171,21 @@ class CockpitRepository(private val context: Context) {
         )
 
         val baseAgenda = parseAgenda(root, health.date)
-        val agenda = if (enrichExternalData && baseAgenda.schoolHolidays.isBlank()) {
-            val refDate = baseAgenda.dateLabel.parseFlexibleDateOrNull() ?: LocalDate.now()
-            val fetchedHolidays = fetchSchoolHolidaysLabel(refDate, academie = "Créteil")
-                ?: "Hors période scolaire"
-            baseAgenda.copy(schoolHolidays = fetchedHolidays)
+        val agenda = if (enrichExternalData) {
+            val refDate = LocalDate.now()
+            val resolvedNameDay = baseAgenda.nameDay.ifBlank {
+                fetchNameDayLabel(refDate) ?: fallbackNameDayForDate(refDate)
+            }
+            val resolvedHolidays = buildSchoolHolidaysWithCountdown(
+                refDate = refDate,
+                rawHolidays = baseAgenda.schoolHolidays,
+                academie = "Créteil"
+            )
+            baseAgenda.copy(
+                dateLabel = formatFrenchDayMonthYear(refDate),
+                nameDay = resolvedNameDay,
+                schoolHolidays = resolvedHolidays
+            )
         } else {
             baseAgenda
         }
@@ -215,35 +227,124 @@ class CockpitRepository(private val context: Context) {
         )
     }
 
-    private fun fetchSchoolHolidaysLabel(date: LocalDate, academie: String): String? {
-        val iso = date.format(DateTimeFormatter.ISO_LOCAL_DATE)
-        val encodedAcademie = URLEncoder.encode(academie, "UTF-8")
-        val whereClause = URLEncoder.encode(
-            "academie=\"$encodedAcademie\" AND start_date<=\"${iso}T23:59:59+00:00\" AND end_date>=\"${iso}T00:00:00+00:00\"",
-            "UTF-8"
-        )
-        val url =
-            "https://data.education.gouv.fr/api/explore/v2.1/catalog/datasets/fr-en-calendrier-scolaire/records?where=$whereClause&limit=3"
-        val jsonText = httpGetText(url) ?: return null
-        val root = runCatching { JSONObject(jsonText) }.getOrNull() ?: return null
-        val results = root.optJSONArray("results") ?: return null
-        if (results.length() == 0) return null
+    private fun fetchNameDayLabel(date: LocalDate): String? {
+        val url = "https://fetedujour.fr/api/${date.monthValue}/${date.dayOfMonth}"
+        val text = httpGetText(url) ?: return null
+        val trimmed = text.trim()
+        if (trimmed.isEmpty()) return null
 
-        val labels = mutableListOf<String>()
+        if (trimmed.startsWith("{")) {
+            val obj = runCatching { JSONObject(trimmed) }.getOrNull()
+            val candidate = obj?.optCleanString("name")
+                ?.ifBlank { obj.optCleanString("fete") }
+                ?.ifBlank { obj.optCleanString("saint") }
+            if (!candidate.isNullOrBlank()) return candidate
+        }
+        return trimmed.takeIf { !it.startsWith("<") && it.length < 80 }
+    }
+
+    private fun fallbackNameDayForDate(date: LocalDate): String {
+        val key = String.format(Locale.ROOT, "%02d-%02d", date.monthValue, date.dayOfMonth)
+        return FRENCH_NAME_DAYS[key] ?: "Fête du jour"
+    }
+
+    private fun buildSchoolHolidaysWithCountdown(
+        refDate: LocalDate,
+        rawHolidays: String,
+        academie: String
+    ): String {
+        val activeFromApi = fetchCurrentSchoolHolidays(refDate, academie)
+        val currentLabel = rawHolidays.ifBlank { activeFromApi.orEmpty() }
+
+        if (currentLabel.isNotBlank()) {
+            val endDate = fetchCurrentHolidayEndDate(refDate, academie)
+            val remainingText = endDate?.let { end ->
+                val daysLeft = ChronoUnit.DAYS.between(refDate, end).coerceAtLeast(0L)
+                " (reprise dans $daysLeft j)"
+            }.orEmpty()
+            return "$currentLabel$remainingText"
+        }
+
+        val nextHoliday = fetchNextSchoolHolidays(refDate, academie)
+        return if (nextHoliday != null) {
+            val daysUntil = ChronoUnit.DAYS.between(refDate, nextHoliday.startDate).coerceAtLeast(0L)
+            val whenText = when (daysUntil) {
+                0L -> "aujourd'hui"
+                1L -> "demain"
+                else -> "dans $daysUntil j"
+            }
+            "Hors période scolaire • Prochaines : ${nextHoliday.label} $whenText"
+        } else {
+            "Hors période scolaire"
+        }
+    }
+
+    private data class HolidayPeriod(
+        val label: String,
+        val startDate: LocalDate,
+        val endDate: LocalDate
+    )
+
+    private fun querySchoolHolidayRecords(whereRaw: String, orderBy: String? = null, limit: Int = 5): List<HolidayPeriod> {
+        val encodedWhere = URLEncoder.encode(whereRaw, "UTF-8")
+        val orderParam = orderBy?.let { "&order_by=" + URLEncoder.encode(it, "UTF-8") } ?: ""
+        val url =
+            "https://data.education.gouv.fr/api/explore/v2.1/catalog/datasets/fr-en-calendrier-scolaire/records?where=$encodedWhere$orderParam&limit=$limit"
+        val jsonText = httpGetText(url) ?: return emptyList()
+        val root = runCatching { JSONObject(jsonText) }.getOrNull() ?: return emptyList()
+        val results = root.optJSONArray("results") ?: return emptyList()
+
+        val list = mutableListOf<HolidayPeriod>()
         for (i in 0 until results.length()) {
             val item = results.optJSONObject(i) ?: continue
             val desc = item.optCleanString("description")
             val zone = item.optCleanString("zones")
-            val combined = if (desc.isNotBlank() && zone.isNotBlank() && !desc.contains(zone, ignoreCase = true)) {
+            val startStr = item.optCleanString("start_date")
+            val endStr = item.optCleanString("end_date")
+            val startDate = startStr.parseIsoOrDateOnly() ?: continue
+            val endDate = endStr.parseIsoOrDateOnly() ?: startDate
+            val label = if (desc.isNotBlank() && zone.isNotBlank() && !desc.contains(zone, ignoreCase = true)) {
                 "$desc ($zone)"
             } else {
-                desc.ifBlank { zone }
+                desc.ifBlank { zone.ifBlank { "Vacances scolaires" } }
             }
-            if (combined.isNotBlank() && combined !in labels) {
-                labels.add(combined)
-            }
+            list.add(HolidayPeriod(label = label, startDate = startDate, endDate = endDate))
         }
-        return if (labels.isEmpty()) null else labels.joinToString(" • ")
+        return list
+    }
+
+    private fun fetchCurrentSchoolHolidays(date: LocalDate, academie: String): String? {
+        val iso = date.format(DateTimeFormatter.ISO_LOCAL_DATE)
+        val where =
+            "academie=\"$academie\" AND start_date<=\"${iso}T23:59:59+00:00\" AND end_date>=\"${iso}T00:00:00+00:00\""
+        val items = querySchoolHolidayRecords(where, limit = 3).map { it.label }.distinct()
+        return if (items.isEmpty()) null else items.joinToString(" • ")
+    }
+
+    private fun fetchCurrentHolidayEndDate(date: LocalDate, academie: String): LocalDate? {
+        val iso = date.format(DateTimeFormatter.ISO_LOCAL_DATE)
+        val where =
+            "academie=\"$academie\" AND start_date<=\"${iso}T23:59:59+00:00\" AND end_date>=\"${iso}T00:00:00+00:00\""
+        return querySchoolHolidayRecords(where, limit = 3).maxByOrNull { it.endDate }?.endDate
+    }
+
+    private fun fetchNextSchoolHolidays(date: LocalDate, academie: String): HolidayPeriod? {
+        val iso = date.format(DateTimeFormatter.ISO_LOCAL_DATE)
+        val where = "academie=\"$academie\" AND start_date>\"${iso}T23:59:59+00:00\""
+        val upcoming = querySchoolHolidayRecords(where, orderBy = "start_date ASC", limit = 8)
+            .filter { it.startDate.isAfter(date) }
+        return upcoming.minByOrNull { it.startDate }
+    }
+
+    private fun String.parseIsoOrDateOnly(): LocalDate? {
+        if (isBlank()) return null
+        val t = trim()
+        runCatching { return LocalDate.parse(t.take(10), DateTimeFormatter.ISO_LOCAL_DATE) }
+        runCatching {
+            val inst = Instant.parse(t)
+            return inst.atZone(ZoneId.of("Europe/Paris")).toLocalDate()
+        }
+        return null
     }
 
     private fun fetchOpenMeteoPair(
@@ -873,5 +974,105 @@ class CockpitRepository(private val context: Context) {
         if (isNull(key)) return ""
         val value = opt(key)?.toString()?.trim() ?: return ""
         return if (value.equals("null", ignoreCase = true)) "" else value
+    }
+
+    companion object {
+        private val FRENCH_NAME_DAYS = mapOf(
+            "01-01" to "Jour de l'An • Marie", "01-02" to "Basile", "01-03" to "Geneviève", "01-04" to "Odilon",
+            "01-05" to "Édouard", "01-06" to "Mélanie", "01-07" to "Raymond", "01-08" to "Lucien",
+            "01-09" to "Alix", "01-10" to "Guillaume", "01-11" to "Paulin", "01-12" to "Tatiana",
+            "01-13" to "Yvette", "01-14" to "Nina", "01-15" to "Rémi", "01-16" to "Marcel",
+            "01-17" to "Roseline", "01-18" to "Prisca", "01-19" to "Marius", "01-20" to "Sébastien",
+            "01-21" to "Agnès", "01-22" to "Vincent", "01-23" to "Barnard", "01-24" to "François",
+            "01-25" to "Éric", "01-26" to "Séverin", "01-27" to "Adèle", "01-28" to "Thomas",
+            "01-29" to "Gildas", "01-30" to "Martine", "01-31" to "Marcelle",
+            "02-01" to "Ella", "02-02" to "Théophane", "02-03" to "Blaise", "02-04" to "Véronique",
+            "02-05" to "Agathe", "02-06" to "Gaston", "02-07" to "Eugénie", "02-08" to "Jacqueline",
+            "02-09" to "Apolline", "02-10" to "Arnaud", "02-11" to "Notre-Dame de Lourdes", "02-12" to "Félix",
+            "02-13" to "Béatrice", "02-14" to "Valentin", "02-15" to "Claude", "02-16" to "Julienne",
+            "02-17" to "Alexis", "02-18" to "Bernadette", "02-19" to "Gabin", "02-20" to "Aimée",
+            "02-21" to "Damien", "02-22" to "Isabelle", "02-23" to "Lazare", "02-24" to "Modeste",
+            "02-25" to "Roméo", "02-26" to "Nestor", "02-27" to "Honorine", "02-28" to "Romain", "02-29" to "Auguste",
+            "03-01" to "Aubin", "03-02" to "Charles", "03-03" to "Guénolé", "03-04" to "Casimir",
+            "03-05" to "Olive", "03-06" to "Colette", "03-07" to "Félicité", "03-08" to "Jean de Dieu",
+            "03-09" to "Françoise", "03-10" to "Vivien", "03-11" to "Rosine", "03-12" to "Justine",
+            "03-13" to "Rodrigue", "03-14" to "Mathilde", "03-15" to "Louise", "03-16" to "Bénédicte",
+            "03-17" to "Patrick", "03-18" to "Cyrille", "03-19" to "Joseph", "03-20" to "Herbert",
+            "03-21" to "Clémence", "03-22" to "Léa", "03-23" to "Victorien", "03-24" to "Catherine",
+            "03-25" to "Humbert", "03-26" to "Larissa", "03-27" to "Habib", "03-28" to "Gontran",
+            "03-29" to "Gwladys", "03-30" to "Amédée", "03-31" to "Benjamin",
+            "04-01" to "Hugues", "04-02" to "Sandrine", "04-03" to "Richard", "04-04" to "Isidore",
+            "04-05" to "Irène", "04-06" to "Marcellin", "04-07" to "Jean-Baptiste", "04-08" to "Julie",
+            "04-09" to "Gautier", "04-10" to "Fulbert", "04-11" to "Stanislas", "04-12" to "Jules",
+            "04-13" to "Ida", "04-14" to "Maxime", "04-15" to "Paterne", "04-16" to "Benoît-Joseph",
+            "04-17" to "Anicet", "04-18" to "Parfait", "04-19" to "Emma", "04-20" to "Odette",
+            "04-21" to "Anselme", "04-22" to "Alexandre", "04-23" to "Georges", "04-24" to "Fidèle",
+            "04-25" to "Marc", "04-26" to "Alida", "04-27" to "Zita", "04-28" to "Valérie",
+            "04-29" to "Catherine", "04-30" to "Robert",
+            "05-01" to "Jérémie • Fête du Travail", "05-02" to "Boris", "05-03" to "Philippe", "05-04" to "Sylvain",
+            "05-05" to "Judith", "05-06" to "Prudence", "05-07" to "Gisèle", "05-08" to "Désiré",
+            "05-09" to "Pacôme", "05-10" to "Solange", "05-11" to "Estelle", "05-12" to "Achille",
+            "05-13" to "Rolande", "05-14" to "Matthias", "05-15" to "Denise", "05-16" to "Honoré",
+            "05-17" to "Pascal", "05-18" to "Éric", "05-19" to "Yves", "05-20" to "Bernardin",
+            "05-21" to "Constantin", "05-22" to "Émile", "05-23" to "Didier", "05-24" to "Donatien",
+            "05-25" to "Sophie", "05-26" to "Bérenger", "05-27" to "Augustin", "05-28" to "Germain",
+            "05-29" to "Aymard", "05-30" to "Ferdinand", "05-31" to "Perrine",
+            "06-01" to "Justin", "06-02" to "Blandine", "06-03" to "Kévin", "06-04" to "Clotilde",
+            "06-05" to "Igor", "06-06" to "Norbert", "06-07" to "Gilbert", "06-08" to "Médard",
+            "06-09" to "Diane", "06-10" to "Landry", "06-11" to "Barnabé", "06-12" to "Guy",
+            "06-13" to "Antoine", "06-14" to "Élisée", "06-15" to "Germaine", "06-16" to "Jean-François",
+            "06-17" to "Hervé", "06-18" to "Léonce", "06-19" to "Romuald", "06-20" to "Silvère",
+            "06-21" to "Rodolphe • Fête de la Musique", "06-22" to "Alban", "06-23" to "Audrey", "06-24" to "Jean-Baptiste",
+            "06-25" to "Prosper", "06-26" to "Anthelme", "06-27" to "Fernand", "06-28" to "Irénée",
+            "06-29" to "Pierre", "06-30" to "Martial",
+            "07-01" to "Thierry", "07-02" to "Martinien", "07-03" to "Thomas", "07-04" to "Florent",
+            "07-05" to "Antoine", "07-06" to "Mariette", "07-07" to "Raoul", "07-08" to "Thibault",
+            "07-09" to "Amandine", "07-10" to "Ulrich", "07-11" to "Benoît", "07-12" to "Olivier",
+            "07-13" to "Henri", "07-14" to "Camille • Fête Nationale", "07-15" to "Donald", "07-16" to "Carmen",
+            "07-17" to "Charlotte", "07-18" to "Frédéric", "07-19" to "Arsène", "07-20" to "Marina",
+            "07-21" to "Victor", "07-22" to "Marie-Madeleine", "07-23" to "Brigitte", "07-24" to "Christine",
+            "07-25" to "Jacques", "07-26" to "Anne", "07-27" to "Nathalie", "07-28" to "Samson",
+            "07-29" to "Marthe", "07-30" to "Juliette", "07-31" to "Ignace",
+            "08-01" to "Alphonse", "08-02" to "Julien", "08-03" to "Lydie", "08-04" to "Jean-Marie",
+            "08-05" to "Abel", "08-06" to "Octavien", "08-07" to "Gaétan", "08-08" to "Dominique",
+            "08-09" to "Amour", "08-10" to "Laurent", "08-11" to "Claire", "08-12" to "Clarisse",
+            "08-13" to "Hippolyte", "08-14" to "Évrard", "08-15" to "Marie • Assomption", "08-16" to "Armel",
+            "08-17" to "Hyacinthe", "08-18" to "Hélène", "08-19" to "Jean-Eudes", "08-20" to "Bernard",
+            "08-21" to "Christophe", "08-22" to "Fabrice", "08-23" to "Rose", "08-24" to "Barthélemy",
+            "08-25" to "Louis", "08-26" to "Natacha", "08-27" to "Monique", "08-28" to "Augustin",
+            "08-29" to "Sabine", "08-30" to "Fiacre", "08-31" to "Aristide",
+            "09-01" to "Gilles", "09-02" to "Ingrid", "09-03" to "Grégoire", "09-04" to "Rosalie",
+            "09-05" to "Raïssa", "09-06" to "Bertrand", "09-07" to "Reine", "09-08" to "Adrien",
+            "09-09" to "Alain", "09-10" to "Inès", "09-11" to "Adelphe", "09-12" to "Apollinaire",
+            "09-13" to "Aimé", "09-14" to "Lubain", "09-15" to "Roland", "09-16" to "Édith",
+            "09-17" to "Renaud", "09-18" to "Nadège", "09-19" to "Émilie", "09-20" to "Davy",
+            "09-21" to "Matthieu", "09-22" to "Maurice", "09-23" to "Constant", "09-24" to "Thècle",
+            "09-25" to "Hermann", "09-26" to "Côme", "09-27" to "Vincent", "09-28" to "Venceslas",
+            "09-29" to "Michel", "09-30" to "Jérôme",
+            "10-01" to "Thérèse", "10-02" to "Léger", "10-03" to "Gérard", "10-04" to "François",
+            "10-05" to "Fleur", "10-06" to "Bruno", "10-07" to "Serge", "10-08" to "Pélagie",
+            "10-09" to "Denis", "10-10" to "Ghislain", "10-11" to "Firmin", "10-12" to "Wilfried",
+            "10-13" to "Géraud", "10-14" to "Juste", "10-15" to "Thérèse", "10-16" to "Edwige",
+            "10-17" to "Baudouin", "10-18" to "Luc", "10-19" to "René", "10-20" to "Adeline",
+            "10-21" to "Céline", "10-22" to "Élodie", "10-23" to "Jean de Capistran", "10-24" to "Florentin",
+            "10-25" to "Crépin", "10-26" to "Dimitri", "10-27" to "Émeline", "10-28" to "Simon",
+            "10-29" to "Narcisse", "10-30" to "Bienvenue", "10-31" to "Quentin",
+            "11-01" to "Toussaint", "11-02" to "Défunts", "11-03" to "Hubert", "11-04" to "Charles",
+            "11-05" to "Sylvie", "11-06" to "Bertille", "11-07" to "Carine", "11-08" to "Geoffroy",
+            "11-09" to "Théodore", "11-10" to "Léon", "11-11" to "Martin • Armistice", "11-12" to "Christian",
+            "11-13" to "Brice", "11-14" to "Sidoine", "11-15" to "Albert", "11-16" to "Marguerite",
+            "11-17" to "Élisabeth", "11-18" to "Aude", "11-19" to "Tanguy", "11-20" to "Edmond",
+            "11-21" to "Présence de Marie", "11-22" to "Cécile", "11-23" to "Clément", "11-24" to "Flora",
+            "11-25" to "Catherine", "11-26" to "Delphine", "11-27" to "Séverin", "11-28" to "Jacques",
+            "11-29" to "Saturnin", "11-30" to "André",
+            "12-01" to "Florence", "12-02" to "Viviane", "12-03" to "François-Xavier", "12-04" to "Barbara",
+            "12-05" to "Gérald", "12-06" to "Nicolas", "12-07" to "Ambroise", "12-08" to "Frida",
+            "12-09" to "Pierre Fourier", "12-10" to "Romaric", "12-11" to "Daniel", "12-12" to "Chantal",
+            "12-13" to "Lucie", "12-14" to "Odile", "12-15" to "Ninon", "12-16" to "Alice",
+            "12-17" to "Gaël", "12-18" to "Gatien", "12-19" to "Urbain", "12-20" to "Théophile",
+            "12-21" to "Pierre Canisius", "12-22" to "Françoise-Xavière", "12-23" to "Armand", "12-24" to "Adèle",
+            "12-25" to "Noël", "12-26" to "Étienne", "12-27" to "Jean", "12-28" to "Innocents",
+            "12-29" to "David", "12-30" to "Roger", "12-31" to "Sylvestre"
+        )
     }
 }
