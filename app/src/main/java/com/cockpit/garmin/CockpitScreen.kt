@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -20,7 +21,9 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -33,10 +36,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import kotlinx.coroutines.delay
@@ -175,6 +180,11 @@ fun CockpitScreen(
                     agenda = payload.agenda,
                     weatherSaintMaurice = payload.weatherSaintMaurice,
                     weatherGrasse = payload.weatherGrasse,
+                    onCitySelected = {
+                        if (endpointUrl.isNotBlank()) {
+                            viewModel.refresh(endpointUrl)
+                        }
+                    },
                     modifier = Modifier.weight(0.95f)
                 )
 
@@ -241,10 +251,73 @@ private fun LeftAgendaAndWeatherColumn(
     agenda: AgendaContext,
     weatherSaintMaurice: WeatherLocationBlock,
     weatherGrasse: WeatherLocationBlock,
+    onCitySelected: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
+    val prefs = remember { context.getSharedPreferences("cockpit_prefs", android.content.Context.MODE_PRIVATE) }
     var goalIndex by remember { mutableIntStateOf(0) }
+    var showCityDialog by remember { mutableStateOf(false) }
+    var cityInput by remember {
+        mutableStateOf(prefs.getString("selected_weather_city", "Grasse") ?: "Grasse")
+    }
     val safeGoal = agenda.goals.getOrNull(goalIndex.coerceIn(0, (agenda.goals.size - 1).coerceAtLeast(0)))
+
+    if (showCityDialog) {
+        val quickCities = listOf("Grasse", "Nice", "Chamonix", "Annecy", "Le Havre", "Paris")
+        AlertDialog(
+            onDismissRequest = { showCityDialog = false },
+            title = { Text("Ville du 2e bloc météo") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = cityInput,
+                        onValueChange = { cityInput = it },
+                        singleLine = true,
+                        label = { Text("Nom de la ville") },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        quickCities.take(3).forEach { c ->
+                            TextButton(onClick = { cityInput = c }) {
+                                Text(c, maxLines = 1, softWrap = false)
+                            }
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        quickCities.drop(3).forEach { c ->
+                            TextButton(onClick = { cityInput = c }) {
+                                Text(c, maxLines = 1, softWrap = false)
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val clean = cityInput.trim().ifBlank { "Grasse" }
+                        prefs.edit().putString("selected_weather_city", clean).apply()
+                        showCityDialog = false
+                        onCitySelected()
+                    }
+                ) {
+                    Text("Valider")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showCityDialog = false }) {
+                    Text("Annuler")
+                }
+            }
+        )
+    }
 
     Column(
         modifier = modifier,
@@ -258,28 +331,42 @@ private fun LeftAgendaAndWeatherColumn(
                 modifier = Modifier.padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Text(
-                    text = todayLabel,
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = Color.White
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Agenda",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color(0xFF38BDF8),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = todayLabel,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color.White,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+
+                HorizontalDivider(color = Color(0xFF26354D))
+
+                InfoHighlightBox(
+                    label = "FÊTE DU JOUR",
+                    value = agenda.nameDay.ifBlank { "Non renseignée" },
+                    accentColor = Color(0xFFA78BFA)
                 )
 
-                if (agenda.nameDay.isNotBlank()) {
-                    InfoHighlightBox(
-                        label = "FÊTE DU JOUR",
-                        value = agenda.nameDay,
-                        accentColor = Color(0xFFA78BFA)
-                    )
-                }
-
-                if (agenda.schoolHolidays.isNotBlank()) {
-                    InfoHighlightBox(
-                        label = "VACANCES SCOLAIRES",
-                        value = agenda.schoolHolidays,
-                        accentColor = Color(0xFFFBBF24)
-                    )
-                }
+                InfoHighlightBox(
+                    label = "VACANCES SCOLAIRES",
+                    value = agenda.schoolHolidays.ifBlank { "Hors période / Non renseigné" },
+                    accentColor = Color(0xFFFBBF24)
+                )
 
                 if (safeGoal != null) {
                     Card(
@@ -349,11 +436,27 @@ private fun LeftAgendaAndWeatherColumn(
                         }
                     }
                 } else {
-                    Text(
-                        text = "Agenda courses prêt pour l'ajout des objectifs dans le flux JSON.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = Color(0xFF94A3B8)
-                    )
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = CardDefaults.cardColors(containerColor = Color(0xFF1E293B))
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                text = "PROCHAIN OBJECTIF",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = Color(0xFF38BDF8)
+                            )
+                            Text(
+                                text = "Aucun objectif à venir dans le flux JSON.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Color(0xFF94A3B8)
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -380,19 +483,40 @@ private fun LeftAgendaAndWeatherColumn(
                         overflow = TextOverflow.Ellipsis
                     )
                     Spacer(Modifier.width(6.dp))
-                    Text(
-                        text = "2 h • Saint-Maurice & Grasse",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = Color(0xFF94A3B8),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    TextButton(
+                        onClick = {
+                            cityInput = prefs.getString("selected_weather_city", "Grasse") ?: "Grasse"
+                            showCityDialog = true
+                        }
+                    ) {
+                        Text(
+                            text = "2 h • Ville 2",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = Color(0xFF94A3B8),
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
                 }
 
                 HorizontalDivider(color = Color(0xFF26354D))
 
-                WeatherCitySection(block = weatherSaintMaurice)
-                WeatherCitySection(block = weatherGrasse)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.Top
+                ) {
+                    WeatherCitySection(
+                        block = weatherSaintMaurice,
+                        titleColor = Color(0xFF38BDF8),
+                        modifier = Modifier.weight(1f)
+                    )
+                    WeatherCitySection(
+                        block = weatherGrasse,
+                        titleColor = Color(0xFF34D399),
+                        modifier = Modifier.weight(1f)
+                    )
+                }
             }
         }
     }
@@ -429,75 +553,100 @@ private fun InfoHighlightBox(
 }
 
 @Composable
-private fun WeatherCitySection(block: WeatherLocationBlock) {
+private fun WeatherCitySection(
+    block: WeatherLocationBlock,
+    titleColor: Color,
+    modifier: Modifier = Modifier
+) {
     Column(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = modifier,
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
                 text = block.city,
                 style = MaterialTheme.typography.labelLarge,
                 fontWeight = FontWeight.Bold,
-                color = Color(0xFF38BDF8)
+                color = titleColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
             )
             if (block.sideHint.isNotBlank()) {
+                Spacer(Modifier.width(4.dp))
                 Text(
                     text = block.sideHint,
                     style = MaterialTheme.typography.labelSmall,
-                    color = Color(0xFF94A3B8)
+                    color = Color(0xFF94A3B8),
+                    maxLines = 1,
+                    softWrap = false
                 )
             }
         }
 
         if (block.slots.isEmpty()) {
             Text(
-                text = "En attente des créneaux météo dans le JSON",
+                text = "En attente des créneaux météo",
                 style = MaterialTheme.typography.bodySmall,
                 color = Color(0xFF94A3B8)
             )
         } else {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                for (slot in block.slots.take(4)) {
+                for (slot in block.slots.take(2)) {
                     Card(
                         modifier = Modifier.weight(1f),
                         colors = CardDefaults.cardColors(containerColor = Color(0xFF1E293B))
                     ) {
                         Column(
-                            modifier = Modifier.padding(8.dp),
+                            modifier = Modifier.padding(vertical = 8.dp, horizontal = 6.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             Text(
                                 text = slot.hour,
                                 style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
                                 color = Color(0xFFCBD5E1),
-                                maxLines = 1
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                            Text(
+                                text = slot.condition.ifBlank { "🌤️" },
+                                fontSize = 24.sp,
+                                maxLines = 1,
+                                softWrap = false
                             )
                             Text(
                                 text = slot.tempC,
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
                                 color = Color(0xFF38BDF8),
-                                maxLines = 1
+                                maxLines = 1,
+                                softWrap = false
                             )
-                            val sub = listOfNotNull(
-                                slot.rainPct.takeIf { it.isNotBlank() },
-                                slot.windKmh.takeIf { it.isNotBlank() }
-                            ).joinToString(" • ")
-                            if (sub.isNotBlank()) {
+                            if (slot.rainPct.isNotBlank()) {
                                 Text(
-                                    text = sub,
+                                    text = "💧 ${slot.rainPct}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color(0xFFCBD5E1),
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
+                            if (slot.windKmh.isNotBlank()) {
+                                Text(
+                                    text = "💨 ${slot.windKmh}",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = Color(0xFF94A3B8),
                                     maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                                    softWrap = false
                                 )
                             }
                         }
