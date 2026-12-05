@@ -18,6 +18,7 @@ import java.text.Normalizer
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
+import java.time.format.DateTimeParseException
 import java.time.temporal.ChronoUnit
 import java.time.temporal.WeekFields
 import java.util.Locale
@@ -41,12 +42,11 @@ class CockpitRepository(private val context: Context) {
     fun formatFrenchDayMonthYear(date: LocalDate): String {
         val dayName = date.format(DateTimeFormatter.ofPattern("EEEE", Locale.FRANCE))
             .lowercase(Locale.FRANCE)
-        val dayNum = date.dayOfMonth
         val shortMonthRaw = date.format(DateTimeFormatter.ofPattern("MMM", Locale.FRANCE))
             .replace(".", "")
             .trim()
         val shortMonth = shortMonthRaw.replaceFirstChar { it.uppercase(Locale.FRANCE) }
-        return "$dayName $dayNum $shortMonth ${date.year}"
+        return "$dayName ${date.dayOfMonth} $shortMonth ${date.year}"
     }
 
     fun loadCached(): CockpitPayload? {
@@ -798,7 +798,7 @@ class CockpitRepository(private val context: Context) {
         if (isBlank()) return null
         val trimmedVal = trim()
         val prefix = trimmedVal.take(10)
-        val patterns = listOf(
+        val numericPatterns = listOf(
             DateTimeFormatter.ISO_LOCAL_DATE,
             DateTimeFormatter.ofPattern("yyyy.MM.dd"),
             DateTimeFormatter.ofPattern("dd.MM.yyyy"),
@@ -808,17 +808,63 @@ class CockpitRepository(private val context: Context) {
             DateTimeFormatter.ofPattern("dd-MM-yyyy"),
             DateTimeFormatter.ofPattern("d-M-yyyy")
         )
-        for (formatter in patterns) {
-            runCatching { LocalDate.parse(prefix, formatter) }.getOrNull()?.let { return it }
+        for (formatter in numericPatterns) {
+            try {
+                return LocalDate.parse(prefix, formatter)
+            } catch (_: DateTimeParseException) {
+            }
         }
-        val frenchPatterns = listOf(
-            DateTimeFormatter.ofPattern("EEEE d MMM yyyy", Locale.FRANCE),
-            DateTimeFormatter.ofPattern("EEEE d MMMM yyyy", Locale.FRANCE),
-            DateTimeFormatter.ofPattern("d MMM yyyy", Locale.FRANCE),
-            DateTimeFormatter.ofPattern("d MMMM yyyy", Locale.FRANCE)
+
+        val normalizedFr = Normalizer.normalize(trimmedVal.lowercase(Locale.FRANCE), Normalizer.Form.NFD)
+            .replace("\\p{Mn}+".toRegex(), "")
+            .replace(".", "")
+            .replace(",", " ")
+            .replace("\\s+".toRegex(), " ")
+            .trim()
+
+        val monthAliases = mapOf(
+            "janv" to "janvier",
+            "fevr" to "fevrier",
+            "mars" to "mars",
+            "avr" to "avril",
+            "mai" to "mai",
+            "juin" to "juin",
+            "juil" to "juillet",
+            "aout" to "aout",
+            "sept" to "septembre",
+            "oct" to "octobre",
+            "nov" to "novembre",
+            "dec" to "decembre"
         )
-        for (formatter in frenchPatterns) {
-            runCatching { LocalDate.parse(trimmedVal.lowercase(Locale.FRANCE), formatter) }.getOrNull()?.let { return it }
+
+        val withoutDay = normalizedFr.replace(
+            "^(lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche)\\s+".toRegex(),
+            ""
+        )
+        val parts = withoutDay.split(" ")
+        if (parts.size >= 3) {
+            val day = parts[0].toIntOrNull()
+            val rawMonth = parts[1]
+            val year = parts[2].toIntOrNull()
+            val fullMonth = monthAliases[rawMonth] ?: rawMonth
+            val monthNum = when (fullMonth) {
+                "janvier" -> 1
+                "fevrier" -> 2
+                "mars" -> 3
+                "avril" -> 4
+                "mai" -> 5
+                "juin" -> 6
+                "juillet" -> 7
+                "aout" -> 8
+                "septembre" -> 9
+                "octobre" -> 10
+                "novembre" -> 11
+                "decembre" -> 12
+                else -> null
+            }
+            if (day != null && monthNum != null && year != null) {
+                runCatching { return LocalDate.of(year, monthNum, day) }
+            }
         }
         return null
     }
