@@ -25,9 +25,6 @@ import kotlin.math.roundToInt
 
 class CockpitRepository(private val context: Context) {
 
-    private val displayDateFormatter: DateTimeFormatter =
-        DateTimeFormatter.ofPattern("dd.MM.yyyy")
-
     private val prefs = context.getSharedPreferences("cockpit_prefs", Context.MODE_PRIVATE)
 
     private val cacheFile: File
@@ -39,6 +36,17 @@ class CockpitRepository(private val context: Context) {
     fun setSelectedSecondCity(city: String) {
         val clean = city.trim().ifBlank { "Grasse" }
         prefs.edit().putString("selected_weather_city", clean).apply()
+    }
+
+    fun formatFrenchDayMonthYear(date: LocalDate): String {
+        val dayName = date.format(DateTimeFormatter.ofPattern("EEEE", Locale.FRANCE))
+            .lowercase(Locale.FRANCE)
+        val dayNum = date.dayOfMonth
+        val shortMonthRaw = date.format(DateTimeFormatter.ofPattern("MMM", Locale.FRANCE))
+            .replace(".", "")
+            .trim()
+        val shortMonth = shortMonthRaw.replaceFirstChar { it.uppercase(Locale.FRANCE) }
+        return "$dayName $dayNum $shortMonth ${date.year}"
     }
 
     fun loadCached(): CockpitPayload? {
@@ -505,7 +513,7 @@ class CockpitRepository(private val context: Context) {
             .ifBlank { obj.optCleanString("Denivele_pos_m") }
 
         val parsedDate = date.parseFlexibleDateOrNull()
-        val formattedDate = parsedDate?.format(displayDateFormatter) ?: date
+        val formattedDate = parsedDate?.let { formatFrenchDayMonthYear(it) } ?: date
 
         return ActivityItem(
             date = formattedDate,
@@ -537,7 +545,7 @@ class CockpitRepository(private val context: Context) {
 
         val latest = objects.last()
         val rawDate = latest.optCleanString("Date")
-        val date = rawDate.parseFlexibleDateOrNull()?.format(displayDateFormatter) ?: rawDate
+        val date = rawDate.parseFlexibleDateOrNull()?.let { formatFrenchDayMonthYear(it) } ?: rawDate
 
         val sys = latest.optCleanString("Tension_sys").ifBlank { findLatestValue(objects, "Tension_sys") }
         val dia = latest.optCleanString("Tension_dia").ifBlank { findLatestValue(objects, "Tension_dia") }
@@ -591,6 +599,7 @@ class CockpitRepository(private val context: Context) {
         val monthLabel = referenceDate.format(DateTimeFormatter.ofPattern("MMMM yyyy", Locale.FRANCE))
             .replaceFirstChar { it.uppercase(Locale.FRANCE) }
         val weekLabel = "S$refWeek"
+        val yearLabel = "Année ${referenceDate.year}"
 
         val monthActs = items.filter { act ->
             val d = act.date.parseFlexibleDateOrNull() ?: return@filter false
@@ -600,6 +609,10 @@ class CockpitRepository(private val context: Context) {
             val d = act.date.parseFlexibleDateOrNull() ?: return@filter false
             d.get(weekFields.weekBasedYear()) == refWeekYear &&
                 d.get(weekFields.weekOfWeekBasedYear()) == refWeek
+        }
+        val yearActs = items.filter { act ->
+            val d = act.date.parseFlexibleDateOrNull() ?: return@filter false
+            d.year == referenceDate.year
         }
 
         fun makeTotal(label: String, subLabel: String, list: List<ActivityItem>): PeriodTotal {
@@ -634,7 +647,8 @@ class CockpitRepository(private val context: Context) {
             latestActivity = latest,
             monthTotal = makeTotal("MOIS", monthLabel, monthActs),
             weekTotal = makeTotal("SEMAINE", weekLabel, weekActs),
-            yearTotal = makeTotal("ANNÉE / TOTAL", "Historique", items)
+            yearTotal = makeTotal("ANNÉE EN COURS", yearLabel, yearActs),
+            allTimeTotal = makeTotal("TOTAL", "Depuis le début", items)
         )
     }
 
@@ -644,7 +658,7 @@ class CockpitRepository(private val context: Context) {
             .ifBlank { root.optCleanString("date") }
             .ifBlank { fallbackDate }
         val parsedRefDate = rawDate.parseFlexibleDateOrNull() ?: LocalDate.now()
-        val dateLabel = parsedRefDate.format(displayDateFormatter)
+        val dateLabel = formatFrenchDayMonthYear(parsedRefDate)
 
         val nameDay = agendaObj.optCleanString("fete")
             .ifBlank { agendaObj.optCleanString("fete_du_jour") }
@@ -674,7 +688,7 @@ class CockpitRepository(private val context: Context) {
 
                 val rawGoalDate = obj.optCleanString("date_heure").ifBlank { obj.optCleanString("date") }
                 val parsedGoalDate = rawGoalDate.parseFlexibleDateOrNull()
-                val formattedGoalDate = parsedGoalDate?.format(displayDateFormatter) ?: rawGoalDate
+                val formattedGoalDate = parsedGoalDate?.let { formatFrenchDayMonthYear(it) } ?: rawGoalDate
 
                 val explicitCountdown = obj.optCleanString("compte_a_rebours")
                     .ifBlank { obj.optCleanString("j_moins") }
@@ -782,7 +796,8 @@ class CockpitRepository(private val context: Context) {
 
     private fun String.parseFlexibleDateOrNull(): LocalDate? {
         if (isBlank()) return null
-        val prefix = trim().take(10)
+        val trimmedVal = trim()
+        val prefix = trimmedVal.take(10)
         val patterns = listOf(
             DateTimeFormatter.ISO_LOCAL_DATE,
             DateTimeFormatter.ofPattern("yyyy.MM.dd"),
@@ -795,6 +810,15 @@ class CockpitRepository(private val context: Context) {
         )
         for (formatter in patterns) {
             runCatching { LocalDate.parse(prefix, formatter) }.getOrNull()?.let { return it }
+        }
+        val frenchPatterns = listOf(
+            DateTimeFormatter.ofPattern("EEEE d MMM yyyy", Locale.FRANCE),
+            DateTimeFormatter.ofPattern("EEEE d MMMM yyyy", Locale.FRANCE),
+            DateTimeFormatter.ofPattern("d MMM yyyy", Locale.FRANCE),
+            DateTimeFormatter.ofPattern("d MMMM yyyy", Locale.FRANCE)
+        )
+        for (formatter in frenchPatterns) {
+            runCatching { LocalDate.parse(trimmedVal.lowercase(Locale.FRANCE), formatter) }.getOrNull()?.let { return it }
         }
         return null
     }
