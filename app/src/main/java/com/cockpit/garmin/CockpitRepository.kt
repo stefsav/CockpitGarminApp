@@ -253,19 +253,23 @@ class CockpitRepository(private val context: Context) {
         rawHolidays: String,
         academie: String
     ): String {
-        val activeFromApi = fetchCurrentSchoolHolidays(refDate, academie)
-        val currentLabel = rawHolidays.ifBlank { activeFromApi.orEmpty() }
+        val periods = fetchAcademyHolidayPeriods(academie).ifEmpty { fallbackZoneCHolidays() }
+        val activePeriod = periods.firstOrNull { !refDate.isBefore(it.startDate) && !refDate.isAfter(it.endDate) }
 
-        if (currentLabel.isNotBlank()) {
-            val endDate = fetchCurrentHolidayEndDate(refDate, academie)
+        if (rawHolidays.isNotBlank() || activePeriod != null) {
+            val label = rawHolidays.ifBlank { activePeriod?.label.orEmpty() }
+            val endDate = activePeriod?.endDate
             val remainingText = endDate?.let { end ->
                 val daysLeft = ChronoUnit.DAYS.between(refDate, end).coerceAtLeast(0L)
                 " (reprise dans $daysLeft j)"
             }.orEmpty()
-            return "$currentLabel$remainingText"
+            return "$label$remainingText"
         }
 
-        val nextHoliday = fetchNextSchoolHolidays(refDate, academie)
+        val nextHoliday = periods
+            .filter { it.startDate.isAfter(refDate) }
+            .minByOrNull { it.startDate }
+
         return if (nextHoliday != null) {
             val daysUntil = ChronoUnit.DAYS.between(refDate, nextHoliday.startDate).coerceAtLeast(0L)
             val whenText = when (daysUntil) {
@@ -285,11 +289,10 @@ class CockpitRepository(private val context: Context) {
         val endDate: LocalDate
     )
 
-    private fun querySchoolHolidayRecords(whereRaw: String, orderBy: String? = null, limit: Int = 5): List<HolidayPeriod> {
-        val encodedWhere = URLEncoder.encode(whereRaw, "UTF-8")
-        val orderParam = orderBy?.let { "&order_by=" + URLEncoder.encode(it, "UTF-8") } ?: ""
+    private fun fetchAcademyHolidayPeriods(academie: String): List<HolidayPeriod> {
+        val whereClause = URLEncoder.encode("academie=\"$academie\"", "UTF-8")
         val url =
-            "https://data.education.gouv.fr/api/explore/v2.1/catalog/datasets/fr-en-calendrier-scolaire/records?where=$encodedWhere$orderParam&limit=$limit"
+            "https://data.education.gouv.fr/api/explore/v2.1/catalog/datasets/fr-en-calendrier-scolaire/records?where=$whereClause&limit=100"
         val jsonText = httpGetText(url) ?: return emptyList()
         val root = runCatching { JSONObject(jsonText) }.getOrNull() ?: return emptyList()
         val results = root.optJSONArray("results") ?: return emptyList()
@@ -310,31 +313,16 @@ class CockpitRepository(private val context: Context) {
             }
             list.add(HolidayPeriod(label = label, startDate = startDate, endDate = endDate))
         }
-        return list
+        return list.distinctBy { "${it.label}|${it.startDate}" }
     }
 
-    private fun fetchCurrentSchoolHolidays(date: LocalDate, academie: String): String? {
-        val iso = date.format(DateTimeFormatter.ISO_LOCAL_DATE)
-        val where =
-            "academie=\"$academie\" AND start_date<=\"${iso}T23:59:59+00:00\" AND end_date>=\"${iso}T00:00:00+00:00\""
-        val items = querySchoolHolidayRecords(where, limit = 3).map { it.label }.distinct()
-        return if (items.isEmpty()) null else items.joinToString(" • ")
-    }
-
-    private fun fetchCurrentHolidayEndDate(date: LocalDate, academie: String): LocalDate? {
-        val iso = date.format(DateTimeFormatter.ISO_LOCAL_DATE)
-        val where =
-            "academie=\"$academie\" AND start_date<=\"${iso}T23:59:59+00:00\" AND end_date>=\"${iso}T00:00:00+00:00\""
-        return querySchoolHolidayRecords(where, limit = 3).maxByOrNull { it.endDate }?.endDate
-    }
-
-    private fun fetchNextSchoolHolidays(date: LocalDate, academie: String): HolidayPeriod? {
-        val iso = date.format(DateTimeFormatter.ISO_LOCAL_DATE)
-        val where = "academie=\"$academie\" AND start_date>\"${iso}T23:59:59+00:00\""
-        val upcoming = querySchoolHolidayRecords(where, orderBy = "start_date ASC", limit = 8)
-            .filter { it.startDate.isAfter(date) }
-        return upcoming.minByOrNull { it.startDate }
-    }
+    private fun fallbackZoneCHolidays(): List<HolidayPeriod> = listOf(
+        HolidayPeriod("Vacances de la Toussaint (Zone C)", LocalDate.of(2026, 10, 17), LocalDate.of(2026, 11, 1)),
+        HolidayPeriod("Vacances de Noël (Zone C)", LocalDate.of(2026, 12, 19), LocalDate.of(2027, 1, 3)),
+        HolidayPeriod("Vacances d'Hiver (Zone C)", LocalDate.of(2027, 2, 13), LocalDate.of(2027, 2, 28)),
+        HolidayPeriod("Vacances de Printemps (Zone C)", LocalDate.of(2027, 4, 10), LocalDate.of(2027, 4, 25)),
+        HolidayPeriod("Vacances d'Été (Zone C)", LocalDate.of(2027, 7, 3), LocalDate.of(2027, 8, 31))
+    )
 
     private fun String.parseIsoOrDateOnly(): LocalDate? {
         if (isBlank()) return null
