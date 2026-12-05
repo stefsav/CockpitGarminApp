@@ -11,16 +11,26 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.DateRange
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -38,6 +48,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontWeight
@@ -59,6 +70,18 @@ private fun formatFrenchDayMonthYear(date: LocalDate = LocalDate.now()): String 
         .trim()
     val shortMonth = shortMonthRaw.replaceFirstChar { it.uppercase(Locale.FRANCE) }
     return "$dayName ${date.dayOfMonth} $shortMonth ${date.year}"
+}
+
+private fun disciplineIcon(key: String, title: String): ImageVector {
+    val norm = "${key.lowercase(Locale.FRANCE)} ${title.lowercase(Locale.FRANCE)}"
+    return when {
+        norm.contains("run") || norm.contains("course") -> Icons.Rounded.PlayArrow
+        norm.contains("bike") || norm.contains("velo") || norm.contains("vélo") -> Icons.Rounded.Refresh
+        norm.contains("strength") || norm.contains("muscu") -> Icons.Rounded.Star
+        norm.contains("hike") || norm.contains("rando") -> Icons.Rounded.CheckCircle
+        norm.contains("yoga") -> Icons.Rounded.Favorite
+        else -> Icons.Rounded.PlayArrow
+    }
 }
 
 @Composable
@@ -375,14 +398,25 @@ private fun LeftAgendaAndWeatherColumn(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = "Agenda",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = Color(0xFF38BDF8),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.DateRange,
+                            contentDescription = null,
+                            tint = Color(0xFF38BDF8),
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            text = "Agenda",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color(0xFF38BDF8),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                     Text(
                         text = todayLabel,
                         style = MaterialTheme.typography.labelMedium,
@@ -398,13 +432,15 @@ private fun LeftAgendaAndWeatherColumn(
                 InfoHighlightBox(
                     label = "FÊTE DU JOUR",
                     value = agenda.nameDay.ifBlank { "Non renseignée" },
-                    accentColor = Color(0xFFA78BFA)
+                    accentColor = Color(0xFFA78BFA),
+                    icon = Icons.Rounded.Star
                 )
 
                 InfoHighlightBox(
                     label = "VACANCES SCOLAIRES",
                     value = agenda.schoolHolidays.ifBlank { "Hors période / Non renseigné" },
-                    accentColor = Color(0xFFFBBF24)
+                    accentColor = Color(0xFFFBBF24),
+                    icon = Icons.Rounded.DateRange
                 )
 
                 if (safeGoal != null) {
@@ -421,12 +457,23 @@ private fun LeftAgendaAndWeatherColumn(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text(
-                                    text = "PROCHAIN OBJECTIF",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = Color(0xFF38BDF8)
-                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.CheckCircle,
+                                        contentDescription = null,
+                                        tint = Color(0xFF38BDF8),
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                    Text(
+                                        text = "PROCHAIN OBJECTIF",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color(0xFF38BDF8)
+                                    )
+                                }
                                 if (agenda.goals.size > 1) {
                                     Text(
                                         text = "${goalIndex + 1} / ${agenda.goals.size}",
@@ -483,12 +530,23 @@ private fun LeftAgendaAndWeatherColumn(
                             modifier = Modifier.padding(10.dp),
                             verticalArrangement = Arrangement.spacedBy(2.dp)
                         ) {
-                            Text(
-                                text = "PROCHAIN OBJECTIF",
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = Color(0xFF38BDF8)
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.CheckCircle,
+                                    contentDescription = null,
+                                    tint = Color(0xFF38BDF8),
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Text(
+                                    text = "PROCHAIN OBJECTIF",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color(0xFF38BDF8)
+                                )
+                            }
                             Text(
                                 text = "Aucun objectif à venir dans le flux JSON.",
                                 style = MaterialTheme.typography.bodySmall,
@@ -513,14 +571,25 @@ private fun LeftAgendaAndWeatherColumn(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = "Météo",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = Color(0xFF38BDF8),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Info,
+                            contentDescription = null,
+                            tint = Color(0xFF38BDF8),
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            text = "Météo",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color(0xFF38BDF8),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                     Spacer(Modifier.width(6.dp))
                     TextButton(
                         onClick = {
@@ -565,7 +634,8 @@ private fun LeftAgendaAndWeatherColumn(
 private fun InfoHighlightBox(
     label: String,
     value: String,
-    accentColor: Color
+    accentColor: Color,
+    icon: ImageVector
 ) {
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -575,12 +645,23 @@ private fun InfoHighlightBox(
             modifier = Modifier.padding(10.dp),
             verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelSmall,
-                fontWeight = FontWeight.Bold,
-                color = accentColor
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = accentColor,
+                    modifier = Modifier.size(14.dp)
+                )
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = accentColor
+                )
+            }
             Text(
                 text = value,
                 style = MaterialTheme.typography.bodyMedium,
@@ -672,7 +753,7 @@ private fun WeatherCitySection(
                             )
                             if (slot.rainPct.isNotBlank()) {
                                 Text(
-                                    text = "💧 ${slot.rainPct}",
+                                    text = "Pluie ${slot.rainPct}",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = Color(0xFFCBD5E1),
                                     maxLines = 1,
@@ -681,7 +762,7 @@ private fun WeatherCitySection(
                             }
                             if (slot.windKmh.isNotBlank()) {
                                 Text(
-                                    text = "💨 ${slot.windKmh}",
+                                    text = "Vent ${slot.windKmh}",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = Color(0xFF94A3B8),
                                     maxLines = 1,
@@ -780,15 +861,26 @@ private fun HealthColumn(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = "Santé & Biométrie",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = Color(0xFF38BDF8),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                     modifier = Modifier.weight(1f)
-                )
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Favorite,
+                        contentDescription = null,
+                        tint = Color(0xFF38BDF8),
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        text = "Santé & Biométrie",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color(0xFF38BDF8),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
                 Spacer(Modifier.width(6.dp))
                 Text(
                     text = health.date.ifBlank { "Dernier relevé" },
@@ -812,26 +904,31 @@ private fun HealthColumn(
                 HealthCategoryBlock(
                     title = "SOMMEIL & RÉCUPÉRATION",
                     accentColor = Color(0xFFA78BFA),
+                    icon = Icons.Rounded.Refresh,
                     items = recoveryMetrics
                 )
                 HealthCategoryBlock(
                     title = "CARDIO & TENSION",
                     accentColor = Color(0xFFF87171),
+                    icon = Icons.Rounded.Favorite,
                     items = cardioMetrics
                 )
                 HealthCategoryBlock(
                     title = "PERFORMANCE & CAPACITÉ",
                     accentColor = Color(0xFF38BDF8),
+                    icon = Icons.Rounded.Star,
                     items = performanceMetrics
                 )
                 HealthCategoryBlock(
                     title = "ACTIVITÉ & HYDRATATION",
                     accentColor = Color(0xFFFBBF24),
+                    icon = Icons.Rounded.PlayArrow,
                     items = dailyActivityMetrics
                 )
                 HealthCategoryBlock(
                     title = "COMPOSITION & NUTRITION",
                     accentColor = Color(0xFF34D399),
+                    icon = Icons.Rounded.CheckCircle,
                     items = bodyAndNutritionMetrics
                 )
             }
@@ -843,6 +940,7 @@ private fun HealthColumn(
 private fun HealthCategoryBlock(
     title: String,
     accentColor: Color,
+    icon: ImageVector,
     items: List<Pair<String, String>>
 ) {
     if (items.isEmpty()) return
@@ -855,12 +953,23 @@ private fun HealthCategoryBlock(
             modifier = Modifier.padding(10.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.labelSmall,
-                fontWeight = FontWeight.Bold,
-                color = accentColor
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = accentColor,
+                    modifier = Modifier.size(14.dp)
+                )
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = accentColor
+                )
+            }
             items.forEachIndexed { index, (label, value) ->
                 if (index > 0) {
                     HorizontalDivider(color = Color(0xFF293548))
@@ -915,6 +1024,7 @@ private fun DisciplineCard(discipline: DisciplineSummary) {
             if (latest != null) "1" else "0"
         }
     }
+    val icon = disciplineIcon(discipline.key, discipline.title)
 
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -932,8 +1042,14 @@ private fun DisciplineCard(discipline: DisciplineSummary) {
                 Column(modifier = Modifier.weight(1f)) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
+                        Icon(
+                            imageVector = icon,
+                            contentDescription = null,
+                            tint = Color(0xFF38BDF8),
+                            modifier = Modifier.size(18.dp)
+                        )
                         Text(
                             text = discipline.title,
                             style = MaterialTheme.typography.titleMedium,
