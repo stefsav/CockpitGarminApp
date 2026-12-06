@@ -769,24 +769,19 @@ class CockpitRepository(private val context: Context) {
         val enduranceMetric = findLatestValueWithDate(santeObjects, "Score_endurance")
         val hillMetric = findLatestValueWithDate(santeObjects, "Score_montee")
 
-        val latestNutri = nutriObjects.lastOrNull()
-        val rawNutriDate = latestNutri?.optCleanString("Date").orEmpty()
-        val nutriDateFormatted = formatShortDate(rawNutriDate).ifBlank { rawNutriDate }
+        val today = LocalDate.now()
+        val todayShort = String.format(Locale.FRANCE, "%02d/%02d", today.dayOfMonth, today.monthValue)
 
-        val nutriKcal = latestNutri?.optCleanString("Calories_kcal")?.ifBlank {
-            findLatestValueWithDate(nutriObjects, "Calories_kcal").value
-        }.orEmpty()
-        val nutriCarbs = latestNutri?.optCleanString("Glucides_g")?.ifBlank {
-            findLatestValueWithDate(nutriObjects, "Glucides_g").value
-        }.orEmpty()
-        val nutriProtein = latestNutri?.optCleanString("Proteines_g")?.ifBlank {
-            findLatestValueWithDate(nutriObjects, "Proteines_g").value
-        }.orEmpty()
-        val nutriFat = latestNutri?.optCleanString("Lipides_g")?.ifBlank {
-            findLatestValueWithDate(nutriObjects, "Lipides_g").value
-        }.orEmpty()
+        val todayNutriObj = nutriObjects.lastOrNull { obj ->
+            obj.optCleanString("Date").parseFlexibleDateOrNull() == today
+        }
 
-        val mealsSummary = buildMealsSummary(latestNutri)
+        val nutriDateFormatted = todayShort
+        val nutriKcal = todayNutriObj?.optCleanString("Calories_kcal")?.ifBlank { "0" } ?: "0"
+        val nutriCarbs = todayNutriObj?.optCleanString("Glucides_g").orEmpty()
+        val nutriProtein = todayNutriObj?.optCleanString("Proteines_g").orEmpty()
+        val nutriFat = todayNutriObj?.optCleanString("Lipides_g").orEmpty()
+        val mealsSummary = buildMealsSummary(todayNutriObj)
 
         return HealthSnapshot(
             date = date,
