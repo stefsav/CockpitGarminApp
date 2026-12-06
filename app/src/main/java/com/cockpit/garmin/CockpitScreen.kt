@@ -1,6 +1,10 @@
 package com.cockpit.garmin
 
+import android.Manifest
 import android.content.Context
+import android.content.pm.PackageManager
+import android.location.Location
+import android.location.LocationManager
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -55,9 +59,15 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
 import java.text.Normalizer
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -71,6 +81,15 @@ private data class HealthMetricEntry(
     val label: String,
     val value: String,
     val dateLabel: String = ""
+)
+
+private data class WeeklyDayWeather(
+    val dayShort: String,
+    val dateShort: String,
+    val icon: String,
+    val minTemp: String,
+    val maxTemp: String,
+    val rainPct: String
 )
 
 private fun formatFrenchDayMonthYear(date: LocalDate = LocalDate.now()): String {
@@ -192,6 +211,108 @@ private fun computeCalorieTargetAndDiff(
     return valueText to shortDate
 }
 
+private fun wmoCodeToEmoji(code: Int): String = when (code) {
+    0 -> "☀️"
+    1, 2 -> "🌤️"
+    3 -> "☁️"
+    45, 48 -> "🌫️"
+    51, 53, 55, 56, 57 -> "🌦️"
+    61, 63, 65, 66, 67, 80, 81, 82 -> "🌧️"
+    71, 73, 75, 77, 85, 86 -> "❄️"
+    95, 96, 99 -> "⛈️"
+    else -> "🌤️"
+}
+
+private fun getCurrentLocationOrFallback(context: Context): Pair<Double, Double> {
+    val hasFine = ContextCompat.checkSelfPermission(
+        context,
+        Manifest.permission.ACCESS_FINE_LOCATION
+    ) == PackageManager.PERMISSION_GRANTED
+    val hasCoarse = ContextCompat.checkSelfPermission(
+        context,
+        Manifest.permission.ACCESS_COARSE_LOCATION
+    ) == PackageManager.PERMISSION_GRANTED
+    if (!hasFine && !hasCoarse) return 48.8178 to 2.4356
+
+    val lm = context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
+        ?: return 48.8178 to 2.4356
+    val providers = listOf(
+        LocationManager.GPS_PROVIDER,
+        LocationManager.NETWORK_PROVIDER,
+        LocationManager.PASSIVE_PROVIDER
+    )
+    var best: Location? = null
+    for (p in providers) {
+        val l = runCatching { lm.getLastKnownLocation(p) }.getOrNull() ?: continue
+        if (best == null || l.time > best.time) {
+            best = l
+        }
+    }
+    return if (best != null) best.latitude to best.longitude else 48.8178 to 2.4356
+}
+
+private suspend fun fetchWeeklyWeatherForDevice(context: Context): List<WeeklyDayWeather> =
+    withContext(Dispatchers.IO) {
+        runCatching {
+            val (lat, lon) = getCurrentLocationOrFallback(context)
+            val url =
+                "https://api.open-meteo.com/v1/forecast?latitude=$lat&longitude=$lon" +
+                    "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max" +
+                    "&timezone=Europe%2FParis&forecast_days=7"
+            val conn = (URL(url).openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = 8000
+                readTimeout = 10000
+                instanceFollowRedirects = true
+            }
+            val text = conn.inputStream.bufferedReader().use { it.readText() }
+            conn.disconnect()
+
+            val root = JSONObject(text)
+            val daily = root.optJSONObject("daily") ?: return@runCatching emptyList()
+            val times = daily.optJSONArray("time") ?: return@runCatching emptyList()
+            val codes = daily.optJSONArray("weather_code")
+            val maxTemps = daily.optJSONArray("temperature_2m_max")
+            val minTemps = daily.optJSONArray("temperature_2m_min")
+            val rains = daily.optJSONArray("precipitation_probability_max")
+
+            val out = mutableListOf<WeeklyDayWeather>()
+            for (i in 0 until times.length()) {
+                val dateStr = times.optString(i, "")
+                val parsed = runCatching {
+                    LocalDate.parse(dateStr.take(10), DateTimeFormatter.ISO_LOCAL_DATE)
+                }.getOrNull()
+                val dayShort = parsed?.format(DateTimeFormatter.ofPattern("EEE", Locale.FRANCE))
+                    ?.replace(".", "")
+                    ?.replaceFirstChar { it.uppercase(Locale.FRANCE) }
+                    ?: dateStr.takeLast(5)
+                val dateShort = parsed?.let {
+                    String.format(Locale.FRANCE, "%02d/%02d", it.dayOfMonth, it.monthValue)
+                } ?: ""
+
+                val code = codes?.optInt(i, -1) ?: -1
+                val maxVal = maxTemps?.optDouble(i, Double.NaN)?.takeIf { !it.isNaN() }
+                    ?.let { "${it.roundToInt()}°" } ?: ""
+                val minVal = minTemps?.optDouble(i, Double.NaN)?.takeIf { !it.isNaN() }
+                    ?.let { "${it.roundToInt()}°" } ?: ""
+                val rainVal = rains?.optDouble(i, Double.NaN)?.takeIf { !it.isNaN() }
+                    ?.let { "${it.roundToInt()}%" } ?: ""
+
+                out.add(
+                    WeeklyDayWeather(
+                        dayShort = dayShort,
+                        dateShort = dateShort,
+                        icon = wmoCodeToEmoji(code),
+                        minTemp = minVal,
+                        maxTemp = maxVal,
+                        rainPct = rainVal
+                    )
+                )
+            }
+            out
+        }.getOrDefault(emptyList())
+    }
+
 private fun disciplineIcon(key: String, title: String): ImageVector {
     val norm = "${key.lowercase(Locale.FRANCE)} ${title.lowercase(Locale.FRANCE)}"
     return when {
@@ -214,6 +335,15 @@ fun CockpitScreen(
     val state by viewModel.uiState.collectAsState()
     var showRawJson by remember { mutableStateOf(false) }
     val lifecycleOwner = LocalLifecycleOwner.current
+    val context = LocalContext.current
+    var weeklyDays by remember { mutableStateOf<List<WeeklyDayWeather>>(emptyList()) }
+
+    suspend fun refreshWeekly() {
+        val fetched = fetchWeeklyWeatherForDevice(context)
+        if (fetched.isNotEmpty()) {
+            weeklyDays = fetched
+        }
+    }
 
     DisposableEffect(lifecycleOwner, endpointUrl) {
         val observer = LifecycleEventObserver { _, event ->
@@ -227,11 +357,13 @@ fun CockpitScreen(
         }
     }
 
-    LaunchedEffect(endpointUrl, autoRefreshMinutes) {
+    LaunchedEffect(endpointUrl, autoRefreshMinutes, state.isLoading) {
+        refreshWeekly()
         if (endpointUrl.isBlank() || autoRefreshMinutes <= 0L) return@LaunchedEffect
         while (true) {
             delay(autoRefreshMinutes * 60_000L)
             viewModel.refresh(endpointUrl)
+            refreshWeekly()
         }
     }
 
@@ -338,6 +470,7 @@ fun CockpitScreen(
                         agenda = payload.agenda,
                         weatherSaintMaurice = payload.weatherSaintMaurice,
                         weatherGrasse = payload.weatherGrasse,
+                        weeklyDays = weeklyDays,
                         onCitySelected = {
                             if (endpointUrl.isNotBlank()) {
                                 viewModel.refresh(endpointUrl)
@@ -363,6 +496,7 @@ fun CockpitScreen(
                     agenda = payload.agenda,
                     weatherSaintMaurice = payload.weatherSaintMaurice,
                     weatherGrasse = payload.weatherGrasse,
+                    weeklyDays = weeklyDays,
                     onCitySelected = {
                         if (endpointUrl.isNotBlank()) {
                             viewModel.refresh(endpointUrl)
@@ -856,6 +990,7 @@ private fun LeftAgendaAndWeatherColumn(
     agenda: AgendaContext,
     weatherSaintMaurice: WeatherLocationBlock,
     weatherGrasse: WeatherLocationBlock,
+    weeklyDays: List<WeeklyDayWeather>,
     onCitySelected: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -1171,6 +1306,110 @@ private fun LeftAgendaAndWeatherColumn(
                         modifier = Modifier.weight(1f)
                     )
                 }
+
+                if (weeklyDays.isNotEmpty()) {
+                    HorizontalDivider(color = Color(0xFF26354D))
+                    WeeklyWeatherBanner(
+                        locationLabel = weatherSaintMaurice.city.ifBlank { "POSITION" },
+                        days = weeklyDays
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun WeeklyWeatherBanner(
+    locationLabel: String,
+    days: List<WeeklyDayWeather>,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "MÉTÉO SEMAINE • $locationLabel",
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Bold,
+                color = Color(0xFF38BDF8),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+            Text(
+                text = "7 j",
+                style = MaterialTheme.typography.labelSmall,
+                color = Color(0xFF94A3B8),
+                maxLines = 1,
+                softWrap = false
+            )
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            for (day in days.take(7)) {
+                Card(
+                    modifier = Modifier.weight(1f),
+                    colors = CardDefaults.cardColors(containerColor = Color(0xFF1E293B))
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 6.dp, horizontal = 2.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text(
+                            text = day.dayShort,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                        if (day.dateShort.isNotBlank()) {
+                            Text(
+                                text = day.dateShort,
+                                fontSize = 10.sp,
+                                color = Color(0xFF94A3B8),
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                        Text(
+                            text = day.icon,
+                            fontSize = 16.sp,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                        Text(
+                            text = "${day.maxTemp}/${day.minTemp}",
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color(0xFF38BDF8),
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                        if (day.rainPct.isNotBlank()) {
+                            Text(
+                                text = day.rainPct,
+                                fontSize = 10.sp,
+                                color = Color(0xFFCBD5E1),
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                    }
+                }
             }
         }
     }
@@ -1331,23 +1570,13 @@ private fun HealthColumn(
 ) {
     val recoveryMetrics = buildList {
         if (health.sleepHours.isNotBlank()) {
-            val dec = health.sleepHours.replace(",", ".").toDoubleOrNull()
-            val formattedSleep = if (dec != null && dec > 0.0) {
-                val totalMinutes = Math.round(dec * 60.0).toInt()
-                val h = totalMinutes / 60
-                val m = totalMinutes % 60
-                String.format(java.util.Locale.FRANCE, "%dh%02d", h, m)
+            val sleepText = if (health.sleepScore.isNotBlank()) {
+                "${health.sleepHours}h (score ${health.sleepScore})"
             } else {
                 "${health.sleepHours}h"
             }
-            val sleepText = if (health.sleepScore.isNotBlank()) {
-                "$formattedSleep (score ${health.sleepScore})"
-            } else {
-                formattedSleep
-            }
             add(HealthMetricEntry("Sommeil", sleepText, health.sleepDate))
         }
-
         if (health.hrvMs.isNotBlank()) {
             val vfcText = if (health.hrvStatus.isNotBlank()) {
                 "${health.hrvMs} ms (${health.hrvStatus})"
