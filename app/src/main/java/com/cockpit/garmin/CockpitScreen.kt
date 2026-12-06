@@ -244,6 +244,7 @@ private data class HealthMetricEntry(
 )
 
 private data class HealthBlockGroup(
+    val id: String,
     val title: String,
     val accentColor: Color,
     val icon: ImageVector,
@@ -374,12 +375,9 @@ private fun computeCalorieTargetAndDiff(
     val targetKcal = GARMIN_BASE_CALORIES_KCAL + activeKcalToday
     val yazioKcal = parseNumberFrench(health.nutritionCaloriesKcal)?.roundToInt() ?: 0
 
-    val delta = targetKcal - yazioKcal
-    val valueText = if (delta >= 0) {
-        "$targetKcal kcal • -$delta kcal (sous cible)"
-    } else {
-        "$targetKcal kcal • +${-delta} kcal (au-dessus)"
-    }
+    val diff = yazioKcal - targetKcal
+    val signText = if (diff > 0) "+$diff kcal" else "$diff kcal"
+    val valueText = "$signText (cible $targetKcal)"
 
     val shortDate = String.format(
         Locale.FRANCE,
@@ -389,6 +387,40 @@ private fun computeCalorieTargetAndDiff(
     )
 
     return valueText to shortDate
+}
+
+private fun formatMealsBreakdownLines(rawMealsSummary: String): List<String> {
+    val labelsOrder = listOf("P.dej", "Dej", "Encas", "Din")
+    val valuesByLabel = mutableMapOf<String, String>()
+
+    if (rawMealsSummary.isNotBlank()) {
+        val tokens = rawMealsSummary.split("•", "|", ";", "\n")
+        for (token in tokens) {
+            val clean = token.trim()
+            if (clean.isBlank()) continue
+            val lower = Normalizer.normalize(clean.lowercase(Locale.FRANCE), Normalizer.Form.NFD)
+                .replace("\\p{Mn}+".toRegex(), "")
+            val numMatch = Regex("(-?\\d+(?:[.,]\\d+)?)").find(clean)?.value
+            val formattedNum = numMatch?.replace(",", ".")?.toDoubleOrNull()?.roundToInt()?.toString()
+                ?: clean.substringAfterLast(" ").trim()
+
+            when {
+                lower.contains("p.dej") || lower.contains("pdej") || lower.contains("petit") ->
+                    valuesByLabel["P.dej"] = formattedNum
+                lower.contains("encas") || lower.contains("coll") || lower.contains("gouter") || lower.contains("goûter") ->
+                    valuesByLabel["Encas"] = formattedNum
+                lower.contains("din") || lower.contains("diner") || lower.contains("dîner") || lower.contains("soir") ->
+                    valuesByLabel["Din"] = formattedNum
+                lower.contains("dej") ->
+                    valuesByLabel["Dej"] = formattedNum
+            }
+        }
+    }
+
+    return labelsOrder.map { lbl ->
+        val v = valuesByLabel[lbl].orEmpty().ifBlank { "0" }
+        "$lbl $v"
+    }
 }
 
 private fun wmoCodeToEmoji(code: Int): String = when (code) {
@@ -1583,7 +1615,7 @@ private fun HealthHorizontalStrip(
     palette: CockpitPalette,
     modifier: Modifier = Modifier
 ) {
-    val recoveryMetrics = buildList {
+    val sleepMetrics = buildList {
         if (health.sleepHours.isNotBlank()) {
             val formattedSleep = formatSleepHoursMinutes(health.sleepHours)
             val sleepText = if (health.sleepScore.isNotBlank()) {
@@ -1664,11 +1696,11 @@ private fun HealthHorizontalStrip(
                 )
             )
         }
-        val (targetAndDiffText, targetDateLabel) = computeCalorieTargetAndDiff(health, activities)
+        val (targetDiffText, targetDateLabel) = computeCalorieTargetAndDiff(health, activities)
         add(
             HealthMetricEntry(
-                label = "Besoin / Écart",
-                value = targetAndDiffText,
+                label = "Besoin",
+                value = targetDiffText,
                 dateLabel = health.nutritionDate.ifBlank { targetDateLabel }
             )
         )
@@ -1680,18 +1712,21 @@ private fun HealthHorizontalStrip(
         if (macroParts.isNotEmpty()) {
             add(HealthMetricEntry("Macros", macroParts.joinToString(" • "), health.nutritionDate))
         }
-        if (health.nutritionMealsSummary.isNotBlank()) {
-            add(HealthMetricEntry("Repas", health.nutritionMealsSummary, health.nutritionDate))
+        val mealLines = formatMealsBreakdownLines(health.nutritionMealsSummary)
+        mealLines.forEach { line ->
+            add(HealthMetricEntry("Repas", line, health.nutritionDate))
         }
     }
 
-    val groups = listOf(
-        HealthBlockGroup("SOMMEIL & RÉCUPÉRATION", palette.accentPurple, Icons.Rounded.Refresh, recoveryMetrics),
-        HealthBlockGroup("CARDIO & TENSION", palette.accentRed, Icons.Rounded.Favorite, cardioMetrics),
-        HealthBlockGroup("PERFORMANCE & CAPACITÉ", palette.accentBlue, Icons.Rounded.Star, performanceMetrics),
-        HealthBlockGroup("ACTIVITÉ & HYDRATATION", palette.accentAmber, Icons.Rounded.PlayArrow, dailyActivityMetrics),
-        HealthBlockGroup("COMPOSITION & NUTRITION", palette.accentGreen, Icons.Rounded.CheckCircle, bodyAndNutritionMetrics)
-    ).filter { it.items.isNotEmpty() }
+    val sleepGroup = HealthBlockGroup("sleep", "SOMMEIL", palette.accentPurple, Icons.Rounded.Refresh, sleepMetrics)
+    val cardioGroup = HealthBlockGroup("cardio", "CARDIO", palette.accentRed, Icons.Rounded.Favorite, cardioMetrics)
+    val activityGroup = HealthBlockGroup("activities", "ACTIVITÉS", palette.accentAmber, Icons.Rounded.PlayArrow, dailyActivityMetrics)
+    val perfGroup = HealthBlockGroup("performance", "PERFORMANCE", palette.accentBlue, Icons.Rounded.Star, performanceMetrics)
+    val nutritionGroup = HealthBlockGroup("nutrition", "COMPOSITION ET NUTRITION", palette.accentGreen, Icons.Rounded.CheckCircle, bodyAndNutritionMetrics)
+
+    val leftGroups = listOf(sleepGroup, cardioGroup, activityGroup, perfGroup).filter { it.items.isNotEmpty() }
+    val hasRightNutrition = nutritionGroup.items.isNotEmpty()
+    val hasAnyHealthBlock = leftGroups.isNotEmpty() || hasRightNutrition
 
     StyledSurfaceCard(
         modifier = modifier,
@@ -1738,11 +1773,16 @@ private fun HealthHorizontalStrip(
                     maxLines = 1,
                     softWrap = false
                 )
+                Spacer(Modifier.width(8.dp))
+                HeaderAppAvatar(
+                    palette = palette,
+                    modifier = Modifier.size(34.dp)
+                )
             }
 
             HorizontalDivider(color = palette.dividerColor)
 
-            if (groups.isEmpty()) {
+            if (!hasAnyHealthBlock) {
                 Text(
                     text = "Aucune donnée santé",
                     style = MaterialTheme.typography.bodyMedium,
@@ -1750,28 +1790,14 @@ private fun HealthHorizontalStrip(
                 )
             } else {
                 BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-                    val stackVertically = maxWidth < 680.dp
+                    val stackMain = maxWidth < 680.dp
 
-                    if (stackVertically) {
+                    if (stackMain) {
                         Column(
                             modifier = Modifier.fillMaxWidth(),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            for (group in groups) {
-                                HealthGroupCard(
-                                    group = group,
-                                    palette = palette,
-                                    modifier = Modifier.fillMaxWidth()
-                                )
-                            }
-                        }
-                    } else {
-                        val rowSize = if (groups.size == 5) 3 else 2
-                        Column(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            groups.chunked(rowSize).forEach { rowGroups ->
+                            leftGroups.chunked(2).forEach { pair ->
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -1779,19 +1805,106 @@ private fun HealthHorizontalStrip(
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     verticalAlignment = Alignment.Top
                                 ) {
-                                    for (group in rowGroups) {
+                                    for (g in pair) {
                                         HealthGroupCard(
-                                            group = group,
+                                            group = g,
                                             palette = palette,
                                             modifier = Modifier
                                                 .weight(1f)
                                                 .fillMaxHeight()
                                         )
                                     }
-                                    repeat((rowSize - rowGroups.size).coerceAtLeast(0)) {
+                                    if (pair.size == 1) {
                                         Spacer(modifier = Modifier.weight(1f))
                                     }
                                 }
+                            }
+                            if (hasRightNutrition) {
+                                HealthGroupCard(
+                                    group = nutritionGroup,
+                                    palette = palette,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+                        }
+                    } else {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(IntrinsicSize.Max),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.Top
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .weight(1.45f)
+                                    .fillMaxHeight(),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                val topRow = listOfNotNull(
+                                    sleepGroup.takeIf { it.items.isNotEmpty() },
+                                    cardioGroup.takeIf { it.items.isNotEmpty() }
+                                )
+                                val bottomRow = listOfNotNull(
+                                    activityGroup.takeIf { it.items.isNotEmpty() },
+                                    perfGroup.takeIf { it.items.isNotEmpty() }
+                                )
+
+                                if (topRow.isNotEmpty()) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .weight(1f),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalAlignment = Alignment.Top
+                                    ) {
+                                        for (g in topRow) {
+                                            HealthGroupCard(
+                                                group = g,
+                                                palette = palette,
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .fillMaxHeight()
+                                            )
+                                        }
+                                        if (topRow.size == 1) {
+                                            Spacer(modifier = Modifier.weight(1f))
+                                        }
+                                    }
+                                }
+
+                                if (bottomRow.isNotEmpty()) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .weight(1f),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalAlignment = Alignment.Top
+                                    ) {
+                                        for (g in bottomRow) {
+                                            HealthGroupCard(
+                                                group = g,
+                                                palette = palette,
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .fillMaxHeight()
+                                            )
+                                        }
+                                        if (bottomRow.size == 1) {
+                                            Spacer(modifier = Modifier.weight(1f))
+                                        }
+                                    }
+                                }
+                            }
+
+                            if (hasRightNutrition) {
+                                HealthGroupCard(
+                                    group = nutritionGroup,
+                                    palette = palette,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxHeight()
+                                )
                             }
                         }
                     }
@@ -1847,10 +1960,17 @@ private fun HealthGroupCard(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    val leftText = if (entry.dateLabel.isNotBlank()) {
+                    val leftText = if (entry.label == "Repas") {
+                        entry.value.substringBefore(" ")
+                    } else if (entry.dateLabel.isNotBlank()) {
                         "${entry.label} • ${entry.dateLabel}"
                     } else {
                         entry.label
+                    }
+                    val rightText = if (entry.label == "Repas") {
+                        entry.value.substringAfter(" ", missingDelimiterValue = "0")
+                    } else {
+                        entry.value
                     }
                     Text(
                         text = leftText,
@@ -1862,7 +1982,7 @@ private fun HealthGroupCard(
                     )
                     Spacer(Modifier.width(8.dp))
                     Text(
-                        text = entry.value,
+                        text = rightText,
                         style = MaterialTheme.typography.bodySmall,
                         fontWeight = FontWeight.SemiBold,
                         color = palette.textPrimary,
