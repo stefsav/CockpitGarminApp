@@ -1331,13 +1331,23 @@ private fun HealthColumn(
 ) {
     val recoveryMetrics = buildList {
         if (health.sleepHours.isNotBlank()) {
-            val sleepText = if (health.sleepScore.isNotBlank()) {
-                "${health.sleepHours}h (score ${health.sleepScore})"
+            val dec = health.sleepHours.replace(",", ".").toDoubleOrNull()
+            val formattedSleep = if (dec != null && dec > 0.0) {
+                val totalMinutes = Math.round(dec * 60.0).toInt()
+                val h = totalMinutes / 60
+                val m = totalMinutes % 60
+                String.format(java.util.Locale.FRANCE, "%dh%02d", h, m)
             } else {
                 "${health.sleepHours}h"
             }
+            val sleepText = if (health.sleepScore.isNotBlank()) {
+                "$formattedSleep (score ${health.sleepScore})"
+            } else {
+                formattedSleep
+            }
             add(HealthMetricEntry("Sommeil", sleepText, health.sleepDate))
         }
+
         if (health.hrvMs.isNotBlank()) {
             val vfcText = if (health.hrvStatus.isNotBlank()) {
                 "${health.hrvMs} ms (${health.hrvStatus})"
