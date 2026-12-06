@@ -102,6 +102,19 @@ private fun formatFrenchDayMonthYear(date: LocalDate = LocalDate.now()): String 
     return "$dayName ${date.dayOfMonth} $shortMonth ${date.year}"
 }
 
+private fun formatSleepHoursMinutes(rawSleep: String): String {
+    val trimmed = rawSleep.trim()
+    if (trimmed.isBlank()) return ""
+    val dec = trimmed.replace(",", ".").toDoubleOrNull()
+    if (dec != null && dec > 0.0) {
+        val totalMinutes = (dec * 60.0).roundToInt()
+        val h = totalMinutes / 60
+        val m = totalMinutes % 60
+        return String.format(Locale.FRANCE, "%dh%02d", h, m)
+    }
+    return "${trimmed}h"
+}
+
 private fun parseFlexibleLocalDate(raw: String): LocalDate? {
     if (raw.isBlank()) return null
     val cleanPart = raw.substringBefore("•").trim()
@@ -1570,10 +1583,11 @@ private fun HealthColumn(
 ) {
     val recoveryMetrics = buildList {
         if (health.sleepHours.isNotBlank()) {
+            val formattedSleep = formatSleepHoursMinutes(health.sleepHours)
             val sleepText = if (health.sleepScore.isNotBlank()) {
-                "${health.sleepHours}h (score ${health.sleepScore})"
+                "$formattedSleep (score ${health.sleepScore})"
             } else {
-                "${health.sleepHours}h"
+                formattedSleep
             }
             add(HealthMetricEntry("Sommeil", sleepText, health.sleepDate))
         }
