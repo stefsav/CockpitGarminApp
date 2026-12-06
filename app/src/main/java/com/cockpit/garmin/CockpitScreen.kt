@@ -12,8 +12,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -729,6 +731,690 @@ fun CockpitScreen(
 }
 
 @Composable
+private fun TopFeteVacancesObjectifRow(
+    agenda: AgendaContext,
+    palette: CockpitPalette,
+    modifier: Modifier = Modifier
+) {
+    var goalIndex by remember { mutableIntStateOf(0) }
+    val safeGoal = agenda.goals.getOrNull(goalIndex.coerceIn(0, (agenda.goals.size - 1).coerceAtLeast(0)))
+
+    Card(
+        modifier = modifier.fillMaxWidth(),
+        border = BorderStroke(1.5.dp, palette.borderColor),
+        colors = CardDefaults.cardColors(containerColor = palette.cardBg)
+    ) {
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(10.dp)
+        ) {
+            val stackVertically = maxWidth < 560.dp
+
+            if (stackVertically) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    FeteEtVacancesGroupBox(
+                        nameDay = agenda.nameDay.ifBlank { "Non renseignée" },
+                        holidays = agenda.schoolHolidays.ifBlank { "Hors période" },
+                        palette = palette,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    ObjectifDetailBox(
+                        goal = safeGoal,
+                        totalGoals = agenda.goals.size,
+                        goalIndex = goalIndex,
+                        onNextGoal = {
+                            if (agenda.goals.isNotEmpty()) {
+                                goalIndex = (goalIndex + 1) % agenda.goals.size
+                            }
+                        },
+                        palette = palette,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            } else {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(IntrinsicSize.Max),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.Top
+                ) {
+                    FeteEtVacancesGroupBox(
+                        nameDay = agenda.nameDay.ifBlank { "Non renseignée" },
+                        holidays = agenda.schoolHolidays.ifBlank { "Hors période" },
+                        palette = palette,
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                    )
+                    ObjectifDetailBox(
+                        goal = safeGoal,
+                        totalGoals = agenda.goals.size,
+                        goalIndex = goalIndex,
+                        onNextGoal = {
+                            if (agenda.goals.isNotEmpty()) {
+                                goalIndex = (goalIndex + 1) % agenda.goals.size
+                            }
+                        },
+                        palette = palette,
+                        modifier = Modifier
+                            .weight(1.25f)
+                            .fillMaxHeight()
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FeteEtVacancesGroupBox(
+    nameDay: String,
+    holidays: String,
+    palette: CockpitPalette,
+    modifier: Modifier = Modifier
+) {
+    Card(
+        modifier = modifier,
+        border = BorderStroke(1.dp, palette.borderColor),
+        colors = CardDefaults.cardColors(containerColor = palette.subCardBg)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+                verticalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Star,
+                        contentDescription = null,
+                        tint = palette.accentPurple,
+                        modifier = Modifier.size(15.dp)
+                    )
+                    Text(
+                        text = "FÊTE",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = palette.accentPurple,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+                Text(
+                    text = nameDay,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = palette.textPrimary
+                )
+            }
+
+            HorizontalDivider(color = palette.dividerColor)
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+                verticalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.DateRange,
+                        contentDescription = null,
+                        tint = palette.accentAmber,
+                        modifier = Modifier.size(15.dp)
+                    )
+                    Text(
+                        text = "VACANCES",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = palette.accentAmber,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+                Text(
+                    text = holidays,
+                    style = MaterialTheme.typography.bodySmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = palette.textPrimary
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ObjectifDetailBox(
+    goal: RaceGoal?,
+    totalGoals: Int,
+    goalIndex: Int,
+    onNextGoal: () -> Unit,
+    palette: CockpitPalette,
+    modifier: Modifier = Modifier
+) {
+    Card(
+        modifier = modifier,
+        border = BorderStroke(1.dp, palette.borderColor),
+        colors = CardDefaults.cardColors(containerColor = palette.subCardBg)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.CheckCircle,
+                        contentDescription = null,
+                        tint = palette.accentBlue,
+                        modifier = Modifier.size(15.dp)
+                    )
+                    Text(
+                        text = "OBJECTIF",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = palette.accentBlue,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+                if (totalGoals > 1) {
+                    TextButton(onClick = onNextGoal) {
+                        Text(
+                            text = "${goalIndex + 1}/$totalGoals →",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = palette.accentBlue,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                }
+            }
+
+            if (goal != null) {
+                Text(
+                    text = goal.title,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = palette.textPrimary
+                )
+                val meta = listOfNotNull(
+                    goal.countdown.takeIf { it.isNotBlank() },
+                    goal.dateTime.takeIf { it.isNotBlank() },
+                    goal.location.takeIf { it.isNotBlank() }
+                ).joinToString(" • ")
+                if (meta.isNotBlank()) {
+                    Text(
+                        text = meta,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = palette.textSecondary
+                    )
+                }
+                if (goal.description.isNotBlank()) {
+                    Text(
+                        text = goal.description,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = palette.textMuted
+                    )
+                }
+            } else {
+                Text(
+                    text = "Aucun objectif planifié",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = palette.textMuted
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun WeatherSplitRow(
+    weatherLeft: WeatherLocationBlock,
+    weatherRight: WeatherLocationBlock,
+    weeklyDays: List<WeeklyDayWeather>,
+    palette: CockpitPalette,
+    onCitySelected: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val prefs = remember { context.getSharedPreferences("cockpit_prefs", Context.MODE_PRIVATE) }
+    var showCityDialog by remember { mutableStateOf(false) }
+    var cityInput by remember {
+        mutableStateOf(prefs.getString("selected_weather_city", "Grasse") ?: "Grasse")
+    }
+
+    if (showCityDialog) {
+        val quickCities = listOf("Grasse", "Nice", "Chamonix", "Annecy", "Le Havre", "Paris")
+        AlertDialog(
+            onDismissRequest = { showCityDialog = false },
+            title = { Text("Ville du 2e bloc météo") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = cityInput,
+                        onValueChange = { cityInput = it },
+                        singleLine = true,
+                        label = { Text("Nom de la ville") },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        quickCities.take(3).forEach { c ->
+                            TextButton(onClick = { cityInput = c }) {
+                                Text(c, maxLines = 1, softWrap = false)
+                            }
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        quickCities.drop(3).forEach { c ->
+                            TextButton(onClick = { cityInput = c }) {
+                                Text(c, maxLines = 1, softWrap = false)
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val clean = cityInput.trim().ifBlank { "Grasse" }
+                        prefs.edit().putString("selected_weather_city", clean).apply()
+                        showCityDialog = false
+                        onCitySelected()
+                    }
+                ) {
+                    Text("Valider")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showCityDialog = false }) {
+                    Text("Annuler")
+                }
+            }
+        )
+    }
+
+    Card(
+        modifier = modifier.fillMaxWidth(),
+        border = BorderStroke(1.5.dp, palette.borderColor),
+        colors = CardDefaults.cardColors(containerColor = palette.cardBg)
+    ) {
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(10.dp)
+        ) {
+            val stackVertically = maxWidth < 620.dp
+
+            if (stackVertically) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    TwoMeteoCard(
+                        weatherLeft = weatherLeft,
+                        weatherRight = weatherRight,
+                        palette = palette,
+                        onEditCity2 = {
+                            cityInput = prefs.getString("selected_weather_city", "Grasse") ?: "Grasse"
+                            showCityDialog = true
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    MeteoSemaineCard(
+                        locationLabel = weatherLeft.city.ifBlank { "POSITION" },
+                        days = weeklyDays,
+                        palette = palette,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            } else {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(IntrinsicSize.Max),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.Top
+                ) {
+                    TwoMeteoCard(
+                        weatherLeft = weatherLeft,
+                        weatherRight = weatherRight,
+                        palette = palette,
+                        onEditCity2 = {
+                            cityInput = prefs.getString("selected_weather_city", "Grasse") ?: "Grasse"
+                            showCityDialog = true
+                        },
+                        modifier = Modifier
+                            .weight(1.05f)
+                            .fillMaxHeight()
+                    )
+                    MeteoSemaineCard(
+                        locationLabel = weatherLeft.city.ifBlank { "POSITION" },
+                        days = weeklyDays,
+                        palette = palette,
+                        modifier = Modifier
+                            .weight(1.25f)
+                            .fillMaxHeight()
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TwoMeteoCard(
+    weatherLeft: WeatherLocationBlock,
+    weatherRight: WeatherLocationBlock,
+    palette: CockpitPalette,
+    onEditCity2: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Card(
+        modifier = modifier,
+        border = BorderStroke(1.dp, palette.borderColor),
+        colors = CardDefaults.cardColors(containerColor = palette.subCardBg)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Info,
+                        contentDescription = null,
+                        tint = palette.accentBlue,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Text(
+                        text = "2 MÉTÉO",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = palette.accentBlue,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+                TextButton(onClick = onEditCity2) {
+                    Text(
+                        text = "Ville 2",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = palette.textMuted,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.Top
+            ) {
+                WeatherMiniColumn(
+                    block = weatherLeft,
+                    titleColor = palette.accentBlue,
+                    palette = palette,
+                    modifier = Modifier.weight(1f)
+                )
+                WeatherMiniColumn(
+                    block = weatherRight,
+                    titleColor = palette.accentGreen,
+                    palette = palette,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun WeatherMiniColumn(
+    block: WeatherLocationBlock,
+    titleColor: Color,
+    palette: CockpitPalette,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier,
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Text(
+            text = block.city,
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.Bold,
+            color = titleColor,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+
+        if (block.slots.isEmpty()) {
+            Text(
+                text = "En attente",
+                style = MaterialTheme.typography.labelSmall,
+                color = palette.textMuted
+            )
+        } else {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(IntrinsicSize.Max),
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                for (slot in block.slots.take(2)) {
+                    Card(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight(),
+                        colors = CardDefaults.cardColors(containerColor = palette.deepSubCardBg)
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 6.dp, horizontal = 3.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                text = slot.hour,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = palette.textSecondary,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                            Text(
+                                text = slot.condition.ifBlank { "🌤️" },
+                                fontSize = 18.sp,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                            Text(
+                                text = slot.tempC,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = palette.accentBlue,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                            if (slot.rainPct.isNotBlank()) {
+                                Text(
+                                    text = slot.rainPct,
+                                    fontSize = 10.sp,
+                                    color = palette.textSecondary,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MeteoSemaineCard(
+    locationLabel: String,
+    days: List<WeeklyDayWeather>,
+    palette: CockpitPalette,
+    modifier: Modifier = Modifier
+) {
+    Card(
+        modifier = modifier,
+        border = BorderStroke(1.dp, palette.borderColor),
+        colors = CardDefaults.cardColors(containerColor = palette.subCardBg)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "MÉTÉO SEMAINE • $locationLabel",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = palette.accentBlue,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                Text(
+                    text = "7 j",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = palette.textMuted,
+                    maxLines = 1,
+                    softWrap = false
+                )
+            }
+
+            if (days.isEmpty()) {
+                Text(
+                    text = "Chargement des prévisions sur 7 jours...",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = palette.textMuted
+                )
+            } else {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(IntrinsicSize.Max),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    for (day in days.take(7)) {
+                        Card(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight(),
+                            colors = CardDefaults.cardColors(containerColor = palette.deepSubCardBg)
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 6.dp, horizontal = 2.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Text(
+                                    text = day.dayShort,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = palette.textPrimary,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                                if (day.dateShort.isNotBlank()) {
+                                    Text(
+                                        text = day.dateShort,
+                                        fontSize = 10.sp,
+                                        color = palette.textMuted,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                }
+                                Text(
+                                    text = day.icon,
+                                    fontSize = 16.sp,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                                Text(
+                                    text = "${day.maxTemp}/${day.minTemp}",
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = palette.accentBlue,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                                if (day.rainPct.isNotBlank()) {
+                                    Text(
+                                        text = day.rainPct,
+                                        fontSize = 10.sp,
+                                        color = palette.textSecondary,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun HealthHorizontalStrip(
     health: HealthSnapshot,
     activities: List<ActivityItem>,
@@ -917,13 +1603,16 @@ private fun HealthHorizontalStrip(
                             }
                         }
                     } else {
+                        val rowSize = if (groups.size == 5) 3 else 2
                         Column(
                             modifier = Modifier.fillMaxWidth(),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            groups.chunked(3).forEach { rowGroups ->
+                            groups.chunked(rowSize).forEach { rowGroups ->
                                 Row(
-                                    modifier = Modifier.fillMaxWidth(),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(IntrinsicSize.Max),
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     verticalAlignment = Alignment.Top
                                 ) {
@@ -931,10 +1620,12 @@ private fun HealthHorizontalStrip(
                                         HealthGroupCard(
                                             group = group,
                                             palette = palette,
-                                            modifier = Modifier.weight(1f)
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .fillMaxHeight()
                                         )
                                     }
-                                    repeat((3 - rowGroups.size).coerceAtLeast(0)) {
+                                    repeat((rowSize - rowGroups.size).coerceAtLeast(0)) {
                                         Spacer(modifier = Modifier.weight(1f))
                                     }
                                 }
@@ -959,7 +1650,9 @@ private fun HealthGroupCard(
         colors = CardDefaults.cardColors(containerColor = palette.subCardBg)
     ) {
         Column(
-            modifier = Modifier.padding(10.dp),
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(10.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Row(
@@ -1012,667 +1705,6 @@ private fun HealthGroupCard(
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun TopFeteVacancesObjectifRow(
-    agenda: AgendaContext,
-    palette: CockpitPalette,
-    modifier: Modifier = Modifier
-) {
-    var goalIndex by remember { mutableIntStateOf(0) }
-    val safeGoal = agenda.goals.getOrNull(goalIndex.coerceIn(0, (agenda.goals.size - 1).coerceAtLeast(0)))
-
-    Card(
-        modifier = modifier.fillMaxWidth(),
-        border = BorderStroke(1.5.dp, palette.borderColor),
-        colors = CardDefaults.cardColors(containerColor = palette.cardBg)
-    ) {
-        BoxWithConstraints(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(10.dp)
-        ) {
-            val stackVertically = maxWidth < 540.dp
-
-            if (stackVertically) {
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    FeteBox(
-                        nameDay = agenda.nameDay.ifBlank { "Non renseignée" },
-                        palette = palette,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    VacancesBox(
-                        holidays = agenda.schoolHolidays.ifBlank { "Hors période" },
-                        palette = palette,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    ObjectifBox(
-                        goal = safeGoal,
-                        totalGoals = agenda.goals.size,
-                        goalIndex = goalIndex,
-                        onNextGoal = {
-                            if (agenda.goals.isNotEmpty()) {
-                                goalIndex = (goalIndex + 1) % agenda.goals.size
-                            }
-                        },
-                        palette = palette,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-            } else {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.Top
-                ) {
-                    FeteBox(
-                        nameDay = agenda.nameDay.ifBlank { "Non renseignée" },
-                        palette = palette,
-                        modifier = Modifier.weight(1f)
-                    )
-                    VacancesBox(
-                        holidays = agenda.schoolHolidays.ifBlank { "Hors période" },
-                        palette = palette,
-                        modifier = Modifier.weight(1f)
-                    )
-                    ObjectifBox(
-                        goal = safeGoal,
-                        totalGoals = agenda.goals.size,
-                        goalIndex = goalIndex,
-                        onNextGoal = {
-                            if (agenda.goals.isNotEmpty()) {
-                                goalIndex = (goalIndex + 1) % agenda.goals.size
-                            }
-                        },
-                        palette = palette,
-                        modifier = Modifier.weight(1.25f)
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun FeteBox(
-    nameDay: String,
-    palette: CockpitPalette,
-    modifier: Modifier = Modifier
-) {
-    Card(
-        modifier = modifier,
-        border = BorderStroke(1.dp, palette.borderColor),
-        colors = CardDefaults.cardColors(containerColor = palette.subCardBg)
-    ) {
-        Column(
-            modifier = Modifier.padding(10.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Star,
-                    contentDescription = null,
-                    tint = palette.accentPurple,
-                    modifier = Modifier.size(15.dp)
-                )
-                Text(
-                    text = "FÊTE",
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = palette.accentPurple,
-                    maxLines = 1,
-                    softWrap = false
-                )
-            }
-            Text(
-                text = nameDay,
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.SemiBold,
-                color = palette.textPrimary
-            )
-        }
-    }
-}
-
-@Composable
-private fun VacancesBox(
-    holidays: String,
-    palette: CockpitPalette,
-    modifier: Modifier = Modifier
-) {
-    Card(
-        modifier = modifier,
-        border = BorderStroke(1.dp, palette.borderColor),
-        colors = CardDefaults.cardColors(containerColor = palette.subCardBg)
-    ) {
-        Column(
-            modifier = Modifier.padding(10.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.DateRange,
-                    contentDescription = null,
-                    tint = palette.accentAmber,
-                    modifier = Modifier.size(15.dp)
-                )
-                Text(
-                    text = "VACANCES",
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = palette.accentAmber,
-                    maxLines = 1,
-                    softWrap = false
-                )
-            }
-            Text(
-                text = holidays,
-                style = MaterialTheme.typography.bodySmall,
-                fontWeight = FontWeight.SemiBold,
-                color = palette.textPrimary
-            )
-        }
-    }
-}
-
-@Composable
-private fun ObjectifBox(
-    goal: RaceGoal?,
-    totalGoals: Int,
-    goalIndex: Int,
-    onNextGoal: () -> Unit,
-    palette: CockpitPalette,
-    modifier: Modifier = Modifier
-) {
-    Card(
-        modifier = modifier,
-        border = BorderStroke(1.dp, palette.borderColor),
-        colors = CardDefaults.cardColors(containerColor = palette.subCardBg)
-    ) {
-        Column(
-            modifier = Modifier.padding(10.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.CheckCircle,
-                        contentDescription = null,
-                        tint = palette.accentBlue,
-                        modifier = Modifier.size(15.dp)
-                    )
-                    Text(
-                        text = "OBJECTIF",
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = palette.accentBlue,
-                        maxLines = 1,
-                        softWrap = false
-                    )
-                }
-                if (totalGoals > 1) {
-                    TextButton(onClick = onNextGoal) {
-                        Text(
-                            text = "${goalIndex + 1}/$totalGoals →",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = palette.accentBlue,
-                            maxLines = 1,
-                            softWrap = false
-                        )
-                    }
-                }
-            }
-
-            if (goal != null) {
-                Text(
-                    text = goal.title,
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = palette.textPrimary,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-                val meta = listOfNotNull(
-                    goal.countdown.takeIf { it.isNotBlank() },
-                    goal.dateTime.takeIf { it.isNotBlank() },
-                    goal.location.takeIf { it.isNotBlank() }
-                ).joinToString(" • ")
-                if (meta.isNotBlank()) {
-                    Text(
-                        text = meta,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = palette.textSecondary,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            } else {
-                Text(
-                    text = "Aucun objectif planifié",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = palette.textMuted
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun WeatherSplitRow(
-    weatherLeft: WeatherLocationBlock,
-    weatherRight: WeatherLocationBlock,
-    weeklyDays: List<WeeklyDayWeather>,
-    palette: CockpitPalette,
-    onCitySelected: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val context = LocalContext.current
-    val prefs = remember { context.getSharedPreferences("cockpit_prefs", Context.MODE_PRIVATE) }
-    var showCityDialog by remember { mutableStateOf(false) }
-    var cityInput by remember {
-        mutableStateOf(prefs.getString("selected_weather_city", "Grasse") ?: "Grasse")
-    }
-
-    if (showCityDialog) {
-        val quickCities = listOf("Grasse", "Nice", "Chamonix", "Annecy", "Le Havre", "Paris")
-        AlertDialog(
-            onDismissRequest = { showCityDialog = false },
-            title = { Text("Ville du 2e bloc météo") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
-                        value = cityInput,
-                        onValueChange = { cityInput = it },
-                        singleLine = true,
-                        label = { Text("Nom de la ville") },
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        quickCities.take(3).forEach { c ->
-                            TextButton(onClick = { cityInput = c }) {
-                                Text(c, maxLines = 1, softWrap = false)
-                            }
-                        }
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        quickCities.drop(3).forEach { c ->
-                            TextButton(onClick = { cityInput = c }) {
-                                Text(c, maxLines = 1, softWrap = false)
-                            }
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        val clean = cityInput.trim().ifBlank { "Grasse" }
-                        prefs.edit().putString("selected_weather_city", clean).apply()
-                        showCityDialog = false
-                        onCitySelected()
-                    }
-                ) {
-                    Text("Valider")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showCityDialog = false }) {
-                    Text("Annuler")
-                }
-            }
-        )
-    }
-
-    Card(
-        modifier = modifier.fillMaxWidth(),
-        border = BorderStroke(1.5.dp, palette.borderColor),
-        colors = CardDefaults.cardColors(containerColor = palette.cardBg)
-    ) {
-        BoxWithConstraints(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(10.dp)
-        ) {
-            val stackVertically = maxWidth < 620.dp
-
-            if (stackVertically) {
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    TwoMeteoCard(
-                        weatherLeft = weatherLeft,
-                        weatherRight = weatherRight,
-                        palette = palette,
-                        onEditCity2 = {
-                            cityInput = prefs.getString("selected_weather_city", "Grasse") ?: "Grasse"
-                            showCityDialog = true
-                        },
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    MeteoSemaineCard(
-                        locationLabel = weatherLeft.city.ifBlank { "POSITION" },
-                        days = weeklyDays,
-                        palette = palette,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-            } else {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.Top
-                ) {
-                    TwoMeteoCard(
-                        weatherLeft = weatherLeft,
-                        weatherRight = weatherRight,
-                        palette = palette,
-                        onEditCity2 = {
-                            cityInput = prefs.getString("selected_weather_city", "Grasse") ?: "Grasse"
-                            showCityDialog = true
-                        },
-                        modifier = Modifier.weight(1.05f)
-                    )
-                    MeteoSemaineCard(
-                        locationLabel = weatherLeft.city.ifBlank { "POSITION" },
-                        days = weeklyDays,
-                        palette = palette,
-                        modifier = Modifier.weight(1.25f)
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun TwoMeteoCard(
-    weatherLeft: WeatherLocationBlock,
-    weatherRight: WeatherLocationBlock,
-    palette: CockpitPalette,
-    onEditCity2: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Card(
-        modifier = modifier,
-        border = BorderStroke(1.dp, palette.borderColor),
-        colors = CardDefaults.cardColors(containerColor = palette.subCardBg)
-    ) {
-        Column(
-            modifier = Modifier.padding(10.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Info,
-                        contentDescription = null,
-                        tint = palette.accentBlue,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Text(
-                        text = "2 MÉTÉO",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = palette.accentBlue,
-                        maxLines = 1,
-                        softWrap = false
-                    )
-                }
-                TextButton(onClick = onEditCity2) {
-                    Text(
-                        text = "Ville 2",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = palette.textMuted,
-                        maxLines = 1,
-                        softWrap = false
-                    )
-                }
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.Top
-            ) {
-                WeatherMiniColumn(
-                    block = weatherLeft,
-                    titleColor = palette.accentBlue,
-                    palette = palette,
-                    modifier = Modifier.weight(1f)
-                )
-                WeatherMiniColumn(
-                    block = weatherRight,
-                    titleColor = palette.accentGreen,
-                    palette = palette,
-                    modifier = Modifier.weight(1f)
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun WeatherMiniColumn(
-    block: WeatherLocationBlock,
-    titleColor: Color,
-    palette: CockpitPalette,
-    modifier: Modifier = Modifier
-) {
-    Column(
-        modifier = modifier,
-        verticalArrangement = Arrangement.spacedBy(4.dp)
-    ) {
-        Text(
-            text = block.city,
-            style = MaterialTheme.typography.labelSmall,
-            fontWeight = FontWeight.Bold,
-            color = titleColor,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-
-        if (block.slots.isEmpty()) {
-            Text(
-                text = "En attente",
-                style = MaterialTheme.typography.labelSmall,
-                color = palette.textMuted
-            )
-        } else {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                for (slot in block.slots.take(2)) {
-                    Card(
-                        modifier = Modifier.weight(1f),
-                        colors = CardDefaults.cardColors(containerColor = palette.deepSubCardBg)
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 6.dp, horizontal = 3.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(2.dp)
-                        ) {
-                            Text(
-                                text = slot.hour,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = palette.textSecondary,
-                                maxLines = 1,
-                                softWrap = false
-                            )
-                            Text(
-                                text = slot.condition.ifBlank { "🌤️" },
-                                fontSize = 18.sp,
-                                maxLines = 1,
-                                softWrap = false
-                            )
-                            Text(
-                                text = slot.tempC,
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.Bold,
-                                color = palette.accentBlue,
-                                maxLines = 1,
-                                softWrap = false
-                            )
-                            if (slot.rainPct.isNotBlank()) {
-                                Text(
-                                    text = slot.rainPct,
-                                    fontSize = 10.sp,
-                                    color = palette.textSecondary,
-                                    maxLines = 1,
-                                    softWrap = false
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun MeteoSemaineCard(
-    locationLabel: String,
-    days: List<WeeklyDayWeather>,
-    palette: CockpitPalette,
-    modifier: Modifier = Modifier
-) {
-    Card(
-        modifier = modifier,
-        border = BorderStroke(1.dp, palette.borderColor),
-        colors = CardDefaults.cardColors(containerColor = palette.subCardBg)
-    ) {
-        Column(
-            modifier = Modifier.padding(10.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "MÉTÉO SEMAINE • $locationLabel",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = palette.accentBlue,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
-                Text(
-                    text = "7 j",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = palette.textMuted,
-                    maxLines = 1,
-                    softWrap = false
-                )
-            }
-
-            if (days.isEmpty()) {
-                Text(
-                    text = "Chargement des prévisions sur 7 jours...",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = palette.textMuted
-                )
-            } else {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    for (day in days.take(7)) {
-                        Card(
-                            modifier = Modifier.weight(1f),
-                            colors = CardDefaults.cardColors(containerColor = palette.deepSubCardBg)
-                        ) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 6.dp, horizontal = 2.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(2.dp)
-                            ) {
-                                Text(
-                                    text = day.dayShort,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = palette.textPrimary,
-                                    maxLines = 1,
-                                    softWrap = false
-                                )
-                                if (day.dateShort.isNotBlank()) {
-                                    Text(
-                                        text = day.dateShort,
-                                        fontSize = 10.sp,
-                                        color = palette.textMuted,
-                                        maxLines = 1,
-                                        softWrap = false
-                                    )
-                                }
-                                Text(
-                                    text = day.icon,
-                                    fontSize = 16.sp,
-                                    maxLines = 1,
-                                    softWrap = false
-                                )
-                                Text(
-                                    text = "${day.maxTemp}/${day.minTemp}",
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = palette.accentBlue,
-                                    maxLines = 1,
-                                    softWrap = false
-                                )
-                                if (day.rainPct.isNotBlank()) {
-                                    Text(
-                                        text = day.rainPct,
-                                        fontSize = 10.sp,
-                                        color = palette.textSecondary,
-                                        maxLines = 1,
-                                        softWrap = false
-                                    )
-                                }
-                            }
-                        }
-                    }
                 }
             }
         }
@@ -1782,19 +1814,25 @@ private fun SketchDisciplineCard(
                     }
                 } else {
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(IntrinsicSize.Max),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.Top
                     ) {
                         DerniereActiviteSubBox(
                             latest = latest,
                             palette = palette,
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
                         )
                         SuiviParPeriodeSubBox(
                             discipline = discipline,
                             palette = palette,
-                            modifier = Modifier.weight(1.1f)
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
                         )
                     }
                 }
@@ -1815,7 +1853,9 @@ private fun DerniereActiviteSubBox(
         colors = CardDefaults.cardColors(containerColor = palette.subCardBg)
     ) {
         Column(
-            modifier = Modifier.padding(10.dp),
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(10.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             Text(
@@ -1892,7 +1932,9 @@ private fun SuiviParPeriodeSubBox(
         colors = CardDefaults.cardColors(containerColor = palette.subCardBg)
     ) {
         Column(
-            modifier = Modifier.padding(10.dp),
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(10.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Text(
