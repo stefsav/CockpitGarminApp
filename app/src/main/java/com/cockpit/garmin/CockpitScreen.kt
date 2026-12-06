@@ -97,8 +97,7 @@ private const val GARMIN_BASE_CALORIES_KCAL = 2196
 @FontRes
 private fun resolveTitleFontRes(context: Context): Int {
     val candidates = listOf(
-        "platinum_sign_under",
-        "platinum_sign",
+        "leander",
         "title_font"
     )
     for (name in candidates) {
@@ -111,8 +110,7 @@ private fun resolveTitleFontRes(context: Context): Int {
 @FontRes
 private fun resolveBodyFontRes(context: Context): Int {
     val candidates = listOf(
-        "angies_new_house",
-        "angiesnewhouse",
+        "leander",
         "body_font"
     )
     for (name in candidates) {
