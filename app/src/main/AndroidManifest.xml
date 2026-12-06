@@ -7,6 +7,8 @@
 
     <application
         android:allowBackup="true"
+        android:icon="@drawable/ic_cockpit_logo"
+        android:roundIcon="@drawable/ic_cockpit_logo"
         android:label="Cockpit Garmin"
         android:theme="@android:style/Theme.Material.NoActionBar">
 
