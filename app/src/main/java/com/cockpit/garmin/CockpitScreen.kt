@@ -5,6 +5,8 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.location.Location
 import android.location.LocationManager
+import androidx.annotation.DrawableRes
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -19,6 +21,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
@@ -51,12 +54,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
@@ -335,6 +342,54 @@ private fun disciplineIcon(key: String, title: String): ImageVector {
         norm.contains("hike") || norm.contains("rando") -> Icons.Rounded.CheckCircle
         norm.contains("yoga") -> Icons.Rounded.Favorite
         else -> Icons.Rounded.PlayArrow
+    }
+}
+
+@DrawableRes
+private fun resolveDisciplineIllustrationRes(context: Context, key: String, title: String): Int {
+    val norm = "${key.lowercase(Locale.FRANCE)} ${title.lowercase(Locale.FRANCE)}"
+    val candidates = when {
+        norm.contains("run") || norm.contains("course") ->
+            listOf("illu_course", "illu_run", "course", "ic_course")
+        norm.contains("bike") || norm.contains("velo") || norm.contains("vélo") ->
+            listOf("illu_velo", "illu_bike", "velo", "ic_velo")
+        norm.contains("strength") || norm.contains("muscu") ->
+            listOf("illu_muscu", "illu_strength", "muscu", "ic_muscu")
+        norm.contains("hike") || norm.contains("rando") ->
+            listOf("illu_rando", "illu_hike", "rando", "ic_rando")
+        norm.contains("yoga") ->
+            listOf("illu_yoga", "yoga", "ic_yoga")
+        else ->
+            listOf("illu_course", "illu_velo", "illu_muscu", "illu_rando", "illu_yoga")
+    }
+
+    for (name in candidates) {
+        val id = context.resources.getIdentifier(name, "drawable", context.packageName)
+        if (id != 0) return id
+    }
+    return 0
+}
+
+@Composable
+private fun DisciplineAvatar(
+    key: String,
+    title: String,
+    size: Dp,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val resId = remember(key, title) {
+        resolveDisciplineIllustrationRes(context, key, title)
+    }
+    if (resId != 0) {
+        Image(
+            painter = painterResource(id = resId),
+            contentDescription = title,
+            contentScale = ContentScale.Crop,
+            modifier = modifier
+                .size(size)
+                .clip(CircleShape)
+        )
     }
 }
 
@@ -730,48 +785,65 @@ private fun LatestActivitySubCard(
                 }
             }
 
-            if (latest != null) {
-                if (latest.date.isNotBlank()) {
-                    Text(
-                        text = latest.date,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = Color(0xFF94A3B8),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    if (latest != null) {
+                        if (latest.date.isNotBlank()) {
+                            Text(
+                                text = latest.date,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color(0xFF94A3B8),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Text(
+                            text = "Nom : ${latest.title}",
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color.White,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        val statsLine = listOfNotNull(
+                            latest.durationSec.takeIf { it.isNotBlank() }?.let { "Temps : $it" },
+                            latest.distanceKm.takeIf { it.isNotBlank() && it != "0,00" }?.let { "$it km" },
+                            latest.pace.takeIf { it.isNotBlank() },
+                            latest.speedKmh.takeIf { it.isNotBlank() }?.let { "$it km/h" },
+                            latest.elevationGainM.takeIf { it.isNotBlank() && it != "0" }?.let { "D+ ${it}m" },
+                            latest.avgHrBpm.takeIf { it.isNotBlank() }?.let { "${it} bpm" },
+                            latest.tonnageKg.takeIf { it.isNotBlank() }?.let { "${it} kg" },
+                            latest.caloriesKcal.takeIf { it.isNotBlank() }?.let { "${it} kcal" }
+                        ).joinToString(" • ")
+                        if (statsLine.isNotBlank()) {
+                            Text(
+                                text = statsLine,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color(0xFFCBD5E1),
+                                maxLines = 3,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    } else {
+                        Text(
+                            text = "Aucune activité récente",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color(0xFF94A3B8)
+                        )
+                    }
                 }
-                Text(
-                    text = "Nom : ${latest.title}",
-                    style = MaterialTheme.typography.bodySmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = Color.White,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-                val statsLine = listOfNotNull(
-                    latest.durationSec.takeIf { it.isNotBlank() }?.let { "Temps : $it" },
-                    latest.distanceKm.takeIf { it.isNotBlank() && it != "0,00" }?.let { "$it km" },
-                    latest.pace.takeIf { it.isNotBlank() },
-                    latest.speedKmh.takeIf { it.isNotBlank() }?.let { "$it km/h" },
-                    latest.elevationGainM.takeIf { it.isNotBlank() && it != "0" }?.let { "D+ ${it}m" },
-                    latest.avgHrBpm.takeIf { it.isNotBlank() }?.let { "${it} bpm" },
-                    latest.tonnageKg.takeIf { it.isNotBlank() }?.let { "${it} kg" },
-                    latest.caloriesKcal.takeIf { it.isNotBlank() }?.let { "${it} kcal" }
-                ).joinToString(" • ")
-                if (statsLine.isNotBlank()) {
-                    Text(
-                        text = statsLine,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = Color(0xFFCBD5E1),
-                        maxLines = 3,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            } else {
-                Text(
-                    text = "Aucune activité récente",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Color(0xFF94A3B8)
+
+                DisciplineAvatar(
+                    key = discipline.key,
+                    title = discipline.title,
+                    size = 48.dp
                 )
             }
         }
@@ -800,22 +872,34 @@ private fun DisciplinePeriodsBlock(
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = Color(0xFF38BDF8),
-                    modifier = Modifier.size(15.dp)
-                )
-                Text(
-                    text = discipline.title,
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = Color(0xFF38BDF8),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = Color(0xFF38BDF8),
+                        modifier = Modifier.size(15.dp)
+                    )
+                    Text(
+                        text = discipline.title,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = Color(0xFF38BDF8),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                DisciplineAvatar(
+                    key = discipline.key,
+                    title = discipline.title,
+                    size = 28.dp
                 )
             }
 
@@ -938,39 +1022,56 @@ private fun SecondaryDisciplineCard(
                 }
             }
 
-            if (latest != null) {
-                if (latest.date.isNotBlank()) {
-                    Text(
-                        text = latest.date,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = Color(0xFF94A3B8),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    if (latest != null) {
+                        if (latest.date.isNotBlank()) {
+                            Text(
+                                text = latest.date,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color(0xFF94A3B8),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Text(
+                            text = "Nom : ${latest.title}",
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color.White,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        val statsLine = listOfNotNull(
+                            latest.durationSec.takeIf { it.isNotBlank() }?.let { "Temps : $it" },
+                            latest.distanceKm.takeIf { it.isNotBlank() && it != "0,00" }?.let { "$it km" },
+                            latest.avgHrBpm.takeIf { it.isNotBlank() }?.let { "${it} bpm" },
+                            latest.caloriesKcal.takeIf { it.isNotBlank() }?.let { "${it} kcal" }
+                        ).joinToString(" • ")
+                        if (statsLine.isNotBlank()) {
+                            Text(
+                                text = statsLine,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color(0xFFCBD5E1),
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
                 }
-                Text(
-                    text = "Nom : ${latest.title}",
-                    style = MaterialTheme.typography.bodySmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = Color.White,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
+
+                DisciplineAvatar(
+                    key = discipline.key,
+                    title = discipline.title,
+                    size = 64.dp
                 )
-                val statsLine = listOfNotNull(
-                    latest.durationSec.takeIf { it.isNotBlank() }?.let { "Temps : $it" },
-                    latest.distanceKm.takeIf { it.isNotBlank() && it != "0,00" }?.let { "$it km" },
-                    latest.avgHrBpm.takeIf { it.isNotBlank() }?.let { "${it} bpm" },
-                    latest.caloriesKcal.takeIf { it.isNotBlank() }?.let { "${it} kcal" }
-                ).joinToString(" • ")
-                if (statsLine.isNotBlank()) {
-                    Text(
-                        text = statsLine,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = Color(0xFFCBD5E1),
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
             }
 
             PeriodTotalRow(discipline.monthTotal, compact = true)
