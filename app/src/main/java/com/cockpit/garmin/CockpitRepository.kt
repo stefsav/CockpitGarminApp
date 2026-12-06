@@ -1228,7 +1228,7 @@ class CockpitRepository(private val context: Context) {
             "11-17" to "Élisabeth", "11-18" to "Aude", "11-19" to "Tanguy", "11-20" to "Edmond",
             "11-21" to "Présence de Marie", "11-22" to "Cécile", "11-23" to "Clément", "11-24" to "Flora",
             "11-25" to "Catherine", "11-26" to "Delphine", "11-27" to "Séverin", "11-28" to "Jacques",
-            "11-29" to "Saturnin", "11-30" **to "André",**
+            "11-29" to "Saturnin", "11-30" to "André",
             "12-01" to "Florence", "12-02" to "Viviane", "12-03" to "François-Xavier", "12-04" to "Barbara",
             "12-05" to "Gérald", "12-06" to "Nicolas", "12-07" to "Ambroise", "12-08" to "Frida",
             "12-09" to "Pierre Fourier", "12-10" to "Romaric", "12-11" to "Daniel", "12-12" to "Chantal",
