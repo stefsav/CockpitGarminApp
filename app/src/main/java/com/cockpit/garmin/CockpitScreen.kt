@@ -165,34 +165,28 @@ private fun computeCalorieTargetAndDiff(
     health: HealthSnapshot,
     activities: List<ActivityItem>
 ): Pair<String, String> {
-    val referenceDate = parseFlexibleLocalDate(health.date)
-        ?: activities.mapNotNull { parseFlexibleLocalDate(it.date) }.maxOrNull()
-        ?: LocalDate.now()
+    val today = LocalDate.now()
 
     val activeKcalToday = activities
-        .filter { parseFlexibleLocalDate(it.date) == referenceDate }
+        .filter { parseFlexibleLocalDate(it.date) == today }
         .sumOf { parseNumberFrench(it.caloriesKcal) ?: 0.0 }
         .roundToInt()
 
     val targetKcal = GARMIN_BASE_CALORIES_KCAL + activeKcalToday
-    val yazioKcal = parseNumberFrench(health.nutritionCaloriesKcal)?.roundToInt()
+    val yazioKcal = parseNumberFrench(health.nutritionCaloriesKcal)?.roundToInt() ?: 0
 
-    val valueText = if (yazioKcal != null) {
-        val delta = targetKcal - yazioKcal
-        if (delta >= 0) {
-            "$targetKcal kcal • -$delta kcal (sous cible)"
-        } else {
-            "$targetKcal kcal • +${-delta} kcal (au-dessus)"
-        }
+    val delta = targetKcal - yazioKcal
+    val valueText = if (delta >= 0) {
+        "$targetKcal kcal • -$delta kcal (sous cible)"
     } else {
-        "$targetKcal kcal"
+        "$targetKcal kcal • +${-delta} kcal (au-dessus)"
     }
 
     val shortDate = String.format(
         Locale.FRANCE,
         "%02d/%02d",
-        referenceDate.dayOfMonth,
-        referenceDate.monthValue
+        today.dayOfMonth,
+        today.monthValue
     )
 
     return valueText to shortDate
