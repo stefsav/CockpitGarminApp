@@ -58,9 +58,14 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import kotlinx.coroutines.delay
+import java.text.Normalizer
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
+import java.time.format.DateTimeParseException
 import java.util.Locale
+import kotlin.math.roundToInt
+
+private const val GARMIN_BASE_CALORIES_KCAL = 2196
 
 private data class HealthMetricEntry(
     val label: String,
@@ -76,6 +81,121 @@ private fun formatFrenchDayMonthYear(date: LocalDate = LocalDate.now()): String 
         .trim()
     val shortMonth = shortMonthRaw.replaceFirstChar { it.uppercase(Locale.FRANCE) }
     return "$dayName ${date.dayOfMonth} $shortMonth ${date.year}"
+}
+
+private fun parseFlexibleLocalDate(raw: String): LocalDate? {
+    if (raw.isBlank()) return null
+    val cleanPart = raw.substringBefore("•").trim()
+    val prefix = cleanPart.take(10)
+    val numericPatterns = listOf(
+        DateTimeFormatter.ISO_LOCAL_DATE,
+        DateTimeFormatter.ofPattern("yyyy.MM.dd"),
+        DateTimeFormatter.ofPattern("dd.MM.yyyy"),
+        DateTimeFormatter.ofPattern("d.M.yyyy"),
+        DateTimeFormatter.ofPattern("dd/MM/yyyy"),
+        DateTimeFormatter.ofPattern("d/M/yyyy"),
+        DateTimeFormatter.ofPattern("dd-MM-yyyy"),
+        DateTimeFormatter.ofPattern("d-M-yyyy")
+    )
+    for (formatter in numericPatterns) {
+        try {
+            return LocalDate.parse(prefix, formatter)
+        } catch (_: DateTimeParseException) {
+        }
+    }
+
+    val normalizedFr = Normalizer.normalize(cleanPart.lowercase(Locale.FRANCE), Normalizer.Form.NFD)
+        .replace("\\p{Mn}+".toRegex(), "")
+        .replace(".", "")
+        .replace(",", " ")
+        .replace("\\s+".toRegex(), " ")
+        .trim()
+
+    val monthAliases = mapOf(
+        "janv" to "janvier",
+        "fevr" to "fevrier",
+        "mars" to "mars",
+        "avr" to "avril",
+        "mai" to "mai",
+        "juin" to "juin",
+        "juil" to "juillet",
+        "aout" to "aout",
+        "sept" to "septembre",
+        "oct" to "octobre",
+        "nov" to "novembre",
+        "dec" to "decembre"
+    )
+
+    val withoutDay = normalizedFr.replace(
+        "^(lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche)\\s+".toRegex(),
+        ""
+    )
+    val parts = withoutDay.split(" ")
+    if (parts.size >= 3) {
+        val day = parts[0].toIntOrNull()
+        val rawMonth = parts[1]
+        val year = parts[2].toIntOrNull()
+        val fullMonth = monthAliases[rawMonth] ?: rawMonth
+        val monthNum = when (fullMonth) {
+            "janvier" -> 1
+            "fevrier" -> 2
+            "mars" -> 3
+            "avril" -> 4
+            "mai" -> 5
+            "juin" -> 6
+            "juillet" -> 7
+            "aout" -> 8
+            "septembre" -> 9
+            "octobre" -> 10
+            "novembre" -> 11
+            "decembre" -> 12
+            else -> null
+        }
+        if (day != null && monthNum != null && year != null) {
+            runCatching { return LocalDate.of(year, monthNum, day) }
+        }
+    }
+    return null
+}
+
+private fun parseNumberFrench(raw: String): Double? =
+    raw.replace(",", ".").replace("[^0-9.-]".toRegex(), "").toDoubleOrNull()
+
+private fun computeCalorieTargetAndDiff(
+    health: HealthSnapshot,
+    activities: List<ActivityItem>
+): Pair<String, String> {
+    val referenceDate = parseFlexibleLocalDate(health.date)
+        ?: activities.mapNotNull { parseFlexibleLocalDate(it.date) }.maxOrNull()
+        ?: LocalDate.now()
+
+    val activeKcalToday = activities
+        .filter { parseFlexibleLocalDate(it.date) == referenceDate }
+        .sumOf { parseNumberFrench(it.caloriesKcal) ?: 0.0 }
+        .roundToInt()
+
+    val targetKcal = GARMIN_BASE_CALORIES_KCAL + activeKcalToday
+    val yazioKcal = parseNumberFrench(health.nutritionCaloriesKcal)?.roundToInt()
+
+    val valueText = if (yazioKcal != null) {
+        val delta = targetKcal - yazioKcal
+        if (delta >= 0) {
+            "$targetKcal kcal • -$delta kcal (sous cible)"
+        } else {
+            "$targetKcal kcal • +${-delta} kcal (au-dessus)"
+        }
+    } else {
+        "$targetKcal kcal"
+    }
+
+    val shortDate = String.format(
+        Locale.FRANCE,
+        "%02d/%02d",
+        referenceDate.dayOfMonth,
+        referenceDate.monthValue
+    )
+
+    return valueText to shortDate
 }
 
 private fun disciplineIcon(key: String, title: String): ImageVector {
@@ -239,6 +359,7 @@ fun CockpitScreen(
 
                     HealthColumn(
                         health = health,
+                        activities = activities,
                         modifier = Modifier.weight(1.2f)
                     )
                 }
@@ -258,6 +379,7 @@ fun CockpitScreen(
 
                 HealthColumn(
                     health = health,
+                    activities = activities,
                     modifier = Modifier.fillMaxWidth()
                 )
 
@@ -1210,6 +1332,7 @@ private fun WeatherCitySection(
 @Composable
 private fun HealthColumn(
     health: HealthSnapshot,
+    activities: List<ActivityItem>,
     modifier: Modifier = Modifier
 ) {
     val recoveryMetrics = buildList {
@@ -1292,6 +1415,14 @@ private fun HealthColumn(
                 )
             )
         }
+        val (targetAndDiffText, targetDateLabel) = computeCalorieTargetAndDiff(health, activities)
+        add(
+            HealthMetricEntry(
+                label = "Besoin / Écart",
+                value = targetAndDiffText,
+                dateLabel = health.nutritionDate.ifBlank { targetDateLabel }
+            )
+        )
         val macroParts = listOfNotNull(
             health.nutritionCarbsG.takeIf { it.isNotBlank() }?.let { "G ${it}g" },
             health.nutritionProteinG.takeIf { it.isNotBlank() }?.let { "P ${it}g" },
