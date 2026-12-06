@@ -116,55 +116,92 @@ private data class CockpitPalette(
 private fun cockpitPalette(isDark: Boolean): CockpitPalette = if (isDark) {
     CockpitPalette(
         isDark = true,
-        screenBg = Color(0xFF0B1120),
-        screenGradient = Brush.verticalGradient(
-            colors = listOf(Color(0xFF0B1120), Color(0xFF0F172A))
+        screenBg = Color(0xFF0A111A),
+        screenGradient = Brush.linearGradient(
+            colors = listOf(
+                Color(0xFF0B1520),
+                Color(0xFF0D1D1B),
+                Color(0xFF1A1410)
+            )
         ),
-        cardBg = Color(0xFF162033),
-        cardGradient = null,
-        subCardBg = Color(0xFF1E293B),
-        subCardGradient = null,
-        deepSubCardBg = Color(0xFF0F172A),
-        deepSubCardGradient = null,
-        borderColor = Color(0xFF334155),
-        dividerColor = Color(0xFF26354D),
-        textPrimary = Color.White,
+        cardBg = Color(0xFF13222B),
+        cardGradient = Brush.linearGradient(
+            colors = listOf(
+                Color(0xFF132430),
+                Color(0xFF132923),
+                Color(0xFF231B14)
+            )
+        ),
+        subCardBg = Color(0xFF1A2D36),
+        subCardGradient = Brush.horizontalGradient(
+            colors = listOf(
+                Color(0xFF182C38),
+                Color(0xFF183129),
+                Color(0xFF292017)
+            )
+        ),
+        deepSubCardBg = Color(0xFF101D24),
+        deepSubCardGradient = Brush.verticalGradient(
+            colors = listOf(
+                Color(0xFF13242E),
+                Color(0xFF122620)
+            )
+        ),
+        borderColor = Color(0xFF2F5258),
+        dividerColor = Color(0xFF254147),
+        textPrimary = Color(0xFFF8FAFC),
         textSecondary = Color(0xFFCBD5E1),
         textMuted = Color(0xFF94A3B8),
         accentBlue = Color(0xFF38BDF8),
         accentGreen = Color(0xFF34D399),
-        accentPurple = Color(0xFFA78BFA),
-        accentAmber = Color(0xFFFBBF24),
+        accentPurple = Color(0xFFC084FC),
+        accentAmber = Color(0xFFFB923C),
         accentRed = Color(0xFFF87171)
     )
 } else {
     CockpitPalette(
         isDark = false,
-        screenBg = Color(0xFFEAF2F4),
-        screenGradient = Brush.verticalGradient(
-            colors = listOf(Color(0xFFEAF3F5), Color(0xFFDCEAEF), Color(0xFFEBF2F0))
+        screenBg = Color(0xFFDCEEE5),
+        screenGradient = Brush.linearGradient(
+            colors = listOf(
+                Color(0xFFD6EFE3),
+                Color(0xFFDCECF8),
+                Color(0xFFFBE6D4)
+            )
         ),
-        cardBg = Color(0xFFF4F9FA),
+        cardBg = Color(0xFFE7F6EE),
         cardGradient = Brush.linearGradient(
-            colors = listOf(Color(0xFFF8FCFD), Color(0xFFE3F0F3), Color(0xFFDCECEB))
+            colors = listOf(
+                Color(0xFFDDF3E8),
+                Color(0xFFE2F0FC),
+                Color(0xFFFDE9D7)
+            )
         ),
-        subCardBg = Color(0xFFFFFFFF),
-        subCardGradient = Brush.verticalGradient(
-            colors = listOf(Color(0xFFFFFFFF), Color(0xFFEDF6F8))
+        subCardBg = Color(0xFFF2FBF6),
+        subCardGradient = Brush.horizontalGradient(
+            colors = listOf(
+                Color(0xFFE5F6ED),
+                Color(0xFFE8F3FC),
+                Color(0xFFFFEFE0)
+            )
         ),
-        deepSubCardBg = Color(0xFFE8F1F4),
+        deepSubCardBg = Color(0xFFD8EFE4),
         deepSubCardGradient = Brush.verticalGradient(
-            colors = listOf(Color(0xFFF2F8FA), Color(0xFFDCEAEF))
+            colors = listOf(
+                Color(0xFFDDF2E8),
+                Color(0xFFDCECF8),
+                Color(0xFFFBE7D5)
+            )
         ),
-        borderColor = Color(0xFF9BBAC4),
-        dividerColor = Color(0xFFCDE0E6),
+        borderColor = Color(0xFF7FB39E),
+        dividerColor = Color(0xFFB7D8C8),
         textPrimary = Color(0xFF0F172A),
-        textSecondary = Color(0xFF273847),
-        textMuted = Color(0xFF52697A),
-        accentBlue = Color(0xFF02779E),
-        accentGreen = Color(0xFF0E7C66),
-        accentPurple = Color(0xFF6D28D9),
-        accentAmber = Color(0xFFB45309),
+        textSecondary = Color(0xFF1E293B),
+        textMuted = Color(0xFF475569),
+        accentBlue = Color(0xFF0284C7),
+        accentGreen = Color(0xFF15803D),
+        accentPurple = Color(0xFF7E22CE),
+        accentAmber = Color(0xFFC2410C),
         accentRed = Color(0xFFB91C1C)
     )
 }
