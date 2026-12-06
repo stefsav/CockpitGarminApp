@@ -6,6 +6,7 @@ import android.content.pm.PackageManager
 import android.location.Location
 import android.location.LocationManager
 import androidx.annotation.DrawableRes
+import androidx.annotation.FontRes
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -69,6 +70,8 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -90,6 +93,60 @@ import java.util.Locale
 import kotlin.math.roundToInt
 
 private const val GARMIN_BASE_CALORIES_KCAL = 2196
+
+@FontRes
+private fun resolveTitleFontRes(context: Context): Int {
+    val candidates = listOf(
+        "platinum_sign_under",
+        "platinum_sign",
+        "title_font"
+    )
+    for (name in candidates) {
+        val id = context.resources.getIdentifier(name, "font", context.packageName)
+        if (id != 0) return id
+    }
+    return 0
+}
+
+@FontRes
+private fun resolveBodyFontRes(context: Context): Int {
+    val candidates = listOf(
+        "angies_new_house",
+        "angiesnewhouse",
+        "body_font"
+    )
+    for (name in candidates) {
+        val id = context.resources.getIdentifier(name, "font", context.packageName)
+        if (id != 0) return id
+    }
+    return 0
+}
+
+@Composable
+private fun rememberTitleFontFamily(): FontFamily {
+    val context = LocalContext.current
+    return remember {
+        val resId = resolveTitleFontRes(context)
+        if (resId != 0) {
+            FontFamily(Font(resId))
+        } else {
+            FontFamily.SansSerif
+        }
+    }
+}
+
+@Composable
+private fun rememberBodyFontFamily(): FontFamily {
+    val context = LocalContext.current
+    return remember {
+        val resId = resolveBodyFontRes(context)
+        if (resId != 0) {
+            FontFamily(Font(resId))
+        } else {
+            FontFamily.SansSerif
+        }
+    }
+}
 
 private data class CockpitPalette(
     val isDark: Boolean,
@@ -240,7 +297,8 @@ private fun StyledSurfaceCard(
 private data class HealthMetricEntry(
     val label: String,
     val value: String,
-    val dateLabel: String = ""
+    val dateLabel: String = "",
+    val isMealRow: Boolean = false
 )
 
 private data class HealthBlockGroup(
@@ -389,8 +447,8 @@ private fun computeCalorieTargetAndDiff(
     return valueText to shortDate
 }
 
-private fun formatMealsBreakdownLines(rawMealsSummary: String): List<String> {
-    val labelsOrder = listOf("P.dej", "Dej", "Encas", "Din")
+private fun formatMealsBreakdownEntries(rawMealsSummary: String): List<HealthMetricEntry> {
+    val labelsOrder = listOf("Petit-déjeuner", "Déjeuner", "Encas", "Dîner")
     val valuesByLabel = mutableMapOf<String, String>()
 
     if (rawMealsSummary.isNotBlank()) {
@@ -406,20 +464,25 @@ private fun formatMealsBreakdownLines(rawMealsSummary: String): List<String> {
 
             when {
                 lower.contains("p.dej") || lower.contains("pdej") || lower.contains("petit") ->
-                    valuesByLabel["P.dej"] = formattedNum
+                    valuesByLabel["Petit-déjeuner"] = formattedNum
                 lower.contains("encas") || lower.contains("coll") || lower.contains("gouter") || lower.contains("goûter") ->
                     valuesByLabel["Encas"] = formattedNum
                 lower.contains("din") || lower.contains("diner") || lower.contains("dîner") || lower.contains("soir") ->
-                    valuesByLabel["Din"] = formattedNum
+                    valuesByLabel["Dîner"] = formattedNum
                 lower.contains("dej") ->
-                    valuesByLabel["Dej"] = formattedNum
+                    valuesByLabel["Déjeuner"] = formattedNum
             }
         }
     }
 
     return labelsOrder.map { lbl ->
         val v = valuesByLabel[lbl].orEmpty().ifBlank { "0" }
-        "$lbl $v"
+        HealthMetricEntry(
+            label = lbl,
+            value = v,
+            dateLabel = "",
+            isMealRow = true
+        )
     }
 }
 
@@ -692,6 +755,8 @@ fun CockpitScreen(
         mutableStateOf(prefs.getBoolean("cockpit_dark_mode", true))
     }
     val palette = remember(isDarkMode) { cockpitPalette(isDarkMode) }
+    val titleFontFamily = rememberTitleFontFamily()
+    val bodyFontFamily = rememberBodyFontFamily()
     var weeklyDays by remember { mutableStateOf<List<WeeklyDayWeather>>(emptyList()) }
 
     suspend fun refreshWeekly() {
@@ -766,6 +831,7 @@ fun CockpitScreen(
                     Text(
                         text = "Cockpit Santé Garmin",
                         style = MaterialTheme.typography.headlineSmall,
+                        fontFamily = titleFontFamily,
                         color = palette.textPrimary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -777,6 +843,7 @@ fun CockpitScreen(
                             "${payload.agenda.dateLabel.ifBlank { todayFormatted }} • Auto ${autoRefreshMinutes} min"
                         },
                         style = MaterialTheme.typography.bodySmall,
+                        fontFamily = bodyFontFamily,
                         color = palette.textMuted,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -792,6 +859,7 @@ fun CockpitScreen(
                 ) {
                     Text(
                         text = if (isDarkMode) "Clair" else "Sombre",
+                        fontFamily = bodyFontFamily,
                         color = palette.textPrimary,
                         maxLines = 1,
                         softWrap = false
@@ -804,6 +872,7 @@ fun CockpitScreen(
                 ) {
                     Text(
                         text = if (state.isLoading) "Sync..." else "Actualiser",
+                        fontFamily = bodyFontFamily,
                         maxLines = 1,
                         softWrap = false
                     )
@@ -818,6 +887,7 @@ fun CockpitScreen(
                     CircularProgressIndicator(color = palette.accentBlue)
                     Text(
                         text = "Récupération des données...",
+                        fontFamily = bodyFontFamily,
                         color = palette.textSecondary
                     )
                 }
@@ -833,13 +903,16 @@ fun CockpitScreen(
                     Text(
                         text = "En attente de données",
                         modifier = Modifier.padding(14.dp),
+                        fontFamily = bodyFontFamily,
                         color = palette.textPrimary
                     )
                 }
             } else {
                 TopFeteVacancesObjectifRow(
                     agenda = payload.agenda,
-                    palette = palette
+                    palette = palette,
+                    titleFontFamily = titleFontFamily,
+                    bodyFontFamily = bodyFontFamily
                 )
 
                 WeatherSplitRow(
@@ -847,6 +920,8 @@ fun CockpitScreen(
                     weatherRight = payload.weatherGrasse,
                     weeklyDays = weeklyDays,
                     palette = palette,
+                    titleFontFamily = titleFontFamily,
+                    bodyFontFamily = bodyFontFamily,
                     onCitySelected = {
                         if (endpointUrl.isNotBlank()) {
                             viewModel.refresh(endpointUrl)
@@ -858,12 +933,16 @@ fun CockpitScreen(
                     health = health,
                     activities = activities,
                     palette = palette,
+                    titleFontFamily = titleFontFamily,
+                    bodyFontFamily = bodyFontFamily,
                     modifier = Modifier.fillMaxWidth()
                 )
 
                 ActivitiesStackColumn(
                     disciplines = sortedDisciplines,
                     palette = palette,
+                    titleFontFamily = titleFontFamily,
+                    bodyFontFamily = bodyFontFamily,
                     modifier = Modifier.fillMaxWidth()
                 )
             }
@@ -877,6 +956,7 @@ fun CockpitScreen(
                         text = payload.summaryText,
                         modifier = Modifier.padding(12.dp),
                         style = MaterialTheme.typography.bodyMedium,
+                        fontFamily = bodyFontFamily,
                         color = Color(0xFFFECACA)
                     )
                 }
@@ -889,6 +969,7 @@ fun CockpitScreen(
                 ) {
                     Text(
                         text = if (showRawJson) "Masquer le JSON brut" else "Afficher le JSON brut",
+                        fontFamily = bodyFontFamily,
                         color = palette.textPrimary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -905,6 +986,7 @@ fun CockpitScreen(
                             text = payload.rawJson,
                             modifier = Modifier.padding(12.dp),
                             style = MaterialTheme.typography.bodySmall,
+                            fontFamily = bodyFontFamily,
                             color = palette.textSecondary
                         )
                     }
@@ -920,6 +1002,8 @@ fun CockpitScreen(
 private fun TopFeteVacancesObjectifRow(
     agenda: AgendaContext,
     palette: CockpitPalette,
+    titleFontFamily: FontFamily,
+    bodyFontFamily: FontFamily,
     modifier: Modifier = Modifier
 ) {
     var goalIndex by remember { mutableIntStateOf(0) }
@@ -947,6 +1031,8 @@ private fun TopFeteVacancesObjectifRow(
                         nameDay = agenda.nameDay.ifBlank { "Non renseignée" },
                         holidays = agenda.schoolHolidays.ifBlank { "Hors période" },
                         palette = palette,
+                        titleFontFamily = titleFontFamily,
+                        bodyFontFamily = bodyFontFamily,
                         modifier = Modifier.fillMaxWidth()
                     )
                     ObjectifDetailBox(
@@ -959,6 +1045,8 @@ private fun TopFeteVacancesObjectifRow(
                             }
                         },
                         palette = palette,
+                        titleFontFamily = titleFontFamily,
+                        bodyFontFamily = bodyFontFamily,
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
@@ -974,6 +1062,8 @@ private fun TopFeteVacancesObjectifRow(
                         nameDay = agenda.nameDay.ifBlank { "Non renseignée" },
                         holidays = agenda.schoolHolidays.ifBlank { "Hors période" },
                         palette = palette,
+                        titleFontFamily = titleFontFamily,
+                        bodyFontFamily = bodyFontFamily,
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxHeight()
@@ -988,6 +1078,8 @@ private fun TopFeteVacancesObjectifRow(
                             }
                         },
                         palette = palette,
+                        titleFontFamily = titleFontFamily,
+                        bodyFontFamily = bodyFontFamily,
                         modifier = Modifier
                             .weight(1.25f)
                             .fillMaxHeight()
@@ -1003,6 +1095,8 @@ private fun FeteEtVacancesGroupBox(
     nameDay: String,
     holidays: String,
     palette: CockpitPalette,
+    titleFontFamily: FontFamily,
+    bodyFontFamily: FontFamily,
     modifier: Modifier = Modifier
 ) {
     StyledSurfaceCard(
@@ -1036,6 +1130,7 @@ private fun FeteEtVacancesGroupBox(
                     Text(
                         text = "FÊTE",
                         style = MaterialTheme.typography.labelMedium,
+                        fontFamily = titleFontFamily,
                         fontWeight = FontWeight.Bold,
                         color = palette.accentPurple,
                         maxLines = 1,
@@ -1045,6 +1140,7 @@ private fun FeteEtVacancesGroupBox(
                 Text(
                     text = nameDay,
                     style = MaterialTheme.typography.bodyMedium,
+                    fontFamily = bodyFontFamily,
                     fontWeight = FontWeight.SemiBold,
                     color = palette.textPrimary
                 )
@@ -1071,6 +1167,7 @@ private fun FeteEtVacancesGroupBox(
                     Text(
                         text = "VACANCES",
                         style = MaterialTheme.typography.labelMedium,
+                        fontFamily = titleFontFamily,
                         fontWeight = FontWeight.Bold,
                         color = palette.accentAmber,
                         maxLines = 1,
@@ -1080,6 +1177,7 @@ private fun FeteEtVacancesGroupBox(
                 Text(
                     text = holidays,
                     style = MaterialTheme.typography.bodySmall,
+                    fontFamily = bodyFontFamily,
                     fontWeight = FontWeight.SemiBold,
                     color = palette.textPrimary
                 )
@@ -1095,6 +1193,8 @@ private fun ObjectifDetailBox(
     goalIndex: Int,
     onNextGoal: () -> Unit,
     palette: CockpitPalette,
+    titleFontFamily: FontFamily,
+    bodyFontFamily: FontFamily,
     modifier: Modifier = Modifier
 ) {
     StyledSurfaceCard(
@@ -1128,6 +1228,7 @@ private fun ObjectifDetailBox(
                     Text(
                         text = "OBJECTIF",
                         style = MaterialTheme.typography.labelMedium,
+                        fontFamily = titleFontFamily,
                         fontWeight = FontWeight.Bold,
                         color = palette.accentBlue,
                         maxLines = 1,
@@ -1139,6 +1240,7 @@ private fun ObjectifDetailBox(
                         Text(
                             text = "${goalIndex + 1}/$totalGoals →",
                             style = MaterialTheme.typography.labelSmall,
+                            fontFamily = bodyFontFamily,
                             color = palette.accentBlue,
                             maxLines = 1,
                             softWrap = false
@@ -1151,6 +1253,7 @@ private fun ObjectifDetailBox(
                 Text(
                     text = goal.title,
                     style = MaterialTheme.typography.bodyMedium,
+                    fontFamily = bodyFontFamily,
                     fontWeight = FontWeight.Bold,
                     color = palette.textPrimary
                 )
@@ -1163,6 +1266,7 @@ private fun ObjectifDetailBox(
                     Text(
                         text = meta,
                         style = MaterialTheme.typography.labelSmall,
+                        fontFamily = bodyFontFamily,
                         fontWeight = FontWeight.SemiBold,
                         color = palette.textSecondary
                     )
@@ -1171,6 +1275,7 @@ private fun ObjectifDetailBox(
                     Text(
                         text = goal.description,
                         style = MaterialTheme.typography.bodySmall,
+                        fontFamily = bodyFontFamily,
                         color = palette.textMuted
                     )
                 }
@@ -1178,6 +1283,7 @@ private fun ObjectifDetailBox(
                 Text(
                     text = "Aucun objectif planifié",
                     style = MaterialTheme.typography.bodySmall,
+                    fontFamily = bodyFontFamily,
                     color = palette.textMuted
                 )
             }
@@ -1191,6 +1297,8 @@ private fun WeatherSplitRow(
     weatherRight: WeatherLocationBlock,
     weeklyDays: List<WeeklyDayWeather>,
     palette: CockpitPalette,
+    titleFontFamily: FontFamily,
+    bodyFontFamily: FontFamily,
     onCitySelected: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -1205,14 +1313,14 @@ private fun WeatherSplitRow(
         val quickCities = listOf("Grasse", "Nice", "Chamonix", "Annecy", "Le Havre", "Paris")
         AlertDialog(
             onDismissRequest = { showCityDialog = false },
-            title = { Text("Ville du 2e bloc météo") },
+            title = { Text("Ville du 2e bloc météo", fontFamily = bodyFontFamily) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
                         value = cityInput,
                         onValueChange = { cityInput = it },
                         singleLine = true,
-                        label = { Text("Nom de la ville") },
+                        label = { Text("Nom de la ville", fontFamily = bodyFontFamily) },
                         modifier = Modifier.fillMaxWidth()
                     )
                     Row(
@@ -1221,7 +1329,7 @@ private fun WeatherSplitRow(
                     ) {
                         quickCities.take(3).forEach { c ->
                             TextButton(onClick = { cityInput = c }) {
-                                Text(c, maxLines = 1, softWrap = false)
+                                Text(c, fontFamily = bodyFontFamily, maxLines = 1, softWrap = false)
                             }
                         }
                     }
@@ -1231,7 +1339,7 @@ private fun WeatherSplitRow(
                     ) {
                         quickCities.drop(3).forEach { c ->
                             TextButton(onClick = { cityInput = c }) {
-                                Text(c, maxLines = 1, softWrap = false)
+                                Text(c, fontFamily = bodyFontFamily, maxLines = 1, softWrap = false)
                             }
                         }
                     }
@@ -1246,12 +1354,12 @@ private fun WeatherSplitRow(
                         onCitySelected()
                     }
                 ) {
-                    Text("Valider")
+                    Text("Valider", fontFamily = bodyFontFamily)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showCityDialog = false }) {
-                    Text("Annuler")
+                    Text("Annuler", fontFamily = bodyFontFamily)
                 }
             }
         )
@@ -1279,6 +1387,8 @@ private fun WeatherSplitRow(
                         weatherLeft = weatherLeft,
                         weatherRight = weatherRight,
                         palette = palette,
+                        titleFontFamily = titleFontFamily,
+                        bodyFontFamily = bodyFontFamily,
                         onEditCity2 = {
                             cityInput = prefs.getString("selected_weather_city", "Grasse") ?: "Grasse"
                             showCityDialog = true
@@ -1289,6 +1399,8 @@ private fun WeatherSplitRow(
                         locationLabel = weatherLeft.city.ifBlank { "POSITION" },
                         days = weeklyDays,
                         palette = palette,
+                        titleFontFamily = titleFontFamily,
+                        bodyFontFamily = bodyFontFamily,
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
@@ -1304,6 +1416,8 @@ private fun WeatherSplitRow(
                         weatherLeft = weatherLeft,
                         weatherRight = weatherRight,
                         palette = palette,
+                        titleFontFamily = titleFontFamily,
+                        bodyFontFamily = bodyFontFamily,
                         onEditCity2 = {
                             cityInput = prefs.getString("selected_weather_city", "Grasse") ?: "Grasse"
                             showCityDialog = true
@@ -1316,6 +1430,8 @@ private fun WeatherSplitRow(
                         locationLabel = weatherLeft.city.ifBlank { "POSITION" },
                         days = weeklyDays,
                         palette = palette,
+                        titleFontFamily = titleFontFamily,
+                        bodyFontFamily = bodyFontFamily,
                         modifier = Modifier
                             .weight(1.25f)
                             .fillMaxHeight()
@@ -1331,6 +1447,8 @@ private fun TwoMeteoCard(
     weatherLeft: WeatherLocationBlock,
     weatherRight: WeatherLocationBlock,
     palette: CockpitPalette,
+    titleFontFamily: FontFamily,
+    bodyFontFamily: FontFamily,
     onEditCity2: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -1364,6 +1482,7 @@ private fun TwoMeteoCard(
                     Text(
                         text = "2 MÉTÉO",
                         style = MaterialTheme.typography.titleSmall,
+                        fontFamily = titleFontFamily,
                         fontWeight = FontWeight.Bold,
                         color = palette.accentBlue,
                         maxLines = 1,
@@ -1374,6 +1493,7 @@ private fun TwoMeteoCard(
                     Text(
                         text = "Ville 2",
                         style = MaterialTheme.typography.labelSmall,
+                        fontFamily = bodyFontFamily,
                         color = palette.textMuted,
                         maxLines = 1,
                         softWrap = false
@@ -1390,12 +1510,14 @@ private fun TwoMeteoCard(
                     block = weatherLeft,
                     titleColor = palette.accentBlue,
                     palette = palette,
+                    bodyFontFamily = bodyFontFamily,
                     modifier = Modifier.weight(1f)
                 )
                 WeatherMiniColumn(
                     block = weatherRight,
                     titleColor = palette.accentGreen,
                     palette = palette,
+                    bodyFontFamily = bodyFontFamily,
                     modifier = Modifier.weight(1f)
                 )
             }
@@ -1408,6 +1530,7 @@ private fun WeatherMiniColumn(
     block: WeatherLocationBlock,
     titleColor: Color,
     palette: CockpitPalette,
+    bodyFontFamily: FontFamily,
     modifier: Modifier = Modifier
 ) {
     Column(
@@ -1417,6 +1540,7 @@ private fun WeatherMiniColumn(
         Text(
             text = block.city,
             style = MaterialTheme.typography.labelSmall,
+            fontFamily = bodyFontFamily,
             fontWeight = FontWeight.Bold,
             color = titleColor,
             maxLines = 1,
@@ -1427,6 +1551,7 @@ private fun WeatherMiniColumn(
             Text(
                 text = "En attente",
                 style = MaterialTheme.typography.labelSmall,
+                fontFamily = bodyFontFamily,
                 color = palette.textMuted
             )
         } else {
@@ -1454,6 +1579,7 @@ private fun WeatherMiniColumn(
                             Text(
                                 text = slot.hour,
                                 style = MaterialTheme.typography.labelSmall,
+                                fontFamily = bodyFontFamily,
                                 color = palette.textSecondary,
                                 maxLines = 1,
                                 softWrap = false
@@ -1467,6 +1593,7 @@ private fun WeatherMiniColumn(
                             Text(
                                 text = slot.tempC,
                                 style = MaterialTheme.typography.labelLarge,
+                                fontFamily = bodyFontFamily,
                                 fontWeight = FontWeight.Bold,
                                 color = palette.accentBlue,
                                 maxLines = 1,
@@ -1476,6 +1603,7 @@ private fun WeatherMiniColumn(
                                 Text(
                                     text = slot.rainPct,
                                     fontSize = 10.sp,
+                                    fontFamily = bodyFontFamily,
                                     color = palette.textSecondary,
                                     maxLines = 1,
                                     softWrap = false
@@ -1494,6 +1622,8 @@ private fun MeteoSemaineCard(
     locationLabel: String,
     days: List<WeeklyDayWeather>,
     palette: CockpitPalette,
+    titleFontFamily: FontFamily,
+    bodyFontFamily: FontFamily,
     modifier: Modifier = Modifier
 ) {
     StyledSurfaceCard(
@@ -1516,6 +1646,7 @@ private fun MeteoSemaineCard(
                 Text(
                     text = "MÉTÉO SEMAINE • $locationLabel",
                     style = MaterialTheme.typography.titleSmall,
+                    fontFamily = titleFontFamily,
                     fontWeight = FontWeight.Bold,
                     color = palette.accentBlue,
                     maxLines = 1,
@@ -1525,6 +1656,7 @@ private fun MeteoSemaineCard(
                 Text(
                     text = "7 j",
                     style = MaterialTheme.typography.labelSmall,
+                    fontFamily = bodyFontFamily,
                     color = palette.textMuted,
                     maxLines = 1,
                     softWrap = false
@@ -1535,6 +1667,7 @@ private fun MeteoSemaineCard(
                 Text(
                     text = "Chargement des prévisions sur 7 jours...",
                     style = MaterialTheme.typography.bodySmall,
+                    fontFamily = bodyFontFamily,
                     color = palette.textMuted
                 )
             } else {
@@ -1562,6 +1695,7 @@ private fun MeteoSemaineCard(
                                 Text(
                                     text = day.dayShort,
                                     style = MaterialTheme.typography.labelSmall,
+                                    fontFamily = bodyFontFamily,
                                     fontWeight = FontWeight.Bold,
                                     color = palette.textPrimary,
                                     maxLines = 1,
@@ -1571,6 +1705,7 @@ private fun MeteoSemaineCard(
                                     Text(
                                         text = day.dateShort,
                                         fontSize = 10.sp,
+                                        fontFamily = bodyFontFamily,
                                         color = palette.textMuted,
                                         maxLines = 1,
                                         softWrap = false
@@ -1585,6 +1720,7 @@ private fun MeteoSemaineCard(
                                 Text(
                                     text = "${day.maxTemp}/${day.minTemp}",
                                     fontSize = 10.sp,
+                                    fontFamily = bodyFontFamily,
                                     fontWeight = FontWeight.SemiBold,
                                     color = palette.accentBlue,
                                     maxLines = 1,
@@ -1594,6 +1730,7 @@ private fun MeteoSemaineCard(
                                     Text(
                                         text = day.rainPct,
                                         fontSize = 10.sp,
+                                        fontFamily = bodyFontFamily,
                                         color = palette.textSecondary,
                                         maxLines = 1,
                                         softWrap = false
@@ -1613,6 +1750,8 @@ private fun HealthHorizontalStrip(
     health: HealthSnapshot,
     activities: List<ActivityItem>,
     palette: CockpitPalette,
+    titleFontFamily: FontFamily,
+    bodyFontFamily: FontFamily,
     modifier: Modifier = Modifier
 ) {
     val sleepMetrics = buildList {
@@ -1712,10 +1851,7 @@ private fun HealthHorizontalStrip(
         if (macroParts.isNotEmpty()) {
             add(HealthMetricEntry("Macros", macroParts.joinToString(" • "), health.nutritionDate))
         }
-        val mealLines = formatMealsBreakdownLines(health.nutritionMealsSummary)
-        mealLines.forEach { line ->
-            add(HealthMetricEntry("Repas", line, health.nutritionDate))
-        }
+        addAll(formatMealsBreakdownEntries(health.nutritionMealsSummary))
     }
 
     val sleepGroup = HealthBlockGroup("sleep", "SOMMEIL", palette.accentPurple, Icons.Rounded.Refresh, sleepMetrics)
@@ -1759,6 +1895,7 @@ private fun HealthHorizontalStrip(
                     Text(
                         text = "Santé & Biométrie",
                         style = MaterialTheme.typography.titleMedium,
+                        fontFamily = titleFontFamily,
                         fontWeight = FontWeight.SemiBold,
                         color = palette.accentBlue,
                         maxLines = 1,
@@ -1769,6 +1906,7 @@ private fun HealthHorizontalStrip(
                 Text(
                     text = health.date.ifBlank { "Dernier relevé" },
                     style = MaterialTheme.typography.labelMedium,
+                    fontFamily = bodyFontFamily,
                     color = palette.textMuted,
                     maxLines = 1,
                     softWrap = false
@@ -1786,6 +1924,7 @@ private fun HealthHorizontalStrip(
                 Text(
                     text = "Aucune donnée santé",
                     style = MaterialTheme.typography.bodyMedium,
+                    fontFamily = bodyFontFamily,
                     color = palette.textMuted
                 )
             } else {
@@ -1809,6 +1948,8 @@ private fun HealthHorizontalStrip(
                                         HealthGroupCard(
                                             group = g,
                                             palette = palette,
+                                            titleFontFamily = titleFontFamily,
+                                            bodyFontFamily = bodyFontFamily,
                                             modifier = Modifier
                                                 .weight(1f)
                                                 .fillMaxHeight()
@@ -1823,6 +1964,8 @@ private fun HealthHorizontalStrip(
                                 HealthGroupCard(
                                     group = nutritionGroup,
                                     palette = palette,
+                                    titleFontFamily = titleFontFamily,
+                                    bodyFontFamily = bodyFontFamily,
                                     modifier = Modifier.fillMaxWidth()
                                 )
                             }
@@ -1862,6 +2005,8 @@ private fun HealthHorizontalStrip(
                                             HealthGroupCard(
                                                 group = g,
                                                 palette = palette,
+                                                titleFontFamily = titleFontFamily,
+                                                bodyFontFamily = bodyFontFamily,
                                                 modifier = Modifier
                                                     .weight(1f)
                                                     .fillMaxHeight()
@@ -1885,6 +2030,8 @@ private fun HealthHorizontalStrip(
                                             HealthGroupCard(
                                                 group = g,
                                                 palette = palette,
+                                                titleFontFamily = titleFontFamily,
+                                                bodyFontFamily = bodyFontFamily,
                                                 modifier = Modifier
                                                     .weight(1f)
                                                     .fillMaxHeight()
@@ -1901,6 +2048,8 @@ private fun HealthHorizontalStrip(
                                 HealthGroupCard(
                                     group = nutritionGroup,
                                     palette = palette,
+                                    titleFontFamily = titleFontFamily,
+                                    bodyFontFamily = bodyFontFamily,
                                     modifier = Modifier
                                         .weight(1f)
                                         .fillMaxHeight()
@@ -1918,6 +2067,8 @@ private fun HealthHorizontalStrip(
 private fun HealthGroupCard(
     group: HealthBlockGroup,
     palette: CockpitPalette,
+    titleFontFamily: FontFamily,
+    bodyFontFamily: FontFamily,
     modifier: Modifier = Modifier
 ) {
     StyledSurfaceCard(
@@ -1945,6 +2096,7 @@ private fun HealthGroupCard(
                 Text(
                     text = group.title,
                     style = MaterialTheme.typography.labelSmall,
+                    fontFamily = titleFontFamily,
                     fontWeight = FontWeight.Bold,
                     color = group.accentColor,
                     maxLines = 1,
@@ -1960,21 +2112,17 @@ private fun HealthGroupCard(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    val leftText = if (entry.label == "Repas") {
-                        entry.value.substringBefore(" ")
+                    val leftText = if (entry.isMealRow) {
+                        entry.label
                     } else if (entry.dateLabel.isNotBlank()) {
                         "${entry.label} • ${entry.dateLabel}"
                     } else {
                         entry.label
                     }
-                    val rightText = if (entry.label == "Repas") {
-                        entry.value.substringAfter(" ", missingDelimiterValue = "0")
-                    } else {
-                        entry.value
-                    }
                     Text(
                         text = leftText,
                         style = MaterialTheme.typography.bodySmall,
+                        fontFamily = bodyFontFamily,
                         color = palette.textMuted,
                         maxLines = 1,
                         softWrap = false,
@@ -1982,8 +2130,9 @@ private fun HealthGroupCard(
                     )
                     Spacer(Modifier.width(8.dp))
                     Text(
-                        text = rightText,
+                        text = entry.value,
                         style = MaterialTheme.typography.bodySmall,
+                        fontFamily = bodyFontFamily,
                         fontWeight = FontWeight.SemiBold,
                         color = palette.textPrimary,
                         maxLines = 2,
@@ -1999,6 +2148,8 @@ private fun HealthGroupCard(
 private fun ActivitiesStackColumn(
     disciplines: List<DisciplineSummary>,
     palette: CockpitPalette,
+    titleFontFamily: FontFamily,
+    bodyFontFamily: FontFamily,
     modifier: Modifier = Modifier
 ) {
     Column(
@@ -2009,6 +2160,8 @@ private fun ActivitiesStackColumn(
             SketchDisciplineCard(
                 discipline = disc,
                 palette = palette,
+                titleFontFamily = titleFontFamily,
+                bodyFontFamily = bodyFontFamily,
                 modifier = Modifier.fillMaxWidth()
             )
         }
@@ -2019,6 +2172,8 @@ private fun ActivitiesStackColumn(
 private fun SketchDisciplineCard(
     discipline: DisciplineSummary,
     palette: CockpitPalette,
+    titleFontFamily: FontFamily,
+    bodyFontFamily: FontFamily,
     modifier: Modifier = Modifier
 ) {
     val latest = discipline.latestActivity
@@ -2055,6 +2210,7 @@ private fun SketchDisciplineCard(
                         Text(
                             text = discipline.title,
                             style = MaterialTheme.typography.titleMedium,
+                            fontFamily = titleFontFamily,
                             fontWeight = FontWeight.Bold,
                             color = palette.textPrimary,
                             maxLines = 1,
@@ -2064,6 +2220,7 @@ private fun SketchDisciplineCard(
                             Text(
                                 text = discipline.badgeValue,
                                 style = MaterialTheme.typography.labelSmall,
+                                fontFamily = bodyFontFamily,
                                 color = palette.accentBlue,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
@@ -2090,11 +2247,15 @@ private fun SketchDisciplineCard(
                         DerniereActiviteSubBox(
                             latest = latest,
                             palette = palette,
+                            titleFontFamily = titleFontFamily,
+                            bodyFontFamily = bodyFontFamily,
                             modifier = Modifier.fillMaxWidth()
                         )
                         SuiviParPeriodeSubBox(
                             discipline = discipline,
                             palette = palette,
+                            titleFontFamily = titleFontFamily,
+                            bodyFontFamily = bodyFontFamily,
                             modifier = Modifier.fillMaxWidth()
                         )
                     }
@@ -2109,6 +2270,8 @@ private fun SketchDisciplineCard(
                         DerniereActiviteSubBox(
                             latest = latest,
                             palette = palette,
+                            titleFontFamily = titleFontFamily,
+                            bodyFontFamily = bodyFontFamily,
                             modifier = Modifier
                                 .weight(1f)
                                 .fillMaxHeight()
@@ -2116,6 +2279,8 @@ private fun SketchDisciplineCard(
                         SuiviParPeriodeSubBox(
                             discipline = discipline,
                             palette = palette,
+                            titleFontFamily = titleFontFamily,
+                            bodyFontFamily = bodyFontFamily,
                             modifier = Modifier
                                 .weight(1f)
                                 .fillMaxHeight()
@@ -2131,6 +2296,8 @@ private fun SketchDisciplineCard(
 private fun DerniereActiviteSubBox(
     latest: ActivityItem?,
     palette: CockpitPalette,
+    titleFontFamily: FontFamily,
+    bodyFontFamily: FontFamily,
     modifier: Modifier = Modifier
 ) {
     StyledSurfaceCard(
@@ -2148,6 +2315,7 @@ private fun DerniereActiviteSubBox(
             Text(
                 text = "Dernière Activité",
                 style = MaterialTheme.typography.labelLarge,
+                fontFamily = titleFontFamily,
                 fontWeight = FontWeight.Bold,
                 color = palette.accentBlue,
                 maxLines = 1,
@@ -2159,6 +2327,7 @@ private fun DerniereActiviteSubBox(
                     Text(
                         text = latest.date,
                         style = MaterialTheme.typography.labelSmall,
+                        fontFamily = bodyFontFamily,
                         color = palette.textMuted,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -2167,6 +2336,7 @@ private fun DerniereActiviteSubBox(
                 Text(
                     text = latest.title,
                     style = MaterialTheme.typography.bodyMedium,
+                    fontFamily = bodyFontFamily,
                     fontWeight = FontWeight.SemiBold,
                     color = palette.textPrimary,
                     maxLines = 2,
@@ -2186,6 +2356,7 @@ private fun DerniereActiviteSubBox(
                     Text(
                         text = statsLine,
                         style = MaterialTheme.typography.bodySmall,
+                        fontFamily = bodyFontFamily,
                         color = palette.textSecondary
                     )
                 }
@@ -2193,6 +2364,7 @@ private fun DerniereActiviteSubBox(
                 Text(
                     text = "Aucune activité récente",
                     style = MaterialTheme.typography.bodySmall,
+                    fontFamily = bodyFontFamily,
                     color = palette.textMuted
                 )
             }
@@ -2204,6 +2376,8 @@ private fun DerniereActiviteSubBox(
 private fun SuiviParPeriodeSubBox(
     discipline: DisciplineSummary,
     palette: CockpitPalette,
+    titleFontFamily: FontFamily,
+    bodyFontFamily: FontFamily,
     modifier: Modifier = Modifier
 ) {
     val rows = listOf(
@@ -2228,6 +2402,7 @@ private fun SuiviParPeriodeSubBox(
             Text(
                 text = "Suivi par période",
                 style = MaterialTheme.typography.labelLarge,
+                fontFamily = titleFontFamily,
                 fontWeight = FontWeight.Bold,
                 color = palette.accentBlue,
                 maxLines = 1,
@@ -2247,6 +2422,7 @@ private fun SuiviParPeriodeSubBox(
                         Text(
                             text = total.label,
                             style = MaterialTheme.typography.labelSmall,
+                            fontFamily = bodyFontFamily,
                             fontWeight = FontWeight.Bold,
                             color = palette.textSecondary,
                             maxLines = 1,
@@ -2256,6 +2432,7 @@ private fun SuiviParPeriodeSubBox(
                             Text(
                                 text = total.subLabel,
                                 style = MaterialTheme.typography.labelSmall,
+                                fontFamily = bodyFontFamily,
                                 color = palette.textMuted,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
@@ -2271,6 +2448,7 @@ private fun SuiviParPeriodeSubBox(
                             Text(
                                 text = total.secondaryValue,
                                 style = MaterialTheme.typography.labelSmall,
+                                fontFamily = bodyFontFamily,
                                 color = palette.accentBlue,
                                 maxLines = 1,
                                 softWrap = false
@@ -2279,6 +2457,7 @@ private fun SuiviParPeriodeSubBox(
                         Text(
                             text = total.primaryValue,
                             style = MaterialTheme.typography.bodySmall,
+                            fontFamily = bodyFontFamily,
                             fontWeight = FontWeight.SemiBold,
                             color = palette.textPrimary,
                             maxLines = 1,
