@@ -10,6 +10,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
@@ -26,6 +27,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
@@ -59,7 +61,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -90,9 +94,13 @@ private const val GARMIN_BASE_CALORIES_KCAL = 2196
 private data class CockpitPalette(
     val isDark: Boolean,
     val screenBg: Color,
+    val screenGradient: Brush,
     val cardBg: Color,
+    val cardGradient: Brush?,
     val subCardBg: Color,
+    val subCardGradient: Brush?,
     val deepSubCardBg: Color,
+    val deepSubCardGradient: Brush?,
     val borderColor: Color,
     val dividerColor: Color,
     val textPrimary: Color,
@@ -109,9 +117,15 @@ private fun cockpitPalette(isDark: Boolean): CockpitPalette = if (isDark) {
     CockpitPalette(
         isDark = true,
         screenBg = Color(0xFF0B1120),
+        screenGradient = Brush.verticalGradient(
+            colors = listOf(Color(0xFF0B1120), Color(0xFF0F172A))
+        ),
         cardBg = Color(0xFF162033),
+        cardGradient = null,
         subCardBg = Color(0xFF1E293B),
+        subCardGradient = null,
         deepSubCardBg = Color(0xFF0F172A),
+        deepSubCardGradient = null,
         borderColor = Color(0xFF334155),
         dividerColor = Color(0xFF26354D),
         textPrimary = Color.White,
@@ -126,21 +140,64 @@ private fun cockpitPalette(isDark: Boolean): CockpitPalette = if (isDark) {
 } else {
     CockpitPalette(
         isDark = false,
-        screenBg = Color(0xFFF1F5F9),
-        cardBg = Color(0xFFFFFFFF),
-        subCardBg = Color(0xFFF8FAFC),
-        deepSubCardBg = Color(0xFFE2E8F0),
-        borderColor = Color(0xFFCBD5E1),
-        dividerColor = Color(0xFFE2E8F0),
+        screenBg = Color(0xFFEAF2F4),
+        screenGradient = Brush.verticalGradient(
+            colors = listOf(Color(0xFFEAF3F5), Color(0xFFDCEAEF), Color(0xFFEBF2F0))
+        ),
+        cardBg = Color(0xFFF4F9FA),
+        cardGradient = Brush.linearGradient(
+            colors = listOf(Color(0xFFF8FCFD), Color(0xFFE3F0F3), Color(0xFFDCECEB))
+        ),
+        subCardBg = Color(0xFFFFFFFF),
+        subCardGradient = Brush.verticalGradient(
+            colors = listOf(Color(0xFFFFFFFF), Color(0xFFEDF6F8))
+        ),
+        deepSubCardBg = Color(0xFFE8F1F4),
+        deepSubCardGradient = Brush.verticalGradient(
+            colors = listOf(Color(0xFFF2F8FA), Color(0xFFDCEAEF))
+        ),
+        borderColor = Color(0xFF9BBAC4),
+        dividerColor = Color(0xFFCDE0E6),
         textPrimary = Color(0xFF0F172A),
-        textSecondary = Color(0xFF334155),
-        textMuted = Color(0xFF64748B),
-        accentBlue = Color(0xFF0284C7),
-        accentGreen = Color(0xFF059669),
-        accentPurple = Color(0xFF7C3AED),
-        accentAmber = Color(0xFFD97706),
-        accentRed = Color(0xFFDC2626)
+        textSecondary = Color(0xFF273847),
+        textMuted = Color(0xFF52697A),
+        accentBlue = Color(0xFF02779E),
+        accentGreen = Color(0xFF0E7C66),
+        accentPurple = Color(0xFF6D28D9),
+        accentAmber = Color(0xFFB45309),
+        accentRed = Color(0xFFB91C1C)
     )
+}
+
+@Composable
+private fun StyledSurfaceCard(
+    modifier: Modifier = Modifier,
+    shape: Shape = RoundedCornerShape(12.dp),
+    border: BorderStroke? = null,
+    solidColor: Color,
+    gradient: Brush?,
+    content: @Composable () -> Unit
+) {
+    Card(
+        modifier = modifier,
+        shape = shape,
+        border = border,
+        colors = CardDefaults.cardColors(
+            containerColor = if (gradient != null) Color.Transparent else solidColor
+        )
+    ) {
+        if (gradient != null) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(gradient)
+            ) {
+                content()
+            }
+        } else {
+            content()
+        }
+    }
 }
 
 private data class HealthMetricEntry(
@@ -412,6 +469,21 @@ private fun disciplineIcon(key: String, title: String): ImageVector {
 }
 
 @DrawableRes
+private fun resolveHeaderLogoRes(context: Context): Int {
+    val candidates = listOf(
+        "ic_cockpit_logo",
+        "cockpit_logo",
+        "illu_course",
+        "illu_rando"
+    )
+    for (name in candidates) {
+        val id = context.resources.getIdentifier(name, "drawable", context.packageName)
+        if (id != 0) return id
+    }
+    return 0
+}
+
+@DrawableRes
 private fun resolveDisciplineIllustrationRes(context: Context, key: String, title: String): Int {
     val norm = "${key.lowercase(Locale.FRANCE)} ${title.lowercase(Locale.FRANCE)}"
     val candidates = when {
@@ -452,6 +524,46 @@ private fun orderedDisciplines(disciplines: List<DisciplineSummary>): List<Disci
 }
 
 @Composable
+private fun HeaderAppAvatar(
+    palette: CockpitPalette,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val resId = remember { resolveHeaderLogoRes(context) }
+    if (resId != 0) {
+        Image(
+            painter = painterResource(id = resId),
+            contentDescription = "Cockpit Santé Garmin",
+            contentScale = ContentScale.Crop,
+            modifier = modifier
+                .size(46.dp)
+                .clip(CircleShape)
+        )
+    } else {
+        StyledSurfaceCard(
+            modifier = modifier.size(46.dp),
+            shape = CircleShape,
+            border = BorderStroke(1.dp, palette.borderColor),
+            solidColor = palette.cardBg,
+            gradient = palette.cardGradient
+        ) {
+            Row(
+                modifier = Modifier.fillMaxSize(),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Favorite,
+                    contentDescription = null,
+                    tint = palette.accentBlue,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun DisciplineCircleBadge(
     key: String,
     title: String,
@@ -472,11 +584,12 @@ private fun DisciplineCircleBadge(
                 .clip(CircleShape)
         )
     } else {
-        Card(
+        StyledSurfaceCard(
             modifier = modifier.size(54.dp),
             shape = CircleShape,
             border = BorderStroke(1.dp, palette.borderColor),
-            colors = CardDefaults.cardColors(containerColor = palette.subCardBg)
+            solidColor = palette.subCardBg,
+            gradient = palette.subCardGradient
         ) {
             Row(
                 modifier = Modifier.fillMaxSize(),
@@ -559,7 +672,7 @@ fun CockpitScreen(
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
-            .background(palette.screenBg)
+            .background(palette.screenGradient)
             .statusBarsPadding()
             .navigationBarsPadding()
     ) {
@@ -575,6 +688,8 @@ fun CockpitScreen(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                HeaderAppAvatar(palette = palette)
+
                 Column(
                     modifier = Modifier.weight(1f),
                     verticalArrangement = Arrangement.spacedBy(2.dp)
@@ -640,10 +755,11 @@ fun CockpitScreen(
             }
 
             if (!hasAnyData) {
-                Card(
+                StyledSurfaceCard(
                     modifier = Modifier.fillMaxWidth(),
                     border = BorderStroke(1.dp, palette.borderColor),
-                    colors = CardDefaults.cardColors(containerColor = palette.cardBg)
+                    solidColor = palette.cardBg,
+                    gradient = palette.cardGradient
                 ) {
                     Text(
                         text = "En attente de données",
@@ -711,9 +827,10 @@ fun CockpitScreen(
                 }
 
                 if (showRawJson) {
-                    Card(
+                    StyledSurfaceCard(
                         modifier = Modifier.fillMaxWidth(),
-                        colors = CardDefaults.cardColors(containerColor = palette.deepSubCardBg)
+                        solidColor = palette.deepSubCardBg,
+                        gradient = palette.deepSubCardGradient
                     ) {
                         Text(
                             text = payload.rawJson,
@@ -739,10 +856,11 @@ private fun TopFeteVacancesObjectifRow(
     var goalIndex by remember { mutableIntStateOf(0) }
     val safeGoal = agenda.goals.getOrNull(goalIndex.coerceIn(0, (agenda.goals.size - 1).coerceAtLeast(0)))
 
-    Card(
+    StyledSurfaceCard(
         modifier = modifier.fillMaxWidth(),
         border = BorderStroke(1.5.dp, palette.borderColor),
-        colors = CardDefaults.cardColors(containerColor = palette.cardBg)
+        solidColor = palette.cardBg,
+        gradient = palette.cardGradient
     ) {
         BoxWithConstraints(
             modifier = Modifier
@@ -818,10 +936,11 @@ private fun FeteEtVacancesGroupBox(
     palette: CockpitPalette,
     modifier: Modifier = Modifier
 ) {
-    Card(
+    StyledSurfaceCard(
         modifier = modifier,
         border = BorderStroke(1.dp, palette.borderColor),
-        colors = CardDefaults.cardColors(containerColor = palette.subCardBg)
+        solidColor = palette.subCardBg,
+        gradient = palette.subCardGradient
     ) {
         Column(
             modifier = Modifier
@@ -909,10 +1028,11 @@ private fun ObjectifDetailBox(
     palette: CockpitPalette,
     modifier: Modifier = Modifier
 ) {
-    Card(
+    StyledSurfaceCard(
         modifier = modifier,
         border = BorderStroke(1.dp, palette.borderColor),
-        colors = CardDefaults.cardColors(containerColor = palette.subCardBg)
+        solidColor = palette.subCardBg,
+        gradient = palette.subCardGradient
     ) {
         Column(
             modifier = Modifier
@@ -1068,10 +1188,11 @@ private fun WeatherSplitRow(
         )
     }
 
-    Card(
+    StyledSurfaceCard(
         modifier = modifier.fillMaxWidth(),
         border = BorderStroke(1.5.dp, palette.borderColor),
-        colors = CardDefaults.cardColors(containerColor = palette.cardBg)
+        solidColor = palette.cardBg,
+        gradient = palette.cardGradient
     ) {
         BoxWithConstraints(
             modifier = Modifier
@@ -1144,10 +1265,11 @@ private fun TwoMeteoCard(
     onEditCity2: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Card(
+    StyledSurfaceCard(
         modifier = modifier,
         border = BorderStroke(1.dp, palette.borderColor),
-        colors = CardDefaults.cardColors(containerColor = palette.subCardBg)
+        solidColor = palette.subCardBg,
+        gradient = palette.subCardGradient
     ) {
         Column(
             modifier = Modifier
@@ -1246,11 +1368,12 @@ private fun WeatherMiniColumn(
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 for (slot in block.slots.take(2)) {
-                    Card(
+                    StyledSurfaceCard(
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxHeight(),
-                        colors = CardDefaults.cardColors(containerColor = palette.deepSubCardBg)
+                        solidColor = palette.deepSubCardBg,
+                        gradient = palette.deepSubCardGradient
                     ) {
                         Column(
                             modifier = Modifier
@@ -1304,10 +1427,11 @@ private fun MeteoSemaineCard(
     palette: CockpitPalette,
     modifier: Modifier = Modifier
 ) {
-    Card(
+    StyledSurfaceCard(
         modifier = modifier,
         border = BorderStroke(1.dp, palette.borderColor),
-        colors = CardDefaults.cardColors(containerColor = palette.subCardBg)
+        solidColor = palette.subCardBg,
+        gradient = palette.subCardGradient
     ) {
         Column(
             modifier = Modifier
@@ -1352,11 +1476,12 @@ private fun MeteoSemaineCard(
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     for (day in days.take(7)) {
-                        Card(
+                        StyledSurfaceCard(
                             modifier = Modifier
                                 .weight(1f)
                                 .fillMaxHeight(),
-                            colors = CardDefaults.cardColors(containerColor = palette.deepSubCardBg)
+                            solidColor = palette.deepSubCardBg,
+                            gradient = palette.deepSubCardGradient
                         ) {
                             Column(
                                 modifier = Modifier
@@ -1531,10 +1656,11 @@ private fun HealthHorizontalStrip(
         HealthBlockGroup("COMPOSITION & NUTRITION", palette.accentGreen, Icons.Rounded.CheckCircle, bodyAndNutritionMetrics)
     ).filter { it.items.isNotEmpty() }
 
-    Card(
+    StyledSurfaceCard(
         modifier = modifier,
         border = BorderStroke(1.5.dp, palette.borderColor),
-        colors = CardDefaults.cardColors(containerColor = palette.cardBg)
+        solidColor = palette.cardBg,
+        gradient = palette.cardGradient
     ) {
         Column(
             modifier = Modifier
@@ -1644,10 +1770,11 @@ private fun HealthGroupCard(
     palette: CockpitPalette,
     modifier: Modifier = Modifier
 ) {
-    Card(
+    StyledSurfaceCard(
         modifier = modifier,
         border = BorderStroke(1.dp, palette.borderColor),
-        colors = CardDefaults.cardColors(containerColor = palette.subCardBg)
+        solidColor = palette.subCardBg,
+        gradient = palette.subCardGradient
     ) {
         Column(
             modifier = Modifier
@@ -1739,10 +1866,11 @@ private fun SketchDisciplineCard(
 ) {
     val latest = discipline.latestActivity
 
-    Card(
+    StyledSurfaceCard(
         modifier = modifier,
         border = BorderStroke(1.5.dp, palette.borderColor),
-        colors = CardDefaults.cardColors(containerColor = palette.cardBg)
+        solidColor = palette.cardBg,
+        gradient = palette.cardGradient
     ) {
         Column(
             modifier = Modifier
@@ -1750,10 +1878,11 @@ private fun SketchDisciplineCard(
                 .padding(10.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Card(
+            StyledSurfaceCard(
                 modifier = Modifier.fillMaxWidth(),
                 border = BorderStroke(1.dp, palette.borderColor),
-                colors = CardDefaults.cardColors(containerColor = palette.subCardBg)
+                solidColor = palette.subCardBg,
+                gradient = palette.subCardGradient
             ) {
                 Row(
                     modifier = Modifier
@@ -1847,10 +1976,11 @@ private fun DerniereActiviteSubBox(
     palette: CockpitPalette,
     modifier: Modifier = Modifier
 ) {
-    Card(
+    StyledSurfaceCard(
         modifier = modifier,
         border = BorderStroke(1.dp, palette.borderColor),
-        colors = CardDefaults.cardColors(containerColor = palette.subCardBg)
+        solidColor = palette.subCardBg,
+        gradient = palette.subCardGradient
     ) {
         Column(
             modifier = Modifier
@@ -1926,10 +2056,11 @@ private fun SuiviParPeriodeSubBox(
         discipline.allTimeTotal
     ).filter { it.label.isNotBlank() || it.primaryValue.isNotBlank() }
 
-    Card(
+    StyledSurfaceCard(
         modifier = modifier,
         border = BorderStroke(1.dp, palette.borderColor),
-        colors = CardDefaults.cardColors(containerColor = palette.subCardBg)
+        solidColor = palette.subCardBg,
+        gradient = palette.subCardGradient
     ) {
         Column(
             modifier = Modifier
