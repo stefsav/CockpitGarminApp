@@ -12,6 +12,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -41,10 +42,11 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -83,6 +85,7 @@ import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -798,6 +801,7 @@ private fun TraceMapCard(
     routeColor: Color,
     palette: CockpitPalette,
     bodyFontFamily: FontFamily,
+    mapHeight: Dp = 215.dp,
     modifier: Modifier = Modifier
 ) {
     var mapBundle by remember(trace.activityId, trace.points.size) {
@@ -816,7 +820,7 @@ private fun TraceMapCard(
     ) {
         Column(
             modifier = Modifier
-                .fillMaxWidth()
+                .fillMaxSize()
                 .padding(8.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
@@ -849,7 +853,7 @@ private fun TraceMapCard(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(190.dp)
+                    .height(mapHeight)
                     .clip(RoundedCornerShape(10.dp))
                     .background(Color(0xFF18262E))
             ) {
@@ -1088,22 +1092,29 @@ private fun orderedDisciplines(disciplines: List<DisciplineSummary>): List<Disci
 @Composable
 private fun HeaderAppAvatar(
     palette: CockpitPalette,
+    onClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val resId = remember { resolveHeaderLogoRes(context) }
+    val clickModifier = if (onClick != null) {
+        modifier.clickable(onClick = onClick)
+    } else {
+        modifier
+    }
+
     if (resId != 0) {
         Image(
             painter = painterResource(id = resId),
-            contentDescription = "Cockpit Santé Garmin",
+            contentDescription = "Menu Cockpit Santé Garmin",
             contentScale = ContentScale.Crop,
-            modifier = modifier
+            modifier = clickModifier
                 .size(46.dp)
                 .clip(CircleShape)
         )
     } else {
         StyledSurfaceCard(
-            modifier = modifier.size(46.dp),
+            modifier = clickModifier.size(46.dp),
             shape = CircleShape,
             border = BorderStroke(1.dp, palette.borderColor),
             solidColor = palette.cardBg,
@@ -1178,6 +1189,7 @@ fun CockpitScreen(
 ) {
     val state by viewModel.uiState.collectAsState()
     var showRawJson by remember { mutableStateOf(false) }
+    var headerMenuExpanded by remember { mutableStateOf(false) }
     val lifecycleOwner = LocalLifecycleOwner.current
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("cockpit_prefs", Context.MODE_PRIVATE) }
@@ -1262,7 +1274,59 @@ fun CockpitScreen(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                HeaderAppAvatar(palette = palette)
+                Box {
+                    HeaderAppAvatar(
+                        palette = palette,
+                        onClick = { headerMenuExpanded = true }
+                    )
+
+                    DropdownMenu(
+                        expanded = headerMenuExpanded,
+                        onDismissRequest = { headerMenuExpanded = false }
+                    ) {
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    text = if (isDarkMode) "Mode Clair" else "Mode Sombre",
+                                    fontFamily = bodyFontFamily,
+                                    color = palette.textPrimary
+                                )
+                            },
+                            onClick = {
+                                val next = !isDarkMode
+                                isDarkMode = next
+                                prefs.edit().putBoolean("cockpit_dark_mode", next).apply()
+                                headerMenuExpanded = false
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    text = if (state.isLoading) "Actualisation en cours..." else "Actualiser",
+                                    fontFamily = bodyFontFamily,
+                                    color = palette.textPrimary
+                                )
+                            },
+                            enabled = !state.isLoading,
+                            onClick = {
+                                headerMenuExpanded = false
+                                viewModel.refresh(endpointUrl)
+                            }
+                        )
+                        HorizontalDivider(color = palette.dividerColor)
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    text = "Auto ${autoRefreshMinutes} min",
+                                    fontFamily = bodyFontFamily,
+                                    color = palette.textMuted
+                                )
+                            },
+                            enabled = false,
+                            onClick = {}
+                        )
+                    }
+                }
 
                 Column(
                     modifier = Modifier.weight(1f),
@@ -1280,41 +1344,13 @@ fun CockpitScreen(
                         text = if (state.isLoading) {
                             "Synchronisation en cours..."
                         } else {
-                            "${payload.agenda.dateLabel.ifBlank { todayFormatted }} • Auto ${autoRefreshMinutes} min"
+                            payload.agenda.dateLabel.ifBlank { todayFormatted }
                         },
                         style = MaterialTheme.typography.bodySmall,
                         fontFamily = bodyFontFamily,
                         color = palette.textMuted,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
-                    )
-                }
-
-                OutlinedButton(
-                    onClick = {
-                        val next = !isDarkMode
-                        isDarkMode = next
-                        prefs.edit().putBoolean("cockpit_dark_mode", next).apply()
-                    }
-                ) {
-                    Text(
-                        text = if (isDarkMode) "Clair" else "Sombre",
-                        fontFamily = bodyFontFamily,
-                        color = palette.textPrimary,
-                        maxLines = 1,
-                        softWrap = false
-                    )
-                }
-
-                Button(
-                    onClick = { viewModel.refresh(endpointUrl) },
-                    enabled = !state.isLoading
-                ) {
-                    Text(
-                        text = if (state.isLoading) "Sync..." else "Actualiser",
-                        fontFamily = bodyFontFamily,
-                        maxLines = 1,
-                        softWrap = false
                     )
                 }
             }
@@ -2632,6 +2668,7 @@ private fun SketchDisciplineCard(
     modifier: Modifier = Modifier
 ) {
     val latest = discipline.latestActivity
+    val hasTrace = trace != null && trace.points.size >= 2
 
     StyledSurfaceCard(
         modifier = modifier,
@@ -2692,31 +2729,49 @@ private fun SketchDisciplineCard(
             }
 
             BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-                val stackBottom = maxWidth < 460.dp
+                val useThreeColumnsLandscape = maxWidth >= 680.dp && hasTrace
+                val useTwoColumns = maxWidth >= 460.dp
 
-                if (stackBottom) {
-                    Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                if (useThreeColumnsLandscape) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(IntrinsicSize.Max),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.Top
                     ) {
                         DerniereActiviteSubBox(
                             latest = latest,
-                            trace = trace,
+                            trace = null,
                             routeColor = routeColor,
                             palette = palette,
                             titleFontFamily = titleFontFamily,
                             bodyFontFamily = bodyFontFamily,
-                            modifier = Modifier.fillMaxWidth()
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                        )
+                        TraceMapCard(
+                            trace = trace,
+                            routeColor = routeColor,
+                            palette = palette,
+                            bodyFontFamily = bodyFontFamily,
+                            mapHeight = 225.dp,
+                            modifier = Modifier
+                                .weight(1.1f)
+                                .fillMaxHeight()
                         )
                         SuiviParPeriodeSubBox(
                             discipline = discipline,
                             palette = palette,
                             titleFontFamily = titleFontFamily,
                             bodyFontFamily = bodyFontFamily,
-                            modifier = Modifier.fillMaxWidth()
+                            modifier = Modifier
+                                .weight(0.95f)
+                                .fillMaxHeight()
                         )
                     }
-                } else {
+                } else if (useTwoColumns) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -2743,6 +2798,28 @@ private fun SketchDisciplineCard(
                             modifier = Modifier
                                 .weight(0.95f)
                                 .fillMaxHeight()
+                        )
+                    }
+                } else {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        DerniereActiviteSubBox(
+                            latest = latest,
+                            trace = trace,
+                            routeColor = routeColor,
+                            palette = palette,
+                            titleFontFamily = titleFontFamily,
+                            bodyFontFamily = bodyFontFamily,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        SuiviParPeriodeSubBox(
+                            discipline = discipline,
+                            palette = palette,
+                            titleFontFamily = titleFontFamily,
+                            bodyFontFamily = bodyFontFamily,
+                            modifier = Modifier.fillMaxWidth()
                         )
                     }
                 }
@@ -2836,7 +2913,8 @@ private fun DerniereActiviteSubBox(
                     trace = trace,
                     routeColor = routeColor,
                     palette = palette,
-                    bodyFontFamily = bodyFontFamily
+                    bodyFontFamily = bodyFontFamily,
+                    mapHeight = 200.dp
                 )
             }
         }
