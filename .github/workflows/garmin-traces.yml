@@ -25,6 +25,7 @@ jobs:
 
       - name: Exécution du script Garmin
         env:
+          GARMIN_TOKEN: ${{ secrets.GARMIN_TOKEN }}
           GARMIN_EMAIL: ${{ secrets.GARMIN_EMAIL }}
           GARMIN_PASSWORD: ${{ secrets.GARMIN_PASSWORD }}
         run: python scripts/fetch_garmin_traces.py
