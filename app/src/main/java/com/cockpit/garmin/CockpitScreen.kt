@@ -3,11 +3,13 @@ package com.cockpit.garmin
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
+import android.graphics.BitmapFactory
 import android.location.Location
 import android.location.LocationManager
 import androidx.annotation.DrawableRes
 import androidx.annotation.FontRes
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -62,9 +64,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -74,6 +83,8 @@ import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
@@ -90,9 +101,46 @@ import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.time.format.DateTimeParseException
 import java.util.Locale
+import kotlin.math.cos
+import kotlin.math.ln
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.pow
 import kotlin.math.roundToInt
+import kotlin.math.tan
 
 private const val GARMIN_BASE_CALORIES_KCAL = 2196
+private const val GARMIN_TRACES_RAW_URL =
+    "https://raw.githubusercontent.com/stefaav/CockpitGarminApp/main/garmin_traces.json"
+
+private data class TracePoint(
+    val lat: Double,
+    val lon: Double
+)
+
+private data class DisciplineTraceData(
+    val activityId: String,
+    val name: String,
+    val startTimeLocal: String,
+    val distanceKm: Double,
+    val elevationGainM: Int,
+    val points: List<TracePoint>
+)
+
+private data class LoadedMapTile(
+    val tx: Int,
+    val ty: Int,
+    val bitmap: ImageBitmap
+)
+
+private data class MapOverlayBundle(
+    val zoom: Int,
+    val originWorldX: Double,
+    val originWorldY: Double,
+    val spanWorldX: Double,
+    val spanWorldY: Double,
+    val tiles: List<LoadedMapTile>
+)
 
 @FontRes
 private fun resolveTitleFontRes(context: Context): Int {
@@ -588,6 +636,384 @@ private suspend fun fetchWeeklyWeatherForDevice(context: Context): List<WeeklyDa
         }.getOrDefault(emptyList())
     }
 
+private fun disciplineGroupKey(key: String, title: String): String? {
+    val norm = "${key.lowercase(Locale.FRANCE)} ${title.lowercase(Locale.FRANCE)}"
+    return when {
+        norm.contains("run") || norm.contains("course") -> "course"
+        norm.contains("bike") || norm.contains("velo") || norm.contains("vélo") -> "velo"
+        norm.contains("hike") || norm.contains("rando") -> "randonnee"
+        else -> null
+    }
+}
+
+private suspend fun fetchGarminTracesFromGitHub(): Map<String, DisciplineTraceData> =
+    withContext(Dispatchers.IO) {
+        runCatching {
+            val cacheBuster = if (GARMIN_TRACES_RAW_URL.contains("?")) {
+                "&t=${System.currentTimeMillis()}"
+            } else {
+                "?t=${System.currentTimeMillis()}"
+            }
+            val conn = (URL(GARMIN_TRACES_RAW_URL + cacheBuster).openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = 8000
+                readTimeout = 12000
+                instanceFollowRedirects = true
+                setRequestProperty("User-Agent", "CockpitGarminApp/1.0")
+            }
+            val body = conn.inputStream.bufferedReader().use { it.readText() }
+            conn.disconnect()
+
+            val root = JSONObject(body)
+            val tracesObj = root.optJSONObject("traces") ?: return@runCatching emptyMap()
+            val out = mutableMapOf<String, DisciplineTraceData>()
+
+            for (groupKey in listOf("course", "velo", "randonnee")) {
+                val item = tracesObj.optJSONObject(groupKey) ?: continue
+                val ptsArr = item.optJSONArray("points") ?: continue
+                val points = mutableListOf<TracePoint>()
+                for (i in 0 until ptsArr.length()) {
+                    val pObj = ptsArr.optJSONObject(i) ?: continue
+                    val lat = pObj.optDouble("lat", Double.NaN)
+                    val lon = pObj.optDouble("lon", Double.NaN)
+                    if (!lat.isNaN() && !lon.isNaN() && lat in -90.0..90.0 && lon in -180.0..180.0) {
+                        points.add(TracePoint(lat = lat, lon = lon))
+                    }
+                }
+                if (points.size >= 2) {
+                    out[groupKey] = DisciplineTraceData(
+                        activityId = item.opt("activityId")?.toString().orEmpty(),
+                        name = item.optString("name", ""),
+                        startTimeLocal = item.optString("startTimeLocal", ""),
+                        distanceKm = item.optDouble("distanceKm", 0.0),
+                        elevationGainM = item.optInt("elevationGainM", 0),
+                        points = points
+                    )
+                }
+            }
+            out
+        }.getOrDefault(emptyMap())
+    }
+
+private fun lonToWorldX(lon: Double, zoom: Int): Double {
+    val n = 2.0.pow(zoom)
+    return ((lon + 180.0) / 360.0) * n * 256.0
+}
+
+private fun latToWorldY(lat: Double, zoom: Int): Double {
+    val clampedLat = lat.coerceIn(-85.05112878, 85.05112878)
+    val latRad = Math.toRadians(clampedLat)
+    val n = 2.0.pow(zoom)
+    return ((1.0 - ln(tan(latRad) + (1.0 / cos(latRad))) / Math.PI) / 2.0) * n * 256.0
+}
+
+private suspend fun fetchMapOverlayForTrace(points: List<TracePoint>): MapOverlayBundle? =
+    withContext(Dispatchers.IO) {
+        if (points.size < 2) return@withContext null
+
+        val minLat = points.minOf { it.lat }
+        val maxLat = points.maxOf { it.lat }
+        val minLon = points.minOf { it.lon }
+        val maxLon = points.maxOf { it.lon }
+
+        var chosenZoom = 13
+        for (z in 15 downTo 9) {
+            val x1 = lonToWorldX(minLon, z)
+            val x2 = lonToWorldX(maxLon, z)
+            val y1 = latToWorldY(maxLat, z)
+            val y2 = latToWorldY(minLat, z)
+            val spanX = max(x2 - x1, 64.0)
+            val spanY = max(y2 - y1, 64.0)
+            if (spanX <= 520.0 && spanY <= 340.0) {
+                chosenZoom = z
+                break
+            }
+        }
+
+        val rawMinX = lonToWorldX(minLon, chosenZoom)
+        val rawMaxX = lonToWorldX(maxLon, chosenZoom)
+        val rawMinY = latToWorldY(maxLat, chosenZoom)
+        val rawMaxY = latToWorldY(minLat, chosenZoom)
+
+        val padX = max((rawMaxX - rawMinX) * 0.18, 36.0)
+        val padY = max((rawMaxY - rawMinY) * 0.18, 36.0)
+
+        val originX = rawMinX - padX
+        val originY = rawMinY - padY
+        val spanX = max((rawMaxX + padX) - originX, 128.0)
+        val spanY = max((rawMaxY + padY) - originY, 128.0)
+
+        val maxTileIdx = (2.0.pow(chosenZoom).toInt() - 1).coerceAtLeast(0)
+        val txStart = (originX / 256.0).toInt().coerceIn(0, maxTileIdx)
+        val txEnd = ((originX + spanX) / 256.0).toInt().coerceIn(0, maxTileIdx)
+        val tyStart = (originY / 256.0).toInt().coerceIn(0, maxTileIdx)
+        val tyEnd = ((originY + spanY) / 256.0).toInt().coerceIn(0, maxTileIdx)
+
+        if ((txEnd - txStart + 1) * (tyEnd - tyStart + 1) > 16) {
+            return@withContext null
+        }
+
+        val tiles = mutableListOf<LoadedMapTile>()
+        for (ty in tyStart..tyEnd) {
+            for (tx in txStart..txEnd) {
+                runCatching {
+                    val tileUrl = "https://tile.openstreetmap.org/$chosenZoom/$tx/$ty.png"
+                    val conn = (URL(tileUrl).openConnection() as HttpURLConnection).apply {
+                        requestMethod = "GET"
+                        connectTimeout = 6000
+                        readTimeout = 8000
+                        instanceFollowRedirects = true
+                        setRequestProperty("User-Agent", "CockpitGarminApp/1.0 (Android)")
+                    }
+                    val bytes = conn.inputStream.use { it.readBytes() }
+                    conn.disconnect()
+                    val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                    if (bmp != null) {
+                        tiles.add(
+                            LoadedMapTile(
+                                tx = tx,
+                                ty = ty,
+                                bitmap = bmp.asImageBitmap()
+                            )
+                        )
+                    }
+                }
+            }
+        }
+
+        MapOverlayBundle(
+            zoom = chosenZoom,
+            originWorldX = originX,
+            originWorldY = originY,
+            spanWorldX = spanX,
+            spanWorldY = spanY,
+            tiles = tiles
+        )
+    }
+
+@Composable
+private fun TraceMapCard(
+    trace: DisciplineTraceData,
+    routeColor: Color,
+    palette: CockpitPalette,
+    bodyFontFamily: FontFamily,
+    modifier: Modifier = Modifier
+) {
+    var mapBundle by remember(trace.activityId, trace.points.size) {
+        mutableStateOf<MapOverlayBundle?>(null)
+    }
+
+    LaunchedEffect(trace.activityId, trace.points) {
+        mapBundle = fetchMapOverlayForTrace(trace.points)
+    }
+
+    StyledSurfaceCard(
+        modifier = modifier.fillMaxWidth(),
+        border = BorderStroke(1.dp, palette.borderColor),
+        solidColor = palette.deepSubCardBg,
+        gradient = palette.deepSubCardGradient
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = trace.name.ifBlank { "Trace du parcours" },
+                    style = MaterialTheme.typography.labelSmall,
+                    fontFamily = bodyFontFamily,
+                    fontWeight = FontWeight.SemiBold,
+                    color = palette.textSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = "${trace.points.size} pts",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontFamily = bodyFontFamily,
+                    color = palette.textMuted,
+                    maxLines = 1,
+                    softWrap = false
+                )
+            }
+
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(175.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(Color(0xFF18262E))
+            ) {
+                val bundle = mapBundle
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val canvasW = size.width
+                    val canvasH = size.height
+                    if (canvasW <= 1f || canvasH <= 1f) return@Canvas
+
+                    if (bundle != null && bundle.tiles.isNotEmpty()) {
+                        val scaleX = canvasW / bundle.spanWorldX.toFloat()
+                        val scaleY = canvasH / bundle.spanWorldY.toFloat()
+
+                        for (tile in bundle.tiles) {
+                            val tileWorldX = tile.tx * 256.0
+                            val tileWorldY = tile.ty * 256.0
+                            val dstLeft = ((tileWorldX - bundle.originWorldX) * scaleX).roundToInt()
+                            val dstTop = ((tileWorldY - bundle.originWorldY) * scaleY).roundToInt()
+                            val dstRight = ((tileWorldX + 256.0 - bundle.originWorldX) * scaleX).roundToInt()
+                            val dstBottom = ((tileWorldY + 256.0 - bundle.originWorldY) * scaleY).roundToInt()
+
+                            drawImage(
+                                image = tile.bitmap,
+                                dstOffset = IntOffset(dstLeft, dstTop),
+                                dstSize = IntSize(
+                                    width = max(1, dstRight - dstLeft),
+                                    height = max(1, dstBottom - dstTop)
+                                )
+                            )
+                        }
+
+                        val screenPts = trace.points.map { pt ->
+                            val wx = lonToWorldX(pt.lon, bundle.zoom)
+                            val wy = latToWorldY(pt.lat, bundle.zoom)
+                            Offset(
+                                x = ((wx - bundle.originWorldX) * scaleX).toFloat(),
+                                y = ((wy - bundle.originWorldY) * scaleY).toFloat()
+                            )
+                        }
+
+                        if (screenPts.size >= 2) {
+                            val haloPath = Path().apply {
+                                moveTo(screenPts.first().x, screenPts.first().y)
+                                for (i in 1 until screenPts.size) {
+                                    lineTo(screenPts[i].x, screenPts[i].y)
+                                }
+                            }
+                            drawPath(
+                                path = haloPath,
+                                color = Color.White.copy(alpha = 0.85f),
+                                style = Stroke(
+                                    width = 11f,
+                                    cap = StrokeCap.Round,
+                                    join = StrokeJoin.Round
+                                )
+                            )
+                            drawPath(
+                                path = haloPath,
+                                color = routeColor,
+                                style = Stroke(
+                                    width = 6.5f,
+                                    cap = StrokeCap.Round,
+                                    join = StrokeJoin.Round
+                                )
+                            )
+                            drawCircle(
+                                color = Color(0xFF16A34A),
+                                radius = 9f,
+                                center = screenPts.first()
+                            )
+                            drawCircle(
+                                color = Color.White,
+                                radius = 4f,
+                                center = screenPts.first()
+                            )
+                            drawCircle(
+                                color = Color(0xFFDC2626),
+                                radius = 9f,
+                                center = screenPts.last()
+                            )
+                            drawCircle(
+                                color = Color.White,
+                                radius = 4f,
+                                center = screenPts.last()
+                            )
+                        }
+                    } else {
+                        val minLat = trace.points.minOf { it.lat }
+                        val maxLat = trace.points.maxOf { it.lat }
+                        val minLon = trace.points.minOf { it.lon }
+                        val maxLon = trace.points.maxOf { it.lon }
+                        val spanLat = max(maxLat - minLat, 0.0005)
+                        val spanLon = max(maxLon - minLon, 0.0005)
+                        val pad = 20f
+                        val usableW = max(canvasW - pad * 2f, 10f)
+                        val usableH = max(canvasH - pad * 2f, 10f)
+
+                        val pts = trace.points.map { pt ->
+                            val nx = ((pt.lon - minLon) / spanLon).toFloat()
+                            val ny = (1.0 - ((pt.lat - minLat) / spanLat)).toFloat()
+                            Offset(
+                                x = pad + nx * usableW,
+                                y = pad + ny * usableH
+                            )
+                        }
+                        if (pts.size >= 2) {
+                            val path = Path().apply {
+                                moveTo(pts.first().x, pts.first().y)
+                                for (i in 1 until pts.size) {
+                                    lineTo(pts[i].x, pts[i].y)
+                                }
+                            }
+                            drawPath(
+                                path = path,
+                                color = routeColor,
+                                style = Stroke(
+                                    width = 6f,
+                                    cap = StrokeCap.Round,
+                                    join = StrokeJoin.Round
+                                )
+                            )
+                            drawCircle(color = Color(0xFF16A34A), radius = 8f, center = pts.first())
+                            drawCircle(color = Color(0xFFDC2626), radius = 8f, center = pts.last())
+                        }
+                    }
+                }
+
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .padding(horizontal = 8.dp, vertical = 5.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "● Départ",
+                        fontSize = 10.sp,
+                        fontFamily = bodyFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        color = Color(0xFF15803D)
+                    )
+                    Text(
+                        text = "● Arrivée",
+                        fontSize = 10.sp,
+                        fontFamily = bodyFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        color = Color(0xFFB91C1C)
+                    )
+                }
+
+                Text(
+                    text = "© OpenStreetMap",
+                    fontSize = 9.sp,
+                    fontFamily = bodyFontFamily,
+                    color = Color.White.copy(alpha = 0.85f),
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .background(Color.Black.copy(alpha = 0.45f), RoundedCornerShape(4.dp))
+                        .padding(horizontal = 5.dp, vertical = 2.dp)
+                )
+            }
+        }
+    }
+}
+
 private fun disciplineIcon(key: String, title: String): ImageVector {
     val norm = "${key.lowercase(Locale.FRANCE)} ${title.lowercase(Locale.FRANCE)}"
     return when {
@@ -758,11 +1184,19 @@ fun CockpitScreen(
     val titleFontFamily = rememberTitleFontFamily()
     val bodyFontFamily = rememberBodyFontFamily()
     var weeklyDays by remember { mutableStateOf<List<WeeklyDayWeather>>(emptyList()) }
+    var tracesByDiscipline by remember { mutableStateOf>(emptyMap()) }
 
     suspend fun refreshWeekly() {
         val fetched = fetchWeeklyWeatherForDevice(context)
         if (fetched.isNotEmpty()) {
             weeklyDays = fetched
+        }
+    }
+
+    suspend fun refreshTraces() {
+        val fetchedTraces = fetchGarminTracesFromGitHub()
+        if (fetchedTraces.isNotEmpty()) {
+            tracesByDiscipline = fetchedTraces
         }
     }
 
@@ -780,11 +1214,13 @@ fun CockpitScreen(
 
     LaunchedEffect(endpointUrl, autoRefreshMinutes, state.isLoading) {
         refreshWeekly()
+        refreshTraces()
         if (endpointUrl.isBlank() || autoRefreshMinutes <= 0L) return@LaunchedEffect
         while (true) {
             delay(autoRefreshMinutes * 60_000L)
             viewModel.refresh(endpointUrl)
             refreshWeekly()
+            refreshTraces()
         }
     }
 
@@ -940,6 +1376,7 @@ fun CockpitScreen(
 
                 ActivitiesStackColumn(
                     disciplines = sortedDisciplines,
+                    tracesByDiscipline = tracesByDiscipline,
                     palette = palette,
                     titleFontFamily = titleFontFamily,
                     bodyFontFamily = bodyFontFamily,
@@ -2147,6 +2584,7 @@ private fun HealthGroupCard(
 @Composable
 private fun ActivitiesStackColumn(
     disciplines: List<DisciplineSummary>,
+    tracesByDiscipline: Map<String, DisciplineTraceData>,
     palette: CockpitPalette,
     titleFontFamily: FontFamily,
     bodyFontFamily: FontFamily,
@@ -2157,8 +2595,19 @@ private fun ActivitiesStackColumn(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         for (disc in disciplines) {
+            val traceGroup = disciplineGroupKey(disc.key, disc.title)
+            val trace = traceGroup?.let { tracesByDiscipline[it] }
+            val routeColor = when (traceGroup) {
+                "course" -> palette.accentBlue
+                "velo" -> palette.accentGreen
+                "randonnee" -> palette.accentAmber
+                else -> palette.accentBlue
+            }
+
             SketchDisciplineCard(
                 discipline = disc,
+                trace = trace,
+                routeColor = routeColor,
                 palette = palette,
                 titleFontFamily = titleFontFamily,
                 bodyFontFamily = bodyFontFamily,
@@ -2171,6 +2620,8 @@ private fun ActivitiesStackColumn(
 @Composable
 private fun SketchDisciplineCard(
     discipline: DisciplineSummary,
+    trace: DisciplineTraceData?,
+    routeColor: Color,
     palette: CockpitPalette,
     titleFontFamily: FontFamily,
     bodyFontFamily: FontFamily,
@@ -2246,6 +2697,8 @@ private fun SketchDisciplineCard(
                     ) {
                         DerniereActiviteSubBox(
                             latest = latest,
+                            trace = trace,
+                            routeColor = routeColor,
                             palette = palette,
                             titleFontFamily = titleFontFamily,
                             bodyFontFamily = bodyFontFamily,
@@ -2269,6 +2722,8 @@ private fun SketchDisciplineCard(
                     ) {
                         DerniereActiviteSubBox(
                             latest = latest,
+                            trace = trace,
+                            routeColor = routeColor,
                             palette = palette,
                             titleFontFamily = titleFontFamily,
                             bodyFontFamily = bodyFontFamily,
@@ -2295,6 +2750,8 @@ private fun SketchDisciplineCard(
 @Composable
 private fun DerniereActiviteSubBox(
     latest: ActivityItem?,
+    trace: DisciplineTraceData?,
+    routeColor: Color,
     palette: CockpitPalette,
     titleFontFamily: FontFamily,
     bodyFontFamily: FontFamily,
@@ -2366,6 +2823,16 @@ private fun DerniereActiviteSubBox(
                     style = MaterialTheme.typography.bodySmall,
                     fontFamily = bodyFontFamily,
                     color = palette.textMuted
+                )
+            }
+
+            if (trace != null && trace.points.size >= 2) {
+                Spacer(Modifier.height(4.dp))
+                TraceMapCard(
+                    trace = trace,
+                    routeColor = routeColor,
+                    palette = palette,
+                    bodyFontFamily = bodyFontFamily
                 )
             }
         }
