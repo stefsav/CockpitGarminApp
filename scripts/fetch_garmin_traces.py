@@ -1,6 +1,8 @@
 import json
 import os
+from datetime import datetime, timezone
 from garminconnect import Garmin
+
 
 def get_garmin_client() -> Garmin:
     token_json = os.environ.get("GARMIN_TOKEN", "").strip()
@@ -9,12 +11,10 @@ def get_garmin_client() -> Garmin:
     if token_json:
         os.makedirs(token_dir, exist_ok=True)
         parsed = json.loads(token_json)
-        # Si le JSON contient les clés à plat (di_token, etc.)
         if "di_token" in parsed or "oauth1_token" in parsed:
             with open(os.path.join(token_dir, "oauth2_token.json"), "w", encoding="utf-8") as f:
                 json.dump(parsed, f)
         else:
-            # Si le JSON regroupe plusieurs fichiers {nom_fichier: contenu}
             for fname, content in parsed.items():
                 target = fname if fname.endswith(".json") else f"{fname}.json"
                 with open(os.path.join(token_dir, target), "w", encoding="utf-8") as f:
@@ -35,3 +35,70 @@ def get_garmin_client() -> Garmin:
     except TypeError:
         client.login()
     return client
+
+
+def classify_discipline(activity: dict) -> str | None:
+    type_key = (
+        (activity.get("activityType") or {}).get("typeKey")
+        or ""
+    ).lower()
+    if "running" in type_key or "trail" in type_key:
+        return "course"
+    if "cycling" in type_key or "bike" in type_key or "biking" in type_key:
+        return "velo"
+    if "hiking" in type_key or "walking" in type_key:
+        return "randonnee"
+    return None
+
+
+def extract_points(activity_id: int | str, client: Garmin) -> list[dict]:
+    points: list[dict] = []
+    try:
+        details = client.get_activity_details(activity_id)
+        metrics = details.get("geoPolylineDTO", {}).get("polyline") or []
+        for p in metrics:
+            lat = p.get("lat")
+            lon = p.get("lon")
+            if lat is not None and lon is not None:
+                points.append({"lat": float(lat), "lon": float(lon)})
+    except Exception:
+        pass
+    return points
+
+
+def main() -> None:
+    client = get_garmin_client()
+    activities = client.get_activities(0, 25) or []
+
+    traces: dict[str, dict] = {}
+    for act in activities:
+        discipline = classify_discipline(act)
+        if not discipline or discipline in traces:
+            continue
+
+        activity_id = act.get("activityId")
+        if activity_id is None:
+            continue
+
+        points = extract_points(activity_id, client)
+        if len(points) >= 2:
+            traces[discipline] = {
+                "activityId": str(activity_id),
+                "name": act.get("activityName") or discipline,
+                "points": points,
+            }
+
+        if len(traces) == 3:
+            break
+
+    payload = {
+        "generatedAt": datetime.now(timezone.utc).isoformat(),
+        "traces": traces,
+    }
+
+    with open("garmin_traces.json", "w", encoding="utf-8") as f:
+        json.dump(payload, f, ensure_ascii=False, indent=2)
+
+
+if __name__ == "__main__":
+    main()
