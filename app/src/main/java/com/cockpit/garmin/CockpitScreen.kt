@@ -1183,7 +1183,7 @@ fun CockpitScreen(
     val palette = remember(isDarkMode) { cockpitPalette(isDarkMode) }
     val titleFontFamily = rememberTitleFontFamily()
     val bodyFontFamily = rememberBodyFontFamily()
-    var tracesByDiscipline by remember { mutableStateOf>(emptyMap()) }
+    var weeklyDays by remember { mutableStateOf<List<WeeklyDayWeather>>(emptyList()) }
     var tracesByDiscipline by remember { mutableStateOf>(emptyMap()) }
 
 
