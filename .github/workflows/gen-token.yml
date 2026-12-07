@@ -1,0 +1,26 @@
+name: Gen Garmin Token
+on:
+  workflow_dispatch:
+
+jobs:
+  gen:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install garminconnect
+      - env:
+          GARMIN_EMAIL: ${{ secrets.GARMIN_EMAIL }}
+          GARMIN_PASSWORD: ${{ secrets.GARMIN_PASSWORD }}
+        run: |
+          python -c '
+          import json, os
+          from garminconnect import Garmin
+          c = Garmin(os.environ["GARMIN_EMAIL"], os.environ["GARMIN_PASSWORD"])
+          c.login()
+          c.garth.dump("/tmp/gt")
+          d = {f: open(f"/tmp/gt/{f}", encoding="utf-8").read() for f in sorted(os.listdir("/tmp/gt"))}
+          print("TOKEN_JSON_START:" + json.dumps(d, separators=(",", ":")) + ":TOKEN_JSON_END")
+          '
