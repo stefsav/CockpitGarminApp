@@ -111,7 +111,7 @@ import kotlin.math.tan
 
 private const val GARMIN_BASE_CALORIES_KCAL = 2196
 private const val GARMIN_TRACES_RAW_URL =
-    "https://raw.githubusercontent.com/stefaav/CockpitGarminApp/main/garmin_traces.json"
+    "https://raw.githubusercontent.com/stefsav/CockpitGarminApp/main/garmin_traces.json"
 
 private data class TracePoint(
     val lat: Double,
