@@ -1254,6 +1254,7 @@ fun CockpitScreen(
         sortedDisciplines.isNotEmpty()
 
     val todayFormatted = remember { formatFrenchDayMonthYear() }
+    val dateLabelText = payload.agenda.dateLabel.ifBlank { todayFormatted }
 
     BoxWithConstraints(
         modifier = modifier
@@ -1340,18 +1341,16 @@ fun CockpitScreen(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                    Text(
-                        text = if (state.isLoading) {
-                            "Synchronisation en cours..."
-                        } else {
-                            payload.agenda.dateLabel.ifBlank { todayFormatted }
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        fontFamily = bodyFontFamily,
-                        color = palette.textMuted,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    if (state.isLoading) {
+                        Text(
+                            text = "Synchronisation en cours...",
+                            style = MaterialTheme.typography.bodySmall,
+                            fontFamily = bodyFontFamily,
+                            color = palette.textMuted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
             }
 
@@ -1386,6 +1385,7 @@ fun CockpitScreen(
             } else {
                 TopFeteVacancesObjectifRow(
                     agenda = payload.agenda,
+                    dateDisplay = dateLabelText,
                     palette = palette,
                     titleFontFamily = titleFontFamily,
                     bodyFontFamily = bodyFontFamily
@@ -1478,6 +1478,7 @@ fun CockpitScreen(
 @Composable
 private fun TopFeteVacancesObjectifRow(
     agenda: AgendaContext,
+    dateDisplay: String,
     palette: CockpitPalette,
     titleFontFamily: FontFamily,
     bodyFontFamily: FontFamily,
@@ -1505,6 +1506,7 @@ private fun TopFeteVacancesObjectifRow(
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     FeteEtVacancesGroupBox(
+                        dateDisplay = dateDisplay,
                         nameDay = agenda.nameDay.ifBlank { "Non renseignée" },
                         holidays = agenda.schoolHolidays.ifBlank { "Hors période" },
                         palette = palette,
@@ -1536,6 +1538,7 @@ private fun TopFeteVacancesObjectifRow(
                     verticalAlignment = Alignment.Top
                 ) {
                     FeteEtVacancesGroupBox(
+                        dateDisplay = dateDisplay,
                         nameDay = agenda.nameDay.ifBlank { "Non renseignée" },
                         holidays = agenda.schoolHolidays.ifBlank { "Hors période" },
                         palette = palette,
@@ -1569,6 +1572,7 @@ private fun TopFeteVacancesObjectifRow(
 
 @Composable
 private fun FeteEtVacancesGroupBox(
+    dateDisplay: String,
     nameDay: String,
     holidays: String,
     palette: CockpitPalette,
@@ -1614,6 +1618,14 @@ private fun FeteEtVacancesGroupBox(
                         softWrap = false
                     )
                 }
+                Text(
+                    text = dateDisplay,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontFamily = bodyFontFamily,
+                    color = palette.textMuted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
                 Text(
                     text = nameDay,
                     style = MaterialTheme.typography.bodyMedium,
