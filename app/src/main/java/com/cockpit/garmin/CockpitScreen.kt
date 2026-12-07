@@ -1183,8 +1183,9 @@ fun CockpitScreen(
     val palette = remember(isDarkMode) { cockpitPalette(isDarkMode) }
     val titleFontFamily = rememberTitleFontFamily()
     val bodyFontFamily = rememberBodyFontFamily()
-    var weeklyDays by remember { mutableStateOf<List<WeeklyDayWeather>>(emptyList()) }
     var tracesByDiscipline by remember { mutableStateOf>(emptyMap()) }
+    var tracesByDiscipline by remember { mutableStateOf>(emptyMap()) }
+
 
     suspend fun refreshWeekly() {
         val fetched = fetchWeeklyWeatherForDevice(context)
