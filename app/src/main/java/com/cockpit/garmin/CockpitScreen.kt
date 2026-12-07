@@ -724,7 +724,7 @@ private suspend fun fetchMapOverlayForTrace(points: List<TracePoint>): MapOverla
             val y2 = latToWorldY(minLat, z)
             val spanX = max(x2 - x1, 64.0)
             val spanY = max(y2 - y1, 64.0)
-            if (spanX <= 520.0 && spanY <= 340.0) {
+            if (spanX <= 460.0 && spanY <= 280.0) {
                 chosenZoom = z
                 break
             }
@@ -735,13 +735,13 @@ private suspend fun fetchMapOverlayForTrace(points: List<TracePoint>): MapOverla
         val rawMinY = latToWorldY(maxLat, chosenZoom)
         val rawMaxY = latToWorldY(minLat, chosenZoom)
 
-        val padX = max((rawMaxX - rawMinX) * 0.18, 36.0)
-        val padY = max((rawMaxY - rawMinY) * 0.18, 36.0)
+        val padX = max((rawMaxX - rawMinX) * 0.24, 48.0)
+        val padY = max((rawMaxY - rawMinY) * 0.24, 48.0)
 
         val originX = rawMinX - padX
         val originY = rawMinY - padY
-        val spanX = max((rawMaxX + padX) - originX, 128.0)
-        val spanY = max((rawMaxY + padY) - originY, 128.0)
+        val spanX = max((rawMaxX + padX) - originX, 160.0)
+        val spanY = max((rawMaxY + padY) - originY, 160.0)
 
         val maxTileIdx = (2.0.pow(chosenZoom).toInt() - 1).coerceAtLeast(0)
         val txStart = (originX / 256.0).toInt().coerceIn(0, maxTileIdx)
@@ -848,7 +848,7 @@ private fun TraceMapCard(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(175.dp)
+                    .height(190.dp)
                     .clip(RoundedCornerShape(10.dp))
                     .background(Color(0xFF18262E))
             ) {
@@ -859,16 +859,22 @@ private fun TraceMapCard(
                     if (canvasW <= 1f || canvasH <= 1f) return@Canvas
 
                     if (bundle != null && bundle.tiles.isNotEmpty()) {
-                        val scaleX = canvasW / bundle.spanWorldX.toFloat()
-                        val scaleY = canvasH / bundle.spanWorldY.toFloat()
+                        val uniformScale = min(
+                            canvasW / bundle.spanWorldX.toFloat(),
+                            canvasH / bundle.spanWorldY.toFloat()
+                        )
+                        val drawnW = bundle.spanWorldX.toFloat() * uniformScale
+                        val drawnH = bundle.spanWorldY.toFloat() * uniformScale
+                        val offsetX = (canvasW - drawnW) * 0.5f
+                        val offsetY = (canvasH - drawnH) * 0.5f
 
                         for (tile in bundle.tiles) {
                             val tileWorldX = tile.tx * 256.0
                             val tileWorldY = tile.ty * 256.0
-                            val dstLeft = ((tileWorldX - bundle.originWorldX) * scaleX).roundToInt()
-                            val dstTop = ((tileWorldY - bundle.originWorldY) * scaleY).roundToInt()
-                            val dstRight = ((tileWorldX + 256.0 - bundle.originWorldX) * scaleX).roundToInt()
-                            val dstBottom = ((tileWorldY + 256.0 - bundle.originWorldY) * scaleY).roundToInt()
+                            val dstLeft = (offsetX + ((tileWorldX - bundle.originWorldX) * uniformScale)).roundToInt()
+                            val dstTop = (offsetY + ((tileWorldY - bundle.originWorldY) * uniformScale)).roundToInt()
+                            val dstRight = (offsetX + ((tileWorldX + 256.0 - bundle.originWorldX) * uniformScale)).roundToInt()
+                            val dstBottom = (offsetY + ((tileWorldY + 256.0 - bundle.originWorldY) * uniformScale)).roundToInt()
 
                             drawImage(
                                 image = tile.bitmap,
@@ -884,8 +890,8 @@ private fun TraceMapCard(
                             val wx = lonToWorldX(pt.lon, bundle.zoom)
                             val wy = latToWorldY(pt.lat, bundle.zoom)
                             Offset(
-                                x = ((wx - bundle.originWorldX) * scaleX).toFloat(),
-                                y = ((wy - bundle.originWorldY) * scaleY).toFloat()
+                                x = offsetX + ((wx - bundle.originWorldX) * uniformScale).toFloat(),
+                                y = offsetY + ((wy - bundle.originWorldY) * uniformScale).toFloat()
                             )
                         }
 
@@ -942,16 +948,21 @@ private fun TraceMapCard(
                         val maxLon = trace.points.maxOf { it.lon }
                         val spanLat = max(maxLat - minLat, 0.0005)
                         val spanLon = max(maxLon - minLon, 0.0005)
-                        val pad = 20f
+                        val pad = 24f
                         val usableW = max(canvasW - pad * 2f, 10f)
                         val usableH = max(canvasH - pad * 2f, 10f)
+                        val geoScale = min(usableW / spanLon.toFloat(), usableH / spanLat.toFloat())
+                        val traceW = spanLon.toFloat() * geoScale
+                        val traceH = spanLat.toFloat() * geoScale
+                        val startX = (canvasW - traceW) * 0.5f
+                        val startY = (canvasH - traceH) * 0.5f
 
                         val pts = trace.points.map { pt ->
-                            val nx = ((pt.lon - minLon) / spanLon).toFloat()
-                            val ny = (1.0 - ((pt.lat - minLat) / spanLat)).toFloat()
+                            val nx = ((pt.lon - minLon) * geoScale).toFloat()
+                            val ny = ((maxLat - pt.lat) * geoScale).toFloat()
                             Offset(
-                                x = pad + nx * usableW,
-                                y = pad + ny * usableH
+                                x = startX + nx,
+                                y = startY + ny
                             )
                         }
                         if (pts.size >= 2) {
@@ -2728,7 +2739,7 @@ private fun SketchDisciplineCard(
                             titleFontFamily = titleFontFamily,
                             bodyFontFamily = bodyFontFamily,
                             modifier = Modifier
-                                .weight(1f)
+                                .weight(1.12f)
                                 .fillMaxHeight()
                         )
                         SuiviParPeriodeSubBox(
@@ -2737,7 +2748,7 @@ private fun SketchDisciplineCard(
                             titleFontFamily = titleFontFamily,
                             bodyFontFamily = bodyFontFamily,
                             modifier = Modifier
-                                .weight(1f)
+                                .weight(0.95f)
                                 .fillMaxHeight()
                         )
                     }
