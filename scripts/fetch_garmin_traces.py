@@ -9,11 +9,12 @@ def get_garmin_client() -> Garmin:
     email = os.environ.get("GARMIN_EMAIL", "").strip()
     password = os.environ.get("GARMIN_PASSWORD", "").strip()
 
-    has_full_oauth = False
+    has_valid_tokens = False
     if token_json:
         os.makedirs(token_dir, exist_ok=True)
         parsed = json.loads(token_json)
         if isinstance(parsed, dict):
+            # Cas 1 : bundle {"garmin_tokens.json": "{\"di_token\":...}"} ou {"oauth1_token.json": ...}
             for fname, content in parsed.items():
                 target = fname if fname.endswith(".json") else f"{fname}.json"
                 with open(os.path.join(token_dir, target), "w", encoding="utf-8") as f:
@@ -21,18 +22,23 @@ def get_garmin_client() -> Garmin:
                         f.write(content)
                     else:
                         json.dump(content, f)
-            has_full_oauth = (
-                os.path.exists(os.path.join(token_dir, "oauth1_token.json"))
-                and os.path.exists(os.path.join(token_dir, "oauth2_token.json"))
+
+            # Cas 2 : JSON direct {"di_token": "..."}
+            if "di_token" in parsed and not os.path.exists(os.path.join(token_dir, "garmin_tokens.json")):
+                with open(os.path.join(token_dir, "garmin_tokens.json"), "w", encoding="utf-8") as f:
+                    json.dump(parsed, f)
+
+            has_valid_tokens = (
+                os.path.exists(os.path.join(token_dir, "garmin_tokens.json"))
+                or (
+                    os.path.exists(os.path.join(token_dir, "oauth1_token.json"))
+                    and os.path.exists(os.path.join(token_dir, "oauth2_token.json"))
+                )
             )
 
-    if has_full_oauth:
+    if has_valid_tokens:
         client = Garmin()
-        if hasattr(client, "garth") and hasattr(client.garth, "load"):
-            client.garth.load(token_dir)
-            client.login()
-        else:
-            client.login(token_dir)
+        client.login(token_dir)
         return client
 
     if email and password:
@@ -44,7 +50,7 @@ def get_garmin_client() -> Garmin:
         return client
 
     raise RuntimeError(
-        "Token OAuth1+OAuth2 incomplet dans GARMIN_TOKEN et GARMIN_EMAIL/GARMIN_PASSWORD absents."
+        "Aucun token valide dans GARMIN_TOKEN et GARMIN_EMAIL/GARMIN_PASSWORD absents."
     )
 
 
