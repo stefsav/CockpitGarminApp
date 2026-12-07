@@ -724,7 +724,7 @@ private suspend fun fetchMapOverlayForTrace(points: List<TracePoint>): MapOverla
             val y2 = latToWorldY(minLat, z)
             val spanX = max(x2 - x1, 64.0)
             val spanY = max(y2 - y1, 64.0)
-            if (spanX <= 460.0 && spanY <= 280.0) {
+            if (spanX <= 420.0 && spanY <= 260.0) {
                 chosenZoom = z
                 break
             }
@@ -735,13 +735,14 @@ private suspend fun fetchMapOverlayForTrace(points: List<TracePoint>): MapOverla
         val rawMinY = latToWorldY(maxLat, chosenZoom)
         val rawMaxY = latToWorldY(minLat, chosenZoom)
 
-        val padX = max((rawMaxX - rawMinX) * 0.24, 48.0)
-        val padY = max((rawMaxY - rawMinY) * 0.24, 48.0)
+        val centerX = (rawMinX + rawMaxX) * 0.5
+        val centerY = (rawMinY + rawMaxY) * 0.5
+        val halfSpan = max(max((rawMaxX - rawMinX) * 0.5, (rawMaxY - rawMinY) * 0.5) * 1.35, 96.0)
 
-        val originX = rawMinX - padX
-        val originY = rawMinY - padY
-        val spanX = max((rawMaxX + padX) - originX, 160.0)
-        val spanY = max((rawMaxY + padY) - originY, 160.0)
+        val originX = centerX - halfSpan
+        val originY = centerY - halfSpan
+        val spanX = halfSpan * 2.0
+        val spanY = halfSpan * 2.0
 
         val maxTileIdx = (2.0.pow(chosenZoom).toInt() - 1).coerceAtLeast(0)
         val txStart = (originX / 256.0).toInt().coerceIn(0, maxTileIdx)
@@ -790,6 +791,7 @@ private suspend fun fetchMapOverlayForTrace(points: List<TracePoint>): MapOverla
             tiles = tiles
         )
     }
+
 
 @Composable
 private fun TraceMapCard(
@@ -859,88 +861,83 @@ private fun TraceMapCard(
                     if (canvasW <= 1f || canvasH <= 1f) return@Canvas
 
                     if (bundle != null && bundle.tiles.isNotEmpty()) {
-                        val uniformScale = min(
-                            canvasW / bundle.spanWorldX.toFloat(),
-                            canvasH / bundle.spanWorldY.toFloat()
-                        )
-                        val drawnW = bundle.spanWorldX.toFloat() * uniformScale
-                        val drawnH = bundle.spanWorldY.toFloat() * uniformScale
-                        val offsetX = (canvasW - drawnW) * 0.5f
-                        val offsetY = (canvasH - drawnH) * 0.5f
+                    val traceWorldPts = trace.points.map { pt ->
+                      lonToWorldX(pt.lon, bundle.zoom) to latToWorldY(pt.lat, bundle.zoom)
+              }
+                    val traceMinX = traceWorldPts.minOf { it.first }
+                    val traceMaxX = traceWorldPts.maxOf { it.first }
+                    val traceMinY = traceWorldPts.minOf { it.second }
+                    val traceMaxY = traceWorldPts.maxOf { it.second }
 
-                        for (tile in bundle.tiles) {
-                            val tileWorldX = tile.tx * 256.0
-                            val tileWorldY = tile.ty * 256.0
-                            val dstLeft = (offsetX + ((tileWorldX - bundle.originWorldX) * uniformScale)).roundToInt()
-                            val dstTop = (offsetY + ((tileWorldY - bundle.originWorldY) * uniformScale)).roundToInt()
-                            val dstRight = (offsetX + ((tileWorldX + 256.0 - bundle.originWorldX) * uniformScale)).roundToInt()
-                            val dstBottom = (offsetY + ((tileWorldY + 256.0 - bundle.originWorldY) * uniformScale)).roundToInt()
+                    val traceMidX = ((traceMinX + traceMaxX) * 0.5).toFloat()
+                    val traceMidY = ((traceMinY + traceMaxY) * 0.5).toFloat()
+                    val traceSpanX = max((traceMaxX - traceMinX).toFloat(), 32f)
+                    val traceSpanY = max((traceMaxY - traceMinY).toFloat(), 32f)
 
-                            drawImage(
-                                image = tile.bitmap,
-                                dstOffset = IntOffset(dstLeft, dstTop),
-                                dstSize = IntSize(
-                                    width = max(1, dstRight - dstLeft),
-                                    height = max(1, dstBottom - dstTop)
-                                )
-                            )
-                        }
+                    val fitScale = min(
+                         
+                        (canvasW * 0.78f) / traceSpanX,
+                        (canvasH * 0.78f) / traceSpanY
+                        ).coerceAtLeast(0.1f)
 
-                        val screenPts = trace.points.map { pt ->
-                            val wx = lonToWorldX(pt.lon, bundle.zoom)
-                            val wy = latToWorldY(pt.lat, bundle.zoom)
-                            Offset(
-                                x = offsetX + ((wx - bundle.originWorldX) * uniformScale).toFloat(),
-                                y = offsetY + ((wy - bundle.originWorldY) * uniformScale).toFloat()
-                            )
-                        }
+                     val canvasMidX = canvasW * 0.5f
+    val canvasMidY = canvasH * 0.5f
 
-                        if (screenPts.size >= 2) {
-                            val haloPath = Path().apply {
-                                moveTo(screenPts.first().x, screenPts.first().y)
-                                for (i in 1 until screenPts.size) {
-                                    lineTo(screenPts[i].x, screenPts[i].y)
-                                }
-                            }
-                            drawPath(
-                                path = haloPath,
-                                color = Color.White.copy(alpha = 0.85f),
-                                style = Stroke(
-                                    width = 11f,
-                                    cap = StrokeCap.Round,
-                                    join = StrokeJoin.Round
-                                )
-                            )
-                            drawPath(
-                                path = haloPath,
-                                color = routeColor,
-                                style = Stroke(
-                                    width = 6.5f,
-                                    cap = StrokeCap.Round,
-                                    join = StrokeJoin.Round
-                                )
-                            )
-                            drawCircle(
-                                color = Color(0xFF16A34A),
-                                radius = 9f,
-                                center = screenPts.first()
-                            )
-                            drawCircle(
-                                color = Color.White,
-                                radius = 4f,
-                                center = screenPts.first()
-                            )
-                            drawCircle(
-                                color = Color(0xFFDC2626),
-                                radius = 9f,
-                                center = screenPts.last()
-                            )
-                            drawCircle(
-                                color = Color.White,
-                                radius = 4f,
-                                center = screenPts.last()
-                            )
-                        }
+    fun worldToCanvas(wx: Double, wy: Double): Offset = Offset(
+        x = canvasMidX + (wx.toFloat() - traceMidX) * fitScale,
+        y = canvasMidY + (wy.toFloat() - traceMidY) * fitScale
+    )
+
+    for (tile in bundle.tiles) {
+        val topLeft = worldToCanvas(tile.tx * 256.0, tile.ty * 256.0)
+        val bottomRight = worldToCanvas((tile.tx + 1) * 256.0, (tile.ty + 1) * 256.0)
+
+        drawImage(
+            image = tile.bitmap,
+            dstOffset = IntOffset(
+                topLeft.x.roundToInt(),
+                topLeft.y.roundToInt()
+            ),
+            dstSize = IntSize(
+                width = max(1, (bottomRight.x - topLeft.x).roundToInt()),
+                height = max(1, (bottomRight.y - topLeft.y).roundToInt())
+            )
+        )
+    }
+
+    val screenPts = traceWorldPts.map { (wx, wy) -> worldToCanvas(wx, wy) }
+    if (screenPts.size >= 2) {
+        val haloPath = Path().apply {
+            moveTo(screenPts.first().x, screenPts.first().y)
+            for (i in 1 until screenPts.size) {
+                lineTo(screenPts[i].x, screenPts[i].y)
+            }
+        }
+        drawPath(
+            path = haloPath,
+            color = Color.White.copy(alpha = 0.85f),
+            style = Stroke(
+                width = 11f,
+                cap = StrokeCap.Round,
+                join = StrokeJoin.Round
+            )
+        )
+        drawPath(
+            path = haloPath,
+            color = routeColor,
+            style = Stroke(
+                width = 6.5f,
+                cap = StrokeCap.Round,
+                join = StrokeJoin.Round
+            )
+        )
+        drawCircle(color = Color(0xFF16A34A), radius = 9f, center = screenPts.first())
+        drawCircle(color = Color.White, radius = 4f, center = screenPts.first())
+        drawCircle(color = Color(0xFFDC2626), radius = 9f, center = screenPts.last())
+        drawCircle(color = Color.White, radius = 4f, center = screenPts.last())
+    }
+}
+
                     } else {
                         val minLat = trace.points.minOf { it.lat }
                         val maxLat = trace.points.maxOf { it.lat }
