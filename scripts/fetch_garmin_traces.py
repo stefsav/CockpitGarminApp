@@ -1,3 +1,7 @@
+import json
+import os
+from garminconnect import Garmin
+
 def get_garmin_client() -> Garmin:
     token_json = os.environ.get("GARMIN_TOKEN", "").strip()
     token_dir = os.environ.get("GARMIN_TOKEN_DIR", ".garmin_tokens")
