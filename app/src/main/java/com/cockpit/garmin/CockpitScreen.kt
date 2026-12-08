@@ -2765,6 +2765,7 @@ private fun SketchDisciplineCard(
                         DerniereActiviteSubBox(
                             latest = latest,
                             trace = null,
+                            showMuscleCard = false
                             routeColor = routeColor,
                             palette = palette,
                             titleFontFamily = titleFontFamily,
@@ -2773,15 +2774,31 @@ private fun SketchDisciplineCard(
                                 .weight(1f)
                                 .fillMaxHeight()
                         )
-                        TraceMapCard(
-                            trace = trace,
-                            routeColor = routeColor,
-                            palette = palette,
-                            bodyFontFamily = bodyFontFamily,
-                            mapHeight = 225.dp,
-                            modifier = Modifier
-                                .weight(1.1f)
-                                .fillMaxHeight()
+                        if (hasMuscles && latest != null) {
+    MuscleMapCard(
+        primaryMuscles = latest.primaryMuscles,
+        secondaryMuscles = latest.secondaryMuscles,
+        palette = palette,
+        titleFontFamily = titleFontFamily,
+        bodyFontFamily = bodyFontFamily,
+        mapHeight = 225.dp,
+        modifier = Modifier
+            .weight(1.15f)
+            .fillMaxHeight()
+    )
+} else if (trace != null) {
+    TraceMapCard(
+        trace = trace,
+        routeColor = routeColor,
+        palette = palette,
+        bodyFontFamily = bodyFontFamily,
+        mapHeight = 225.dp,
+        modifier = Modifier
+            .weight(1.1f)
+            .fillMaxHeight()
+    )
+}
+
                         )
                         SuiviParPeriodeSubBox(
                             discipline = discipline,
@@ -2859,6 +2876,7 @@ private fun DerniereActiviteSubBox(
     titleFontFamily: FontFamily,
     bodyFontFamily: FontFamily,
     modifier: Modifier = Modifier
+    showMuscleCard: Boolean = true
 ) {
     StyledSurfaceCard(
         modifier = modifier,
@@ -2941,11 +2959,18 @@ private fun DerniereActiviteSubBox(
                             color = palette.textSecondary
                         )
                     }
-                    Spacer(Modifier.height(4.dp))
-                    CarteMusculaireCanvas(
-                        musclesPrincipaux = latest.primaryMuscles,
-                        musclesSecondaires = latest.secondaryMuscles
-                    )
+                                        if (showMuscleCard) {
+                        Spacer(Modifier.height(6.dp))
+                        MuscleMapCard(
+                            primaryMuscles = latest.primaryMuscles,
+                            secondaryMuscles = latest.secondaryMuscles,
+                            palette = palette,
+                            titleFontFamily = titleFontFamily,
+                            bodyFontFamily = bodyFontFamily,
+                            mapHeight = 210.dp
+                        )
+                    }
+
                 }
 
                 }
