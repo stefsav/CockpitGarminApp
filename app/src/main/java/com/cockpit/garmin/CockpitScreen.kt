@@ -67,7 +67,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
@@ -80,6 +79,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.Font
@@ -711,7 +711,11 @@ private fun latToWorldY(lat: Double, zoom: Int): Double {
     return ((1.0 - ln(tan(latRad) + (1.0 / cos(latRad))) / Math.PI) / 2.0) * n * 256.0
 }
 
-private suspend fun fetchMapOverlayForTrace(points: List<TracePoint>): MapOverlayBundle? =
+private suspend fun fetchMapOverlayForTrace(
+    points: List<TracePoint>,
+    viewWidthPx: Float = 900f,
+    viewHeightPx: Float = 520f
+): MapOverlayBundle? =
     withContext(Dispatchers.IO) {
         if (points.size < 2) return@withContext null
 
@@ -728,7 +732,7 @@ private suspend fun fetchMapOverlayForTrace(points: List<TracePoint>): MapOverla
             val y2 = latToWorldY(minLat, z)
             val spanX = max(x2 - x1, 64.0)
             val spanY = max(y2 - y1, 64.0)
-            if (spanX <= 420.0 && spanY <= 260.0) {
+            if (spanX <= 520.0 && spanY <= 340.0) {
                 chosenZoom = z
                 break
             }
@@ -741,20 +745,27 @@ private suspend fun fetchMapOverlayForTrace(points: List<TracePoint>): MapOverla
 
         val centerX = (rawMinX + rawMaxX) * 0.5
         val centerY = (rawMinY + rawMaxY) * 0.5
-        val halfSpan = max(max((rawMaxX - rawMinX) * 0.5, (rawMaxY - rawMinY) * 0.5) * 1.35, 96.0)
+        val traceSpanX = max(rawMaxX - rawMinX, 32.0)
+        val traceSpanY = max(rawMaxY - rawMinY, 32.0)
 
-        val originX = centerX - halfSpan
-        val originY = centerY - halfSpan
-        val spanX = halfSpan * 2.0
-        val spanY = halfSpan * 2.0
+        val safeW = max(viewWidthPx, 200f).toDouble()
+        val safeH = max(viewHeightPx, 160f).toDouble()
+        val fitScale = min((safeW * 0.80) / traceSpanX, (safeH * 0.80) / traceSpanY)
+            .coerceAtLeast(0.05)
+
+        val visibleWorldW = safeW / fitScale
+        val visibleWorldH = safeH / fitScale
+
+        val originX = centerX - visibleWorldW * 0.5
+        val originY = centerY - visibleWorldH * 0.5
 
         val maxTileIdx = (2.0.pow(chosenZoom).toInt() - 1).coerceAtLeast(0)
-        val txStart = (originX / 256.0).toInt().coerceIn(0, maxTileIdx)
-        val txEnd = ((originX + spanX) / 256.0).toInt().coerceIn(0, maxTileIdx)
-        val tyStart = (originY / 256.0).toInt().coerceIn(0, maxTileIdx)
-        val tyEnd = ((originY + spanY) / 256.0).toInt().coerceIn(0, maxTileIdx)
+        val txStart = ((originX / 256.0).toInt() - 1).coerceIn(0, maxTileIdx)
+        val txEnd = (((originX + visibleWorldW) / 256.0).toInt() + 1).coerceIn(0, maxTileIdx)
+        val tyStart = ((originY / 256.0).toInt() - 1).coerceIn(0, maxTileIdx)
+        val tyEnd = (((originY + visibleWorldH) / 256.0).toInt() + 1).coerceIn(0, maxTileIdx)
 
-        if ((txEnd - txStart + 1) * (tyEnd - tyStart + 1) > 16) {
+        if ((txEnd - txStart + 1) * (tyEnd - tyStart + 1) > 25) {
             return@withContext null
         }
 
@@ -790,8 +801,8 @@ private suspend fun fetchMapOverlayForTrace(points: List<TracePoint>): MapOverla
             zoom = chosenZoom,
             originWorldX = originX,
             originWorldY = originY,
-            spanWorldX = spanX,
-            spanWorldY = spanY,
+            spanWorldX = visibleWorldW,
+            spanWorldY = visibleWorldH,
             tiles = tiles
         )
     }
@@ -808,9 +819,14 @@ private fun TraceMapCard(
     var mapBundle by remember(trace.activityId, trace.points.size) {
         mutableStateOf<MapOverlayBundle?>(null)
     }
+    var boxSizePx by remember { mutableStateOf(IntSize(900, 520)) }
 
-    LaunchedEffect(trace.activityId, trace.points) {
-        mapBundle = fetchMapOverlayForTrace(trace.points)
+    LaunchedEffect(trace.activityId, trace.points, boxSizePx) {
+        mapBundle = fetchMapOverlayForTrace(
+            points = trace.points,
+            viewWidthPx = boxSizePx.width.toFloat(),
+            viewHeightPx = boxSizePx.height.toFloat()
+        )
     }
 
     StyledSurfaceCard(
@@ -851,13 +867,22 @@ private fun TraceMapCard(
                 )
             }
 
-            Box(
+            BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(mapHeight)
                     .clip(RoundedCornerShape(10.dp))
                     .background(Color(0xFF18262E))
             ) {
+                val density = LocalDensity.current
+                val wPx = with(density) { maxWidth.roundToPx() }
+                val hPx = with(density) { maxHeight.roundToPx() }
+                LaunchedEffect(wPx, hPx) {
+                    if (wPx > 0 && hPx > 0) {
+                        boxSizePx = IntSize(wPx, hPx)
+                    }
+                }
+
                 val bundle = mapBundle
                 Canvas(modifier = Modifier.fillMaxSize()) {
                     val canvasW = size.width
@@ -879,9 +904,9 @@ private fun TraceMapCard(
                         val traceSpanY = max((traceMaxY - traceMinY).toFloat(), 32f)
 
                         val fitScale = min(
-                            (canvasW * 0.78f) / traceSpanX,
-                            (canvasH * 0.78f) / traceSpanY
-                        ).coerceAtLeast(0.1f)
+                            (canvasW * 0.80f) / traceSpanX,
+                            (canvasH * 0.80f) / traceSpanY
+                        ).coerceAtLeast(0.05f)
 
                         val canvasMidX = canvasW * 0.5f
                         val canvasMidY = canvasH * 0.5f
