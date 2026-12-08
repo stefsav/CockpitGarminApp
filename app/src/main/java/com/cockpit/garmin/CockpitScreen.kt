@@ -3095,7 +3095,7 @@ private fun SuiviParPeriodeSubBox(
     }
 }
 @Composable
-fun MuscleMapCard(
+private fun MuscleMapCard(
     primaryMuscles: String,
     secondaryMuscles: String,
     palette: CockpitPalette,
