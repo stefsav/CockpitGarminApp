@@ -66,7 +66,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
@@ -75,6 +77,7 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
@@ -3224,7 +3227,7 @@ private fun MuscleMapCard(
                         Box(
                             modifier = Modifier
                                 .size(9.dp)
-                                .background(Color(0xFFF31E26), CircleShape)
+                                .background(Color(0xFFE32528), CircleShape)
                         )
                         Spacer(Modifier.width(5.dp))
                         Text(
@@ -3257,7 +3260,7 @@ private fun MuscleMapCard(
                     Box(
                         modifier = Modifier
                             .size(9.dp)
-                            .background(Color(0xFF424246), CircleShape)
+                            .background(Color(0xFF3B3B3E), CircleShape)
                     )
                     Spacer(Modifier.width(5.dp))
                     Text(
@@ -3273,6 +3276,64 @@ private fun MuscleMapCard(
         }
     }
 }
+
+private typealias Pts = List<Pair<Float, Float>>
+
+private fun smoothClosedPath(pts: List<Offset>): Path {
+    val n = pts.size
+    val path = Path()
+    if (n < 3) return path
+    fun mid(a: Offset, b: Offset) = Offset((a.x + b.x) / 2f, (a.y + b.y) / 2f)
+    val start = mid(pts[n - 1], pts[0])
+    path.moveTo(start.x, start.y)
+    for (i in 0 until n) {
+        val p = pts[i]
+        val m = mid(p, pts[(i + 1) % n])
+        path.quadraticBezierTo(p.x, p.y, m.x, m.y)
+    }
+    path.close()
+    return path
+}
+
+private val bodyRight: Pts = listOf(
+    0f to 0f,
+    0.030f to 0.008f, 0.046f to 0.040f, 0.040f to 0.085f, 0.028f to 0.108f, 0.022f to 0.125f,
+    0.024f to 0.150f,
+    0.070f to 0.172f, 0.118f to 0.186f, 0.140f to 0.205f, 0.145f to 0.250f,
+    0.152f to 0.300f, 0.175f to 0.380f, 0.205f to 0.450f, 0.235f to 0.500f,
+    0.255f to 0.515f, 0.262f to 0.545f, 0.245f to 0.555f, 0.235f to 0.540f, 0.228f to 0.525f,
+    0.205f to 0.490f, 0.178f to 0.430f, 0.150f to 0.370f, 0.130f to 0.310f, 0.112f to 0.275f,
+    0.100f to 0.320f, 0.092f to 0.370f, 0.098f to 0.430f, 0.105f to 0.480f,
+    0.108f to 0.540f, 0.104f to 0.620f, 0.100f to 0.700f, 0.092f to 0.770f, 0.098f to 0.830f,
+    0.090f to 0.900f, 0.085f to 0.950f, 0.100f to 0.985f, 0.095f to 1.000f, 0.060f to 1.000f,
+    0.058f to 0.970f, 0.050f to 0.930f, 0.045f to 0.850f, 0.040f to 0.780f, 0.035f to 0.700f,
+    0.030f to 0.620f, 0.022f to 0.530f, 0.010f to 0.500f,
+    0f to 0.495f
+)
+
+private fun bodyPoints(cx: Float, topY: Float, u: Float): List<Offset> {
+    val right = bodyRight.map { Offset(cx + it.first * u, topY + it.second * u) }
+    val left = bodyRight.drop(1).dropLast(1).reversed()
+        .map { Offset(cx - it.first * u, topY + it.second * u) }
+    return right + left
+}
+
+private val frontDelt: Pts = listOf(0.068f to 0.178f, 0.110f to 0.186f, 0.140f to 0.205f, 0.146f to 0.245f, 0.136f to 0.262f, 0.120f to 0.232f, 0.090f to 0.208f)
+private val frontPec: Pts = listOf(0.004f to 0.205f, 0.050f to 0.200f, 0.095f to 0.214f, 0.112f to 0.236f, 0.100f to 0.272f, 0.060f to 0.290f, 0.004f to 0.282f)
+private val frontUpperArm: Pts = listOf(0.126f to 0.272f, 0.146f to 0.262f, 0.156f to 0.310f, 0.170f to 0.375f, 0.150f to 0.378f, 0.134f to 0.320f)
+private val frontForearm: Pts = listOf(0.152f to 0.388f, 0.172f to 0.388f, 0.200f to 0.450f, 0.222f to 0.500f, 0.205f to 0.500f, 0.185f to 0.460f, 0.160f to 0.415f)
+private val frontOblique: Pts = listOf(0.048f to 0.300f, 0.084f to 0.296f, 0.096f to 0.360f, 0.094f to 0.430f, 0.062f to 0.458f, 0.048f to 0.400f)
+private val frontGroin: Pts = listOf(0.050f to 0.464f, 0.098f to 0.464f, 0.104f to 0.500f, 0.078f to 0.535f, 0.040f to 0.540f, 0.008f to 0.505f, 0.030f to 0.485f)
+private val frontQuad: Pts = listOf(0.060f to 0.545f, 0.090f to 0.560f, 0.100f to 0.620f, 0.092f to 0.680f, 0.070f to 0.700f, 0.048f to 0.670f, 0.040f to 0.600f)
+private val frontShin: Pts = listOf(0.062f to 0.760f, 0.086f to 0.775f, 0.088f to 0.840f, 0.078f to 0.900f, 0.062f to 0.900f, 0.054f to 0.840f)
+
+private val backLat: Pts = listOf(0.040f to 0.270f, 0.075f to 0.222f, 0.110f to 0.262f, 0.100f to 0.330f, 0.062f to 0.360f, 0.040f to 0.340f)
+private val backTrap: Pts = listOf(0.004f to 0.148f, 0.030f to 0.158f, 0.080f to 0.178f, 0.128f to 0.196f, 0.148f to 0.222f, 0.120f to 0.215f, 0.100f to 0.250f, 0.070f to 0.215f, 0.040f to 0.275f, 0.004f to 0.320f)
+private val backRearDelt: Pts = listOf(0.108f to 0.190f, 0.140f to 0.206f, 0.148f to 0.250f, 0.138f to 0.268f, 0.122f to 0.240f)
+private val backLowerBack: Pts = listOf(0.004f to 0.330f, 0.040f to 0.350f, 0.060f to 0.400f, 0.060f to 0.470f, 0.004f to 0.480f)
+private val backGlute: Pts = listOf(0.004f to 0.490f, 0.060f to 0.480f, 0.094f to 0.510f, 0.090f to 0.550f, 0.050f to 0.570f, 0.004f to 0.545f)
+private val backHamstring: Pts = listOf(0.050f to 0.585f, 0.095f to 0.580f, 0.100f to 0.640f, 0.090f to 0.700f, 0.062f to 0.700f, 0.044f to 0.640f)
+private val backCalf: Pts = listOf(0.058f to 0.745f, 0.092f to 0.755f, 0.096f to 0.820f, 0.080f to 0.880f, 0.060f to 0.880f, 0.050f to 0.810f)
 
 @Composable
 fun CarteMusculaireCanvas(
@@ -3290,100 +3351,20 @@ fun CarteMusculaireCanvas(
             .replace("\\p{Mn}+".toRegex(), "")
     }
 
-    val cPrimary = Color(0xFFF31E26)
+    val cPrimary = Color(0xFFE32528)
     val cSecondary = Color(0xFFF7C308)
-    val cUntargeted = if (isDark) Color(0xFF3E3E42) else Color(0xFF94A3B8)
-    val cBodyFill = if (isDark) Color(0xFF171719) else Color(0xFFE2E8F0)
-    val cBodyOutline = if (isDark) Color(0xFF9EA0A6) else Color(0xFF334155)
-    val cSeam = if (isDark) Color(0xFF161618) else Color(0xFFCBD5E1)
+    val cUntargeted = if (isDark) Color(0xFF3B3B3E) else Color(0xFF94A3B8)
+    val cBodyFill = if (isDark) Color(0xFF121214) else Color(0xFFF1F5F9)
+    val cBodyOutline = if (isDark) Color(0xFF9A9CA2) else Color(0xFF334155)
+    val cSeam = if (isDark) Color(0xFF0A0A0B) else Color(0xFFCBD5E1)
 
     fun muscleColor(vararg keywords: String): Color {
-        val isMain = keywords.any { k -> principauxNorm.contains(k) }
-        val isSec = keywords.any { k -> secondairesNorm.contains(k) }
+        val isMain = keywords.any { principauxNorm.contains(it) }
+        val isSec = keywords.any { secondairesNorm.contains(it) }
         return when {
             isMain -> cPrimary
             isSec -> cSecondary
             else -> cUntargeted
-        }
-    }
-
-    fun androidx.compose.ui.graphics.drawscope.DrawScope.drawMusclePart(path: Path, color: Color) {
-        drawPath(path = path, color = color)
-        drawPath(
-            path = path,
-            color = cSeam,
-            style = Stroke(width = 1.6f, cap = StrokeCap.Round, join = StrokeJoin.Round)
-        )
-    }
-
-    fun buildGarminBodyOutline(cx: Float, topY: Float, u: Float): Path {
-        fun px(nx: Float) = cx + nx * u
-        fun py(ny: Float) = topY + ny * u
-
-        return Path().apply {
-            moveTo(px(0f), py(0.025f))
-            cubicTo(px(0.044f), py(0.025f), px(0.052f), py(0.068f), px(0.044f), py(0.112f))
-            cubicTo(px(0.038f), py(0.136f), px(0.025f), py(0.146f), px(0.024f), py(0.160f))
-            lineTo(px(0.027f), py(0.194f))
-            cubicTo(px(0.072f), py(0.208f), px(0.138f), py(0.220f), px(0.168f), py(0.246f))
-            cubicTo(px(0.190f), py(0.270f), px(0.194f), py(0.320f), px(0.202f), py(0.382f))
-            cubicTo(px(0.212f), py(0.436f), px(0.232f), py(0.488f), px(0.248f), py(0.534f))
-            lineTo(px(0.236f), py(0.562f))
-            lineTo(px(0.242f), py(0.574f))
-            lineTo(px(0.254f), py(0.556f))
-            lineTo(px(0.262f), py(0.588f))
-            lineTo(px(0.270f), py(0.586f))
-            lineTo(px(0.268f), py(0.554f))
-            lineTo(px(0.278f), py(0.582f))
-            lineTo(px(0.285f), py(0.578f))
-            lineTo(px(0.278f), py(0.544f))
-            lineTo(px(0.284f), py(0.564f))
-            lineTo(px(0.290f), py(0.558f))
-            lineTo(px(0.274f), py(0.522f))
-            cubicTo(px(0.252f), py(0.474f), px(0.230f), py(0.422f), px(0.218f), py(0.372f))
-            lineTo(px(0.172f), py(0.308f))
-            cubicTo(px(0.148f), py(0.340f), px(0.122f), py(0.386f), px(0.114f), py(0.430f))
-            cubicTo(px(0.108f), py(0.464f), px(0.124f), py(0.494f), px(0.122f), py(0.532f))
-            cubicTo(px(0.120f), py(0.586f), px(0.106f), py(0.654f), px(0.094f), py(0.718f))
-            cubicTo(px(0.084f), py(0.768f), px(0.092f), py(0.824f), px(0.078f), py(0.892f))
-            lineTo(px(0.074f), py(0.946f))
-            cubicTo(px(0.094f), py(0.962f), px(0.108f), py(0.974f), px(0.084f), py(0.980f))
-            lineTo(px(0.052f), py(0.980f))
-            cubicTo(px(0.047f), py(0.962f), px(0.052f), py(0.944f), px(0.055f), py(0.922f))
-            cubicTo(px(0.044f), py(0.838f), px(0.042f), py(0.760f), px(0.048f), py(0.696f))
-            cubicTo(px(0.032f), py(0.624f), px(0.014f), py(0.560f), px(0.004f), py(0.538f))
-            lineTo(px(-0.004f), py(0.538f))
-            cubicTo(px(-0.014f), py(0.560f), px(-0.032f), py(0.624f), px(-0.048f), py(0.696f))
-            cubicTo(px(-0.042f), py(0.760f), px(-0.044f), py(0.838f), px(-0.055f), py(0.922f))
-            cubicTo(px(-0.052f), py(0.944f), px(-0.047f), py(0.962f), px(-0.052f), py(0.980f))
-            lineTo(px(-0.084f), py(0.980f))
-            cubicTo(px(-0.108f), py(0.974f), px(-0.094f), py(0.962f), px(-0.074f), py(0.946f))
-            lineTo(px(-0.078f), py(0.892f))
-            cubicTo(px(-0.092f), py(0.824f), px(-0.084f), py(0.768f), px(-0.094f), py(0.718f))
-            cubicTo(px(-0.106f), py(0.654f), px(-0.120f), py(0.586f), px(-0.122f), py(0.532f))
-            cubicTo(px(-0.124f), py(0.494f), px(-0.108f), py(0.464f), px(-0.114f), py(0.430f))
-            cubicTo(px(-0.122f), py(0.386f), px(-0.148f), py(0.340f), px(-0.172f), py(0.308f))
-            lineTo(px(-0.218f), py(0.372f))
-            cubicTo(px(-0.230f), py(0.422f), px(-0.252f), py(0.474f), px(-0.274f), py(0.522f))
-            lineTo(px(-0.290f), py(0.558f))
-            lineTo(px(-0.284f), py(0.564f))
-            lineTo(px(-0.278f), py(0.544f))
-            lineTo(px(-0.285f), py(0.578f))
-            lineTo(px(-0.278f), py(0.582f))
-            lineTo(px(-0.268f), py(0.554f))
-            lineTo(px(-0.270f), py(0.586f))
-            lineTo(px(-0.262f), py(0.588f))
-            lineTo(px(-0.254f), py(0.556f))
-            lineTo(px(-0.242f), py(0.574f))
-            lineTo(px(-0.236f), py(0.562f))
-            lineTo(px(-0.248f), py(0.534f))
-            cubicTo(px(-0.232f), py(0.488f), px(-0.212f), py(0.436f), px(-0.202f), py(0.382f))
-            cubicTo(px(-0.194f), py(0.320f), px(-0.190f), py(0.270f), px(-0.168f), py(0.246f))
-            cubicTo(px(-0.138f), py(0.220f), px(-0.072f), py(0.208f), px(-0.027f), py(0.194f))
-            lineTo(px(-0.024f), py(0.160f))
-            cubicTo(px(-0.025f), py(0.146f), px(-0.038f), py(0.136f), px(-0.044f), py(0.112f))
-            cubicTo(px(-0.052f), py(0.068f), px(-0.044f), py(0.025f), px(0f), py(0.025f))
-            close()
         }
     }
 
@@ -3392,224 +3373,86 @@ fun CarteMusculaireCanvas(
         val h = size.height
         if (w <= 1f || h <= 1f) return@Canvas
 
-        val u = min(w * 0.68f, h * 0.98f)
+        val u = min(h * 0.97f, w * 0.72f)
         val topY = (h - u) * 0.5f
-        val frontCx = w * 0.265f
-        val backCx = w * 0.735f
+        val frontCx = w * 0.26f
+        val backCx = w * 0.74f
+        val seamW = max(1.2f, u * 0.006f)
+        val outlineW = max(1.2f, u * 0.0045f)
 
-        fun fpx(nx: Float) = frontCx + nx * u
-        fun bpx(nx: Float) = backCx + nx * u
-        fun py(ny: Float) = topY + ny * u
+        fun DrawScope.part(cx: Float, color: Color, pts: Pts) {
+            listOf(-1f, 1f).forEach { dir ->
+                val path = smoothClosedPath(pts.map { Offset(cx + dir * it.first * u, topY + it.second * u) })
+                drawPath(path, color)
+                drawPath(path, cSeam, style = Stroke(width = seamW, join = StrokeJoin.Round))
+            }
+        }
 
-        val frontBody = buildGarminBodyOutline(frontCx, topY, u)
-        val backBody = buildGarminBodyOutline(backCx, topY, u)
+        val frontBody = smoothClosedPath(bodyPoints(frontCx, topY, u))
+        val backBody = smoothClosedPath(bodyPoints(backCx, topY, u))
+        drawPath(frontBody, cBodyFill)
+        drawPath(backBody, cBodyFill)
 
-        drawPath(frontBody, color = cBodyFill)
-        drawPath(backBody, color = cBodyFill)
-
-        val colShoulderFront = muscleColor("epaule", "delto", "trapez")
-        val colChest = muscleColor("pector", "pec")
-        val colArmFront = muscleColor("bicep", "avant-bras", "bras")
+        val colShoulder = muscleColor("epaule", "delto")
+        val colPec = muscleColor("pector", "pec")
+        val colArm = muscleColor("bicep", "bras")
+        val colForearm = muscleColor("avant-bras", "bras")
         val colAbs = muscleColor("abdo", "gainage", "core", "ceinture")
         val colOblique = muscleColor("oblique", "abdo", "gainage", "core")
         val colGroin = muscleColor("flechisseur", "hanche", "psoas", "adduct")
         val colQuad = muscleColor("quadri", "cuisse", "jambe")
-        val colShin = muscleColor("mollet", "tibia", "jambe")
+        val colShin = muscleColor("tibia", "mollet", "jambe")
 
-        listOf(-1f, 1f).forEach { dir ->
-            drawMusclePart(
-                Path().apply {
-                    moveTo(fpx(dir * 0.028f), py(0.196f))
-                    cubicTo(fpx(dir * 0.090f), py(0.212f), fpx(dir * 0.148f), py(0.226f), fpx(dir * 0.172f), py(0.258f))
-                    lineTo(fpx(dir * 0.156f), py(0.274f))
-                    cubicTo(fpx(dir * 0.132f), py(0.252f), fpx(dir * 0.088f), py(0.236f), fpx(dir * 0.028f), py(0.224f))
-                    close()
-                },
-                colShoulderFront
-            )
+        part(frontCx, colArm, frontUpperArm)
+        part(frontCx, colForearm, frontForearm)
+        part(frontCx, colPec, frontPec)
+        part(frontCx, colShoulder, frontDelt)
+        part(frontCx, colOblique, frontOblique)
+        part(frontCx, colGroin, frontGroin)
+        part(frontCx, colQuad, frontQuad)
+        part(frontCx, colShin, frontShin)
 
-            drawMusclePart(
-                Path().apply {
-                    moveTo(fpx(dir * 0.004f), py(0.236f))
-                    cubicTo(fpx(dir * 0.064f), py(0.230f), fpx(dir * 0.124f), py(0.244f), fpx(dir * 0.146f), py(0.274f))
-                    cubicTo(fpx(dir * 0.124f), py(0.304f), fpx(dir * 0.076f), py(0.316f), fpx(dir * 0.004f), py(0.312f))
-                    close()
-                },
-                colChest
-            )
-
-            drawMusclePart(
-                Path().apply {
-                    moveTo(fpx(dir * 0.174f), py(0.272f))
-                    lineTo(fpx(dir * 0.192f), py(0.310f))
-                    lineTo(fpx(dir * 0.228f), py(0.436f))
-                    lineTo(fpx(dir * 0.208f), py(0.440f))
-                    lineTo(fpx(dir * 0.174f), py(0.318f))
-                    close()
-                },
-                colArmFront
-            )
-
-            val abLevels = listOf(0.324f to 0.372f, 0.375f to 0.422f, 0.425f to 0.476f)
-            abLevels.forEach { (y1, y2) ->
-                drawMusclePart(
-                    Path().apply {
-                        moveTo(fpx(dir * 0.003f), py(y1))
-                        lineTo(fpx(dir * 0.052f), py(y1 + 0.004f))
-                        lineTo(fpx(dir * 0.048f), py(y2 - 0.004f))
-                        lineTo(fpx(dir * 0.003f), py(y2))
-                        close()
-                    },
-                    colAbs
+        val rowH = 0.036f
+        val rowGap = 0.007f
+        for (row in 0 until 4) {
+            val y1 = 0.292f + row * (rowH + rowGap)
+            val y2 = y1 + rowH
+            listOf(-1f, 1f).forEach { dir ->
+                val xa = frontCx + dir * 0.006f * u
+                val xb = frontCx + dir * 0.042f * u
+                val rect = RoundRect(
+                    left = min(xa, xb),
+                    top = topY + y1 * u,
+                    right = max(xa, xb),
+                    bottom = topY + y2 * u,
+                    cornerRadius = CornerRadius(u * 0.008f, u * 0.008f)
                 )
+                val p = Path().apply { addRoundRect(rect) }
+                drawPath(p, colAbs)
+                drawPath(p, cSeam, style = Stroke(width = seamW, join = StrokeJoin.Round))
             }
-
-            drawMusclePart(
-                Path().apply {
-                    moveTo(fpx(dir * 0.056f), py(0.326f))
-                    cubicTo(fpx(dir * 0.102f), py(0.330f), fpx(dir * 0.126f), py(0.354f), fpx(dir * 0.112f), py(0.416f))
-                    lineTo(fpx(dir * 0.104f), py(0.464f))
-                    lineTo(fpx(dir * 0.054f), py(0.456f))
-                    close()
-                },
-                colOblique
-            )
-
-            drawMusclePart(
-                Path().apply {
-                    moveTo(fpx(dir * 0.054f), py(0.462f))
-                    lineTo(fpx(dir * 0.106f), py(0.470f))
-                    cubicTo(fpx(dir * 0.114f), py(0.506f), fpx(dir * 0.108f), py(0.542f), fpx(dir * 0.094f), py(0.562f))
-                    lineTo(fpx(dir * 0.052f), py(0.586f))
-                    lineTo(fpx(dir * 0.012f), py(0.526f))
-                    lineTo(fpx(dir * 0.050f), py(0.486f))
-                    close()
-                },
-                colGroin
-            )
-
-            drawMusclePart(
-                Path().apply {
-                    moveTo(fpx(dir * 0.078f), py(0.558f))
-                    cubicTo(fpx(dir * 0.106f), py(0.568f), fpx(dir * 0.112f), py(0.624f), fpx(dir * 0.096f), py(0.676f))
-                    cubicTo(fpx(dir * 0.084f), py(0.706f), fpx(dir * 0.062f), py(0.702f), fpx(dir * 0.056f), py(0.668f))
-                    cubicTo(fpx(dir * 0.052f), py(0.618f), fpx(dir * 0.060f), py(0.578f), fpx(dir * 0.078f), py(0.558f))
-                    close()
-                },
-                colQuad
-            )
-
-            drawMusclePart(
-                Path().apply {
-                    moveTo(fpx(dir * 0.058f), py(0.742f))
-                    cubicTo(fpx(dir * 0.084f), py(0.748f), fpx(dir * 0.090f), py(0.802f), fpx(dir * 0.076f), py(0.868f))
-                    lineTo(fpx(dir * 0.056f), py(0.868f))
-                    cubicTo(fpx(dir * 0.048f), py(0.816f), fpx(dir * 0.050f), py(0.768f), fpx(dir * 0.058f), py(0.742f))
-                    close()
-                },
-                colShin
-            )
         }
 
-        val colUpperBack = muscleColor("trapez", "dos", "dorsal", "epaule", "delto")
-        val colLowerBack = muscleColor("lombair", "dos", "gainage", "core")
-        val colGlutes = muscleColor("fessier", "glute", "hanche")
-        val colHamstrings = muscleColor("ischio", "cuisse", "jambe")
-        val colCalvesBack = muscleColor("mollet", "jambe")
-        val colArmBack = muscleColor("tricep", "avant-bras", "bras")
+        val colTrap = muscleColor("trapez", "dos", "epaule", "delto")
+        val colLat = muscleColor("dorsal", "dos")
+        val colLower = muscleColor("lombair", "dos", "gainage", "core")
+        val colGlute = muscleColor("fessier", "glute", "hanche")
+        val colHam = muscleColor("ischio", "cuisse", "jambe")
+        val colCalf = muscleColor("mollet", "jambe")
+        val colTriceps = muscleColor("tricep", "bras")
+        val colForearmBack = muscleColor("avant-bras", "bras")
 
-        listOf(-1f, 1f).forEach { dir ->
-            drawMusclePart(
-                Path().apply {
-                    moveTo(bpx(dir * 0.003f), py(0.192f))
-                    lineTo(bpx(dir * 0.032f), py(0.196f))
-                    cubicTo(bpx(dir * 0.088f), py(0.214f), bpx(dir * 0.148f), py(0.228f), bpx(dir * 0.172f), py(0.260f))
-                    cubicTo(bpx(dir * 0.184f), py(0.284f), bpx(dir * 0.188f), py(0.312f), bpx(dir * 0.184f), py(0.326f))
-                    lineTo(bpx(dir * 0.144f), py(0.304f))
-                    lineTo(bpx(dir * 0.122f), py(0.268f))
-                    lineTo(bpx(dir * 0.094f), py(0.310f))
-                    lineTo(bpx(dir * 0.042f), py(0.258f))
-                    lineTo(bpx(dir * 0.003f), py(0.354f))
-                    close()
-                },
-                colUpperBack
-            )
+        part(backCx, colTriceps, frontUpperArm)
+        part(backCx, colForearmBack, frontForearm)
+        part(backCx, colLat, backLat)
+        part(backCx, colTrap, backRearDelt)
+        part(backCx, colTrap, backTrap)
+        part(backCx, colLower, backLowerBack)
+        part(backCx, colGlute, backGlute)
+        part(backCx, colHam, backHamstring)
+        part(backCx, colCalf, backCalf)
 
-            drawMusclePart(
-                Path().apply {
-                    moveTo(bpx(dir * 0.003f), py(0.368f))
-                    lineTo(bpx(dir * 0.056f), py(0.436f))
-                    lineTo(bpx(dir * 0.082f), py(0.476f))
-                    lineTo(bpx(dir * 0.003f), py(0.488f))
-                    close()
-                },
-                colLowerBack
-            )
-
-            drawMusclePart(
-                Path().apply {
-                    moveTo(bpx(dir * 0.004f), py(0.494f))
-                    lineTo(bpx(dir * 0.086f), py(0.480f))
-                    cubicTo(bpx(dir * 0.114f), py(0.514f), bpx(dir * 0.110f), py(0.562f), bpx(dir * 0.078f), py(0.578f))
-                    cubicTo(bpx(dir * 0.044f), py(0.586f), bpx(dir * 0.012f), py(0.568f), bpx(dir * 0.004f), py(0.540f))
-                    close()
-                },
-                colGlutes
-            )
-
-            drawMusclePart(
-                Path().apply {
-                    moveTo(bpx(dir * 0.056f), py(0.584f))
-                    lineTo(bpx(dir * 0.080f), py(0.582f))
-                    lineTo(bpx(dir * 0.076f), py(0.696f))
-                    lineTo(bpx(dir * 0.056f), py(0.696f))
-                    close()
-                },
-                colHamstrings
-            )
-            drawMusclePart(
-                Path().apply {
-                    moveTo(bpx(dir * 0.084f), py(0.580f))
-                    lineTo(bpx(dir * 0.104f), py(0.572f))
-                    lineTo(bpx(dir * 0.094f), py(0.696f))
-                    lineTo(bpx(dir * 0.080f), py(0.696f))
-                    close()
-                },
-                colHamstrings
-            )
-
-            drawMusclePart(
-                Path().apply {
-                    moveTo(bpx(dir * 0.054f), py(0.738f))
-                    cubicTo(bpx(dir * 0.082f), py(0.744f), bpx(dir * 0.090f), py(0.796f), bpx(dir * 0.076f), py(0.862f))
-                    lineTo(bpx(dir * 0.054f), py(0.862f))
-                    cubicTo(bpx(dir * 0.046f), py(0.812f), bpx(dir * 0.048f), py(0.764f), bpx(dir * 0.054f), py(0.738f))
-                    close()
-                },
-                colCalvesBack
-            )
-
-            drawMusclePart(
-                Path().apply {
-                    moveTo(bpx(dir * 0.156f), py(0.316f))
-                    lineTo(bpx(dir * 0.184f), py(0.332f))
-                    lineTo(bpx(dir * 0.206f), py(0.436f))
-                    lineTo(bpx(dir * 0.186f), py(0.440f))
-                    close()
-                },
-                colArmBack
-            )
-        }
-
-        drawPath(
-            path = frontBody,
-            color = cBodyOutline,
-            style = Stroke(width = 1.8f, cap = StrokeCap.Round, join = StrokeJoin.Round)
-        )
-        drawPath(
-            path = backBody,
-            color = cBodyOutline,
-            style = Stroke(width = 1.8f, cap = StrokeCap.Round, join = StrokeJoin.Round)
-        )
+        drawPath(frontBody, cBodyOutline, style = Stroke(width = outlineW, cap = StrokeCap.Round, join = StrokeJoin.Round))
+        drawPath(backBody, cBodyOutline, style = Stroke(width = outlineW, cap = StrokeCap.Round, join = StrokeJoin.Round))
     }
 }
