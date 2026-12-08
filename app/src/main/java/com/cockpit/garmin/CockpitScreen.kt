@@ -2670,6 +2670,10 @@ private fun ActivitiesStackColumn(
         }
     }
 }
+private fun isStrengthDiscipline(key: String, title: String): Boolean {
+    val norm = "${key.lowercase(Locale.FRANCE)} ${title.lowercase(Locale.FRANCE)}"
+    return norm.contains("strength") || norm.contains("muscu") || norm.contains("renfo")
+}
 
 @Composable
 private fun SketchDisciplineCard(
