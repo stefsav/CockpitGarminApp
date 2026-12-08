@@ -3170,6 +3170,21 @@ private fun SuiviParPeriodeSubBox(
     }
 }
 
+@DrawableRes
+private fun resolveMuscleMapRes(context: Context): Int {
+    val candidates = listOf(
+        "carte_musculaire_base",
+        "carte_musculaire",
+        "illu_carte_musculaire",
+        "muscle_map"
+    )
+    for (name in candidates) {
+        val id = context.resources.getIdentifier(name, "drawable", context.packageName)
+        if (id != 0) return id
+    }
+    return 0
+}
+
 @Composable
 private fun MuscleMapCard(
     primaryMuscles: String,
@@ -3180,6 +3195,9 @@ private fun MuscleMapCard(
     mapHeight: Dp = 265.dp,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
+    val muscleMapResId = remember { resolveMuscleMapRes(context) }
+
     StyledSurfaceCard(
         modifier = modifier.fillMaxWidth(),
         border = BorderStroke(1.dp, palette.borderColor),
@@ -3205,14 +3223,26 @@ private fun MuscleMapCard(
                 modifier = Modifier.fillMaxWidth()
             )
 
-            CarteMusculaireCanvas(
-                musclesPrincipaux = primaryMuscles,
-                musclesSecondaires = secondaryMuscles,
-                isDark = palette.isDark,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(mapHeight)
-            )
+            if (muscleMapResId != 0) {
+                Image(
+                    painter = painterResource(id = muscleMapResId),
+                    contentDescription = "Carte musculaire",
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(mapHeight)
+                        .clip(RoundedCornerShape(10.dp))
+                )
+            } else {
+                CarteMusculaireCanvas(
+                    musclesPrincipaux = primaryMuscles,
+                    musclesSecondaires = secondaryMuscles,
+                    isDark = palette.isDark,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(mapHeight)
+                )
+            }
 
             Column(
                 modifier = Modifier.fillMaxWidth(),
