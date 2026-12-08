@@ -3,6 +3,7 @@ import os
 from datetime import datetime, timezone
 from garminconnect import Garmin
 
+
 def get_garmin_client() -> Garmin:
     token_json = os.environ.get("GARMIN_TOKEN", "").strip()
     token_dir = os.environ.get("GARMIN_TOKEN_DIR", ".garmin_tokens")
@@ -71,15 +72,16 @@ def classify_discipline(activity: dict) -> str | None:
 def extract_points(activity_id: int | str, client: Garmin) -> list[dict]:
     points: list[dict] = []
     try:
-        details = client.get_activity_details(activity_id)
-        metrics = details.get("geoPolylineDTO", {}).get("polyline") or []
+        details = client.get_activity_details(activity_id) or {}
+        geo = details.get("geoPolylineDTO") or {}
+        metrics = geo.get("polyline") or []
         for p in metrics:
             lat = p.get("lat")
             lon = p.get("lon")
             if lat is not None and lon is not None:
                 points.append({"lat": float(lat), "lon": float(lon)})
-    except Exception:
-        pass
+    except Exception as exc:
+        print(f"[WARN] Impossible d'extraire la trace pour activityId={activity_id}: {exc}")
     return points
 
 
@@ -87,8 +89,15 @@ def main() -> None:
     client = get_garmin_client()
     activities = client.get_activities(0, 25) or []
 
+    # Tri décroissant par date de début pour privilégier la séance la plus récente
+    activities_sorted = sorted(
+        activities,
+        key=lambda a: str(a.get("startTimeLocal") or a.get("startTimeGMT") or ""),
+        reverse=True,
+    )
+
     traces: dict[str, dict] = {}
-    for act in activities:
+    for act in activities_sorted:
         discipline = classify_discipline(act)
         if not discipline or discipline in traces:
             continue
@@ -97,13 +106,20 @@ def main() -> None:
         if activity_id is None:
             continue
 
+        start_time = str(act.get("startTimeLocal") or act.get("startTimeGMT") or "")
+        act_name = act.get("activityName") or discipline
         points = extract_points(activity_id, client)
+
         if len(points) >= 2:
             traces[discipline] = {
                 "activityId": str(activity_id),
-                "name": act.get("activityName") or discipline,
+                "name": act_name,
+                "startTimeLocal": start_time,
                 "points": points,
             }
+            print(f"[OK] {discipline}: id={activity_id} | {start_time} | {act_name} ({len(points)} pts)")
+        else:
+            print(f"[SKIP] {discipline}: id={activity_id} | {start_time} | {act_name} (0 ou 1 pt GPS)")
 
         if len(traces) == 3:
             break
