@@ -1647,8 +1647,10 @@ private fun FeteEtVacancesGroupBox(
     bodyFontFamily: FontFamily,
     modifier: Modifier = Modifier
 ) {
-    val targetDate = remember(dateDisplay) {
-        parseFlexibleLocalDate(dateDisplay) ?: LocalDate.now()
+    val fallbackDate = remember { formatFrenchDayMonthYear() }
+    val safeDateText = dateDisplay.ifBlank { fallbackDate }
+    val targetDate = remember(safeDateText) {
+        parseFlexibleLocalDate(safeDateText) ?: LocalDate.now()
     }
     val moonPhase = remember(targetDate) {
         computeMoonPhaseForDate(targetDate)
@@ -1670,7 +1672,7 @@ private fun FeteEtVacancesGroupBox(
                 modifier = Modifier
                     .fillMaxWidth()
                     .then(if (!stackVertically) Modifier.weight(1f) else Modifier),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(
@@ -1699,7 +1701,7 @@ private fun FeteEtVacancesGroupBox(
                     }
 
                     Text(
-                        text = dateDisplay,
+                        text = safeDateText,
                         style = MaterialTheme.typography.labelSmall,
                         fontFamily = bodyFontFamily,
                         color = palette.textMuted,
@@ -1711,20 +1713,23 @@ private fun FeteEtVacancesGroupBox(
                         style = MaterialTheme.typography.bodyMedium,
                         fontFamily = bodyFontFamily,
                         fontWeight = FontWeight.SemiBold,
-                        color = palette.textPrimary
+                        color = palette.textPrimary,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
 
-                Spacer(Modifier.width(8.dp))
-
                 StyledSurfaceCard(
+                    modifier = Modifier.width(88.dp),
                     shape = RoundedCornerShape(10.dp),
                     border = BorderStroke(1.dp, palette.borderColor),
                     solidColor = palette.deepSubCardBg,
                     gradient = palette.deepSubCardGradient
                 ) {
                     Column(
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 6.dp, vertical = 6.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
@@ -1741,7 +1746,8 @@ private fun FeteEtVacancesGroupBox(
                             fontWeight = FontWeight.SemiBold,
                             color = palette.textPrimary,
                             maxLines = 1,
-                            softWrap = false
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
                         )
                         Text(
                             text = "${moonPhase.illuminationPct}%",
