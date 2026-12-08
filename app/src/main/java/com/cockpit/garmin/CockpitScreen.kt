@@ -67,6 +67,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
@@ -2909,6 +2911,35 @@ private fun DerniereActiviteSubBox(
                         fontFamily = bodyFontFamily,
                         color = palette.textSecondary
                     )
+                                    if (latest.primaryMuscles.isNotBlank() || latest.secondaryMuscles.isNotBlank()) {
+                    HorizontalDivider(
+                        color = palette.dividerColor,
+                        modifier = Modifier.padding(vertical = 4.dp)
+                    )
+                    if (latest.primaryMuscles.isNotBlank()) {
+                        Text(
+                            text = "Principaux : ${latest.primaryMuscles}",
+                            style = MaterialTheme.typography.bodySmall,
+                            fontFamily = bodyFontFamily,
+                            fontWeight = FontWeight.SemiBold,
+                            color = palette.accentAmber
+                        )
+                    }
+                    if (latest.secondaryMuscles.isNotBlank()) {
+                        Text(
+                            text = "Secondaires : ${latest.secondaryMuscles}",
+                            style = MaterialTheme.typography.bodySmall,
+                            fontFamily = bodyFontFamily,
+                            color = palette.textSecondary
+                        )
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    CarteMusculaireCanvas(
+                        musclesPrincipaux = latest.primaryMuscles,
+                        musclesSecondaires = latest.secondaryMuscles
+                    )
+                }
+
                 }
             } else {
                 Text(
