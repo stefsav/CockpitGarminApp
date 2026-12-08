@@ -1531,10 +1531,11 @@ private fun TopFeteVacancesObjectifRow(
                     modifier = Modifier.fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    FeteEtVacancesGroupBox(
+                                        FeteEtVacancesGroupBox(
                         dateDisplay = dateDisplay,
                         nameDay = agenda.nameDay.ifBlank { "Non renseignée" },
                         holidays = agenda.schoolHolidays.ifBlank { "Hors période" },
+                        stackVertically = true,
                         palette = palette,
                         titleFontFamily = titleFontFamily,
                         bodyFontFamily = bodyFontFamily,
@@ -1567,6 +1568,7 @@ private fun TopFeteVacancesObjectifRow(
                         dateDisplay = dateDisplay,
                         nameDay = agenda.nameDay.ifBlank { "Non renseignée" },
                         holidays = agenda.schoolHolidays.ifBlank { "Hors période" },
+                        stackVertically = false,
                         palette = palette,
                         titleFontFamily = titleFontFamily,
                         bodyFontFamily = bodyFontFamily,
@@ -1601,11 +1603,27 @@ private fun FeteEtVacancesGroupBox(
     dateDisplay: String,
     nameDay: String,
     holidays: String,
+    stackVertically: Boolean = false,
     palette: CockpitPalette,
     titleFontFamily: FontFamily,
     bodyFontFamily: FontFamily,
     modifier: Modifier = Modifier
 ) {
+    val topSectionMod = if (stackVertically) {
+        Modifier.fillMaxWidth()
+    } else {
+        Modifier
+            .fillMaxWidth()
+            .weight(1f)
+    }
+    val bottomSectionMod = if (stackVertically) {
+        Modifier.fillMaxWidth()
+    } else {
+        Modifier
+            .fillMaxWidth()
+            .weight(1f)
+    }
+
     StyledSurfaceCard(
         modifier = modifier,
         border = BorderStroke(1.dp, palette.borderColor),
@@ -1614,14 +1632,12 @@ private fun FeteEtVacancesGroupBox(
     ) {
         Column(
             modifier = Modifier
-                .fillMaxSize()
+                .fillMaxWidth()
                 .padding(10.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f),
+                modifier = topSectionMod,
                 verticalArrangement = Arrangement.spacedBy(3.dp)
             ) {
                 Row(
@@ -1664,9 +1680,7 @@ private fun FeteEtVacancesGroupBox(
             HorizontalDivider(color = palette.dividerColor)
 
             Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f),
+                modifier = bottomSectionMod,
                 verticalArrangement = Arrangement.spacedBy(3.dp)
             ) {
                 Row(
@@ -1700,6 +1714,7 @@ private fun FeteEtVacancesGroupBox(
         }
     }
 }
+
 
 @Composable
 private fun ObjectifDetailBox(
