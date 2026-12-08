@@ -2675,6 +2675,34 @@ private fun isStrengthDiscipline(key: String, title: String): Boolean {
     return norm.contains("strength") || norm.contains("muscu") || norm.contains("renfo")
 }
 
+private fun inferMusclesFromTitle(
+    title: String,
+    primaryFromData: String,
+    secondaryFromData: String
+): Pair<String, String> {
+    if (primaryFromData.isNotBlank() || secondaryFromData.isNotBlank()) {
+        return primaryFromData to secondaryFromData
+    }
+    val norm = Normalizer.normalize(title.lowercase(Locale.FRANCE), Normalizer.Form.NFD)
+        .replace("\\p{Mn}+".toRegex(), "")
+
+    return when {
+        norm.contains("abdo") || norm.contains("gainage") || norm.contains("core") ->
+            "Abdominaux, Obliques" to "Fléchisseurs de hanche, Lombaires"
+        norm.contains("pec") || norm.contains("pector") || norm.contains("developpe") ->
+            "Pectoraux" to "Triceps, Deltoïdes"
+        norm.contains("dos") || norm.contains("dorsal") || norm.contains("tirage") || norm.contains("row") ->
+            "Dorsaux, Trapèzes" to "Biceps, Lombaires"
+        norm.contains("epaule") || norm.contains("delto") ->
+            "Deltoïdes" to "Trapèzes, Triceps"
+        norm.contains("jambe") || norm.contains("cuisse") || norm.contains("quadri") || norm.contains("squat") || norm.contains("fente") ->
+            "Quadriceps, Fessiers" to "Ischio-jambiers, Mollets"
+        norm.contains("bras") || norm.contains("bicep") || norm.contains("tricep") ->
+            "Biceps, Triceps" to "Avant-bras"
+        else -> "" to ""
+    }
+}
+
 @Composable
 private fun SketchDisciplineCard(
     discipline: DisciplineSummary,
@@ -2687,9 +2715,24 @@ private fun SketchDisciplineCard(
 ) {
     val latest = discipline.latestActivity
     val isStrength = isStrengthDiscipline(discipline.key, discipline.title)
+    val (effectivePrimary, effectiveSecondary) = remember(
+        latest?.title,
+        latest?.primaryMuscles,
+        latest?.secondaryMuscles
+    ) {
+        if (latest != null) {
+            inferMusclesFromTitle(
+                title = latest.title,
+                primaryFromData = latest.primaryMuscles,
+                secondaryFromData = latest.secondaryMuscles
+            )
+        } else {
+            "" to ""
+        }
+    }
     val hasTrace = trace != null && trace.points.size >= 2
     val hasMuscles = isStrength && latest != null &&
-        (latest.primaryMuscles.isNotBlank() || latest.secondaryMuscles.isNotBlank())
+        (effectivePrimary.isNotBlank() || effectiveSecondary.isNotBlank())
     val hasCenterVisual = hasTrace || hasMuscles
 
     StyledSurfaceCard(
@@ -2776,12 +2819,12 @@ private fun SketchDisciplineCard(
                         )
                         if (hasMuscles && latest != null) {
                             MuscleMapCard(
-                                primaryMuscles = latest.primaryMuscles,
-                                secondaryMuscles = latest.secondaryMuscles,
+                                primaryMuscles = effectivePrimary,
+                                secondaryMuscles = effectiveSecondary,
                                 palette = palette,
                                 titleFontFamily = titleFontFamily,
                                 bodyFontFamily = bodyFontFamily,
-                                mapHeight = 225.dp,
+                                mapHeight = 245.dp,
                                 modifier = Modifier
                                     .weight(1.15f)
                                     .fillMaxHeight()
@@ -2936,23 +2979,30 @@ private fun DerniereActiviteSubBox(
                         color = palette.textSecondary
                     )
                 }
-                if (latest.primaryMuscles.isNotBlank() || latest.secondaryMuscles.isNotBlank()) {
+
+                val (effectivePrimary, effectiveSecondary) = inferMusclesFromTitle(
+                    title = latest.title,
+                    primaryFromData = latest.primaryMuscles,
+                    secondaryFromData = latest.secondaryMuscles
+                )
+
+                if (effectivePrimary.isNotBlank() || effectiveSecondary.isNotBlank()) {
                     HorizontalDivider(
                         color = palette.dividerColor,
                         modifier = Modifier.padding(vertical = 4.dp)
                     )
-                    if (latest.primaryMuscles.isNotBlank()) {
+                    if (effectivePrimary.isNotBlank()) {
                         Text(
-                            text = "Principaux : ${latest.primaryMuscles}",
+                            text = "Principaux : $effectivePrimary",
                             style = MaterialTheme.typography.bodySmall,
                             fontFamily = bodyFontFamily,
                             fontWeight = FontWeight.SemiBold,
                             color = palette.accentAmber
                         )
                     }
-                    if (latest.secondaryMuscles.isNotBlank()) {
+                    if (effectiveSecondary.isNotBlank()) {
                         Text(
-                            text = "Secondaires : ${latest.secondaryMuscles}",
+                            text = "Secondaires : $effectiveSecondary",
                             style = MaterialTheme.typography.bodySmall,
                             fontFamily = bodyFontFamily,
                             color = palette.textSecondary
@@ -2961,12 +3011,12 @@ private fun DerniereActiviteSubBox(
                     if (showMuscleCard) {
                         Spacer(Modifier.height(6.dp))
                         MuscleMapCard(
-                            primaryMuscles = latest.primaryMuscles,
-                            secondaryMuscles = latest.secondaryMuscles,
+                            primaryMuscles = effectivePrimary,
+                            secondaryMuscles = effectiveSecondary,
                             palette = palette,
                             titleFontFamily = titleFontFamily,
                             bodyFontFamily = bodyFontFamily,
-                            mapHeight = 210.dp
+                            mapHeight = 235.dp
                         )
                     }
                 }
@@ -2992,6 +3042,7 @@ private fun DerniereActiviteSubBox(
         }
     }
 }
+
 @Composable
 private fun SuiviParPeriodeSubBox(
     discipline: DisciplineSummary,
@@ -3138,7 +3189,6 @@ private fun MuscleMapCard(
                     .height(mapHeight)
             )
 
-            // Légende style Garmin Connect (3 pastilles)
             Column(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -3212,7 +3262,6 @@ fun CarteMusculaireCanvas(
             .replace("\\p{Mn}+".toRegex(), "")
     }
 
-    // Couleurs exactes façon Garmin Connect
     val cPrimary = Color(0xFFF4242C)
     val cSecondary = Color(0xFFFACC15)
     val cUntargeted = if (isDark) Color(0xFF3E3E44) else Color(0xFF94A3B8)
@@ -3239,63 +3288,47 @@ fun CarteMusculaireCanvas(
         )
     }
 
-    // Silhouette anatomique complète symétrique (coordonnées normalisées x in [-1..1], y in [0..1])
     fun buildBodySilhouette(cx: Float, topY: Float, u: Float): Path {
         fun px(nx: Float) = cx + nx * u
         fun py(ny: Float) = topY + ny * u
 
         return Path().apply {
-            // Sommet du crâne -> côté droit -> pied droit -> entrejambe -> pied gauche -> côté gauche
             moveTo(px(0f), py(0.02f))
-            // Tête droite
             cubicTo(px(0.068f), py(0.02f), px(0.075f), py(0.075f), px(0.062f), py(0.118f))
             cubicTo(px(0.052f), py(0.145f), px(0.036f), py(0.155f), px(0.036f), py(0.165f))
-            // Cou & trapèze droit
             lineTo(px(0.042f), py(0.195f))
             cubicTo(px(0.085f), py(0.205f), px(0.145f), py(0.215f), px(0.185f), py(0.242f))
-            // Épaule & bras droit externe
             cubicTo(px(0.215f), py(0.268f), px(0.222f), py(0.315f), px(0.232f), py(0.375f))
-            // Coude & avant-bras droit externe
             cubicTo(px(0.245f), py(0.425f), px(0.268f), py(0.475f), px(0.285f), py(0.525f))
-            // Main droite
             cubicTo(px(0.305f), py(0.555f), px(0.312f), py(0.588f), px(0.292f), py(0.598f))
             cubicTo(px(0.275f), py(0.602f), px(0.262f), py(0.575f), px(0.255f), py(0.542f))
-            // Intérieur avant-bras & bras droit jusqu'à l'aisselle
             cubicTo(px(0.232f), py(0.485f), px(0.205f), py(0.435f), px(0.185f), py(0.382f))
             lineTo(px(0.152f), py(0.325f))
-            // Flanc droit & hanche droite
             cubicTo(px(0.142f), py(0.385f), px(0.125f), py(0.435f), px(0.132f), py(0.485f))
             cubicTo(px(0.148f), py(0.535f), px(0.152f), py(0.585f), px(0.138f), py(0.655f))
-            // Genou & mollet droit externe
             cubicTo(px(0.122f), py(0.715f), px(0.125f), py(0.785f), px(0.105f), py(0.865f))
-            // Cheville & pied droit
             lineTo(px(0.095f), py(0.935f))
             cubicTo(px(0.112f), py(0.955f), px(0.122f), py(0.972f), px(0.092f), py(0.978f))
             lineTo(px(0.055f), py(0.975f))
             cubicTo(px(0.048f), py(0.955f), px(0.055f), py(0.935f), px(0.058f), py(0.915f))
-            // Intérieur jambe droite -> entrejambe
             cubicTo(px(0.045f), py(0.835f), px(0.042f), py(0.755f), px(0.048f), py(0.695f))
             cubicTo(px(0.032f), py(0.625f), px(0.018f), py(0.565f), px(0.008f), py(0.535f))
             lineTo(px(-0.008f), py(0.535f))
-            // Intérieur jambe gauche -> pied gauche
             cubicTo(px(-0.018f), py(0.565f), px(-0.032f), py(0.625f), px(-0.048f), py(0.695f))
             cubicTo(px(-0.042f), py(0.755f), px(-0.045f), py(0.835f), px(-0.058f), py(0.915f))
             cubicTo(px(-0.055f), py(0.935f), px(-0.048f), py(0.955f), px(-0.055f), py(0.975f))
             lineTo(px(-0.092f), py(0.978f))
             cubicTo(px(-0.122f), py(0.972f), px(-0.112f), py(0.955f), px(-0.095f), py(0.935f))
             lineTo(px(-0.105f), py(0.865f))
-            // Mollet & cuisse gauche externe
             cubicTo(px(-0.125f), py(0.785f), px(-0.122f), py(0.715f), px(-0.138f), py(0.655f))
             cubicTo(px(-0.152f), py(0.585f), px(-0.148f), py(0.535f), px(-0.132f), py(0.485f))
             cubicTo(px(-0.125f), py(0.435f), px(-0.142f), py(0.385f), px(-0.152f), py(0.325f))
-            // Bras gauche
             lineTo(px(-0.185f), py(0.382f))
             cubicTo(px(-0.205f), py(0.435f), px(-0.232f), py(0.485f), px(-0.255f), py(0.542f))
             cubicTo(px(-0.262f), py(0.575f), px(-0.275f), py(0.602f), px(-0.292f), py(0.598f))
             cubicTo(px(-0.312f), py(0.588f), px(-0.305f), py(0.555f), px(-0.285f), py(0.525f))
             cubicTo(px(-0.268f), py(0.475f), px(-0.245f), py(0.425f), px(-0.232f), py(0.375f))
             cubicTo(px(-0.222f), py(0.315f), px(-0.215f), py(0.268f), px(-0.185f), py(0.242f))
-            // Trapèze, cou & tête gauche
             cubicTo(px(-0.145f), py(0.215f), px(-0.085f), py(0.205f), px(-0.042f), py(0.195f))
             lineTo(px(-0.036f), py(0.165f))
             cubicTo(px(-0.036f), py(0.155f), px(-0.052f), py(0.145f), px(-0.062f), py(0.118f))
@@ -3318,16 +3351,12 @@ fun CarteMusculaireCanvas(
         fun bpx(nx: Float) = backCx + nx * u
         fun py(ny: Float) = topY + ny * u
 
-        // 1. Silhouettes de base (fond sombre + contour fin gris clair façon Garmin)
         val frontBody = buildBodySilhouette(frontCx, topY, u)
         val backBody = buildBodySilhouette(backCx, topY, u)
 
         drawPath(frontBody, color = cBodyFill)
         drawPath(backBody, color = cBodyFill)
 
-        // ==========================================
-        // 2. MUSCLES FACE AVANT (frontCx)
-        // ==========================================
         val colTrapFront = muscleColor("trapez", "cou")
         val colDeltoid = muscleColor("epaule", "delto")
         val colPec = muscleColor("pector", "pec")
@@ -3340,7 +3369,6 @@ fun CarteMusculaireCanvas(
         val colCalf = muscleColor("mollet", "tibia", "jambe")
 
         listOf(-1f, 1f).forEach { dir ->
-            // Trapèze antérieur
             drawZone(
                 Path().apply {
                     moveTo(fpx(dir * 0.044f), py(0.195f))
@@ -3352,7 +3380,6 @@ fun CarteMusculaireCanvas(
                 colTrapFront
             )
 
-            // Deltoïde antérieur
             drawZone(
                 Path().apply {
                     moveTo(fpx(dir * 0.122f), py(0.218f))
@@ -3363,7 +3390,6 @@ fun CarteMusculaireCanvas(
                 colDeltoid
             )
 
-            // Pectoral
             drawZone(
                 Path().apply {
                     moveTo(fpx(dir * 0.008f), py(0.238f))
@@ -3375,7 +3401,6 @@ fun CarteMusculaireCanvas(
                 colPec
             )
 
-            // Biceps / Bras
             drawZone(
                 Path().apply {
                     moveTo(fpx(dir * 0.165f), py(0.302f))
@@ -3387,7 +3412,6 @@ fun CarteMusculaireCanvas(
                 colBicep
             )
 
-            // Avant-bras
             drawZone(
                 Path().apply {
                     moveTo(fpx(dir * 0.202f), py(0.412f))
@@ -3399,7 +3423,6 @@ fun CarteMusculaireCanvas(
                 colForearm
             )
 
-            // Grand droit (3 étages d'abdominaux dessinés comme Garmin)
             val abRows = listOf(
                 0.335f to 0.382f,
                 0.386f to 0.432f,
@@ -3418,7 +3441,6 @@ fun CarteMusculaireCanvas(
                 )
             }
 
-            // Obliques latéraux
             drawZone(
                 Path().apply {
                     moveTo(fpx(dir * 0.068f), py(0.335f))
@@ -3430,7 +3452,6 @@ fun CarteMusculaireCanvas(
                 colOblique
             )
 
-            // Fléchisseurs de hanche / Psoas / Adducteurs hauts (bandes diagonales en V sous les abdos)
             drawZone(
                 Path().apply {
                     moveTo(fpx(dir * 0.066f), py(0.472f))
@@ -3443,7 +3464,6 @@ fun CarteMusculaireCanvas(
                 colHipFlexor
             )
 
-            // Quadriceps (fuseau ovale central de la cuisse comme Garmin)
             drawZone(
                 Path().apply {
                     moveTo(fpx(dir * 0.058f), py(0.542f))
@@ -3455,7 +3475,6 @@ fun CarteMusculaireCanvas(
                 colQuad
             )
 
-            // Mollet / Jambier avant
             drawZone(
                 Path().apply {
                     moveTo(fpx(dir * 0.062f), py(0.742f))
@@ -3468,9 +3487,6 @@ fun CarteMusculaireCanvas(
             )
         }
 
-        // ==========================================
-        // 3. MUSCLES FACE ARRIÈRE (backCx)
-        // ==========================================
         val colTrapBack = muscleColor("trapez", "dos", "epaule")
         val colLats = muscleColor("dorsal", "dos")
         val colTricep = muscleColor("tricep", "bras")
@@ -3479,7 +3495,6 @@ fun CarteMusculaireCanvas(
         val colHamstring = muscleColor("ischio", "cuisse", "jambe")
 
         listOf(-1f, 1f).forEach { dir ->
-            // Trapèzes supérieurs & moyens (losange dorsal caractéristique Garmin)
             drawZone(
                 Path().apply {
                     moveTo(bpx(dir * 0.004f), py(0.188f))
@@ -3492,7 +3507,6 @@ fun CarteMusculaireCanvas(
                 colTrapBack
             )
 
-            // Deltoïde postérieur
             drawZone(
                 Path().apply {
                     moveTo(bpx(dir * 0.122f), py(0.222f))
@@ -3503,7 +3517,6 @@ fun CarteMusculaireCanvas(
                 colDeltoid
             )
 
-            // Grand dorsal (ailes latérales du dos)
             drawZone(
                 Path().apply {
                     moveTo(bpx(dir * 0.076f), py(0.292f))
@@ -3515,7 +3528,6 @@ fun CarteMusculaireCanvas(
                 colLats
             )
 
-            // Triceps
             drawZone(
                 Path().apply {
                     moveTo(bpx(dir * 0.165f), py(0.305f))
@@ -3527,7 +3539,6 @@ fun CarteMusculaireCanvas(
                 colTricep
             )
 
-            // Avant-bras dos
             drawZone(
                 Path().apply {
                     moveTo(bpx(dir * 0.202f), py(0.412f))
@@ -3539,7 +3550,6 @@ fun CarteMusculaireCanvas(
                 colForearm
             )
 
-            // Lombaires (triangle bas du dos en V inversé comme Garmin)
             drawZone(
                 Path().apply {
                     moveTo(bpx(dir * 0.005f), py(0.372f))
@@ -3551,7 +3561,6 @@ fun CarteMusculaireCanvas(
                 colLowerBack
             )
 
-            // Fessiers
             drawZone(
                 Path().apply {
                     moveTo(bpx(dir * 0.008f), py(0.496f))
@@ -3563,7 +3572,6 @@ fun CarteMusculaireCanvas(
                 colGlute
             )
 
-            // Ischio-jambiers (2 faisceaux comme Garmin)
             drawZone(
                 Path().apply {
                     moveTo(bpx(dir * 0.035f), py(0.595f))
@@ -3585,7 +3593,6 @@ fun CarteMusculaireCanvas(
                 colHamstring
             )
 
-            // Mollet arrière (gastrocnémien)
             drawZone(
                 Path().apply {
                     moveTo(bpx(dir * 0.056f), py(0.735f))
@@ -3598,7 +3605,6 @@ fun CarteMusculaireCanvas(
             )
         }
 
-        // 4. Contour fin gris clair par-dessus pour un rendu net façon Garmin Connect
         drawPath(
             path = frontBody,
             color = cBodyOutline,
