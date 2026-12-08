@@ -67,7 +67,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -2670,6 +2669,7 @@ private fun ActivitiesStackColumn(
         }
     }
 }
+
 private fun isStrengthDiscipline(key: String, title: String): Boolean {
     val norm = "${key.lowercase(Locale.FRANCE)} ${title.lowercase(Locale.FRANCE)}"
     return norm.contains("strength") || norm.contains("muscu") || norm.contains("renfo")
@@ -2775,31 +2775,29 @@ private fun SketchDisciplineCard(
                                 .fillMaxHeight()
                         )
                         if (hasMuscles && latest != null) {
-    MuscleMapCard(
-        primaryMuscles = latest.primaryMuscles,
-        secondaryMuscles = latest.secondaryMuscles,
-        palette = palette,
-        titleFontFamily = titleFontFamily,
-        bodyFontFamily = bodyFontFamily,
-        mapHeight = 225.dp,
-        modifier = Modifier
-            .weight(1.15f)
-            .fillMaxHeight()
-    )
-} else if (trace != null) {
-    TraceMapCard(
-        trace = trace,
-        routeColor = routeColor,
-        palette = palette,
-        bodyFontFamily = bodyFontFamily,
-        mapHeight = 225.dp,
-        modifier = Modifier
-            .weight(1.1f)
-            .fillMaxHeight()
-    )
-}
-
-                        )
+                            MuscleMapCard(
+                                primaryMuscles = latest.primaryMuscles,
+                                secondaryMuscles = latest.secondaryMuscles,
+                                palette = palette,
+                                titleFontFamily = titleFontFamily,
+                                bodyFontFamily = bodyFontFamily,
+                                mapHeight = 225.dp,
+                                modifier = Modifier
+                                    .weight(1.15f)
+                                    .fillMaxHeight()
+                            )
+                        } else if (trace != null) {
+                            TraceMapCard(
+                                trace = trace,
+                                routeColor = routeColor,
+                                palette = palette,
+                                bodyFontFamily = bodyFontFamily,
+                                mapHeight = 225.dp,
+                                modifier = Modifier
+                                    .weight(1.1f)
+                                    .fillMaxHeight()
+                            )
+                        }
                         SuiviParPeriodeSubBox(
                             discipline = discipline,
                             palette = palette,
@@ -2937,7 +2935,8 @@ private fun DerniereActiviteSubBox(
                         fontFamily = bodyFontFamily,
                         color = palette.textSecondary
                     )
-                                    if (latest.primaryMuscles.isNotBlank() || latest.secondaryMuscles.isNotBlank()) {
+                }
+                if (latest.primaryMuscles.isNotBlank() || latest.secondaryMuscles.isNotBlank()) {
                     HorizontalDivider(
                         color = palette.dividerColor,
                         modifier = Modifier.padding(vertical = 4.dp)
@@ -2959,7 +2958,7 @@ private fun DerniereActiviteSubBox(
                             color = palette.textSecondary
                         )
                     }
-                     if (showMuscleCard) {
+                    if (showMuscleCard) {
                         Spacer(Modifier.height(6.dp))
                         MuscleMapCard(
                             primaryMuscles = latest.primaryMuscles,
@@ -2970,9 +2969,6 @@ private fun DerniereActiviteSubBox(
                             mapHeight = 210.dp
                         )
                     }
-
-                }
-
                 }
             } else {
                 Text(
@@ -2981,7 +2977,7 @@ private fun DerniereActiviteSubBox(
                     fontFamily = bodyFontFamily,
                     color = palette.textMuted
                 )
-            
+            }
 
             if (trace != null && trace.points.size >= 2) {
                 Spacer(Modifier.height(4.dp))
@@ -3094,6 +3090,7 @@ private fun SuiviParPeriodeSubBox(
         }
     }
 }
+
 @Composable
 private fun MuscleMapCard(
     primaryMuscles: String,
@@ -3518,4 +3515,3 @@ fun CarteMusculaireCanvas(
         }
     }
 }
-
