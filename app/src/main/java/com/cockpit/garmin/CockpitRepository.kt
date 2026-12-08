@@ -669,7 +669,7 @@ class CockpitRepository(private val context: Context) {
 
         val durationFormatted = formatDurationLabel(duration)
 
-        return ActivityItem(
+                return ActivityItem(
             date = formattedDate,
             title = title.ifBlank { type.ifBlank { "Séance" } },
             type = type,
@@ -682,8 +682,11 @@ class CockpitRepository(private val context: Context) {
             maxHrBpm = obj.optCleanString("FC_max"),
             avgCadence = obj.optCleanString("Cadence_moy"),
             tonnageKg = tonnage,
-            caloriesKcal = obj.optCleanString("Calories_kcal")
+            caloriesKcal = obj.optCleanString("Calories_kcal"),
+            primaryMuscles = obj.optCleanString("Muscles_principaux"),
+            secondaryMuscles = obj.optCleanString("Muscles_secondaires")
         )
+
     }
 
     private data class DatedMetricValue(
