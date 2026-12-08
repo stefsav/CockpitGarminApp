@@ -3514,8 +3514,3 @@ fun CarteMusculaireCanvas(
         )
     }
 }
-
-
-            
-
-        
