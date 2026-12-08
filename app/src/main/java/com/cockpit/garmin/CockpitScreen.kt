@@ -1531,7 +1531,7 @@ private fun TopFeteVacancesObjectifRow(
                     modifier = Modifier.fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                                        FeteEtVacancesGroupBox(
+                    FeteEtVacancesGroupBox(
                         dateDisplay = dateDisplay,
                         nameDay = agenda.nameDay.ifBlank { "Non renseignée" },
                         holidays = agenda.schoolHolidays.ifBlank { "Hors période" },
@@ -1703,7 +1703,6 @@ private fun FeteEtVacancesGroupBox(
         }
     }
 }
-
 
 @Composable
 private fun ObjectifDetailBox(
@@ -2853,7 +2852,7 @@ private fun SketchDisciplineCard(
                                 palette = palette,
                                 titleFontFamily = titleFontFamily,
                                 bodyFontFamily = bodyFontFamily,
-                                mapHeight = 250.dp,
+                                mapHeight = 265.dp,
                                 modifier = Modifier
                                     .weight(1.15f)
                                     .fillMaxHeight()
@@ -3045,7 +3044,7 @@ private fun DerniereActiviteSubBox(
                             palette = palette,
                             titleFontFamily = titleFontFamily,
                             bodyFontFamily = bodyFontFamily,
-                            mapHeight = 250.dp
+                            mapHeight = 265.dp
                         )
                     }
                 }
@@ -3175,7 +3174,7 @@ private fun MuscleMapCard(
     palette: CockpitPalette,
     titleFontFamily: FontFamily,
     bodyFontFamily: FontFamily,
-    mapHeight: Dp = 250.dp,
+    mapHeight: Dp = 265.dp,
     modifier: Modifier = Modifier
 ) {
     StyledSurfaceCard(
@@ -3225,7 +3224,7 @@ private fun MuscleMapCard(
                         Box(
                             modifier = Modifier
                                 .size(9.dp)
-                                .background(Color(0xFFF4242C), CircleShape)
+                                .background(Color(0xFFF31E26), CircleShape)
                         )
                         Spacer(Modifier.width(5.dp))
                         Text(
@@ -3241,7 +3240,7 @@ private fun MuscleMapCard(
                         Box(
                             modifier = Modifier
                                 .size(9.dp)
-                                .background(Color(0xFFFACC15), CircleShape)
+                                .background(Color(0xFFF7C308), CircleShape)
                         )
                         Spacer(Modifier.width(5.dp))
                         Text(
@@ -3258,7 +3257,7 @@ private fun MuscleMapCard(
                     Box(
                         modifier = Modifier
                             .size(9.dp)
-                            .background(Color(0xFF45454B), CircleShape)
+                            .background(Color(0xFF424246), CircleShape)
                     )
                     Spacer(Modifier.width(5.dp))
                     Text(
@@ -3291,12 +3290,12 @@ fun CarteMusculaireCanvas(
             .replace("\\p{Mn}+".toRegex(), "")
     }
 
-    val cPrimary = Color(0xFFF4242C)
-    val cSecondary = Color(0xFFFACC15)
-    val cUntargeted = if (isDark) Color(0xFF43434A) else Color(0xFF94A3B8)
-    val cBodyFill = if (isDark) Color(0xFF151518) else Color(0xFFE2E8F0)
-    val cBodyOutline = if (isDark) Color(0xFFB4B4BC) else Color(0xFF334155)
-    val cSeam = if (isDark) Color(0xFF141417) else Color(0xFFCBD5E1)
+    val cPrimary = Color(0xFFF31E26)
+    val cSecondary = Color(0xFFF7C308)
+    val cUntargeted = if (isDark) Color(0xFF3E3E42) else Color(0xFF94A3B8)
+    val cBodyFill = if (isDark) Color(0xFF171719) else Color(0xFFE2E8F0)
+    val cBodyOutline = if (isDark) Color(0xFF9EA0A6) else Color(0xFF334155)
+    val cSeam = if (isDark) Color(0xFF161618) else Color(0xFFCBD5E1)
 
     fun muscleColor(vararg keywords: String): Color {
         val isMain = keywords.any { k -> principauxNorm.contains(k) }
@@ -3308,60 +3307,82 @@ fun CarteMusculaireCanvas(
         }
     }
 
-    fun androidx.compose.ui.graphics.drawscope.DrawScope.drawZone(path: Path, color: Color) {
+    fun androidx.compose.ui.graphics.drawscope.DrawScope.drawMusclePart(path: Path, color: Color) {
         drawPath(path = path, color = color)
         drawPath(
             path = path,
             color = cSeam,
-            style = Stroke(width = 1.8f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+            style = Stroke(width = 1.6f, cap = StrokeCap.Round, join = StrokeJoin.Round)
         )
     }
 
-    fun buildAthleticSilhouette(cx: Float, topY: Float, u: Float): Path {
+    fun buildGarminBodyOutline(cx: Float, topY: Float, u: Float): Path {
         fun px(nx: Float) = cx + nx * u
         fun py(ny: Float) = topY + ny * u
 
         return Path().apply {
-            moveTo(px(0f), py(0.022f))
-            cubicTo(px(0.052f), py(0.022f), px(0.062f), py(0.068f), px(0.052f), py(0.112f))
-            cubicTo(px(0.045f), py(0.138f), px(0.030f), py(0.148f), px(0.028f), py(0.158f))
-            lineTo(px(0.032f), py(0.192f))
-            cubicTo(px(0.078f), py(0.204f), px(0.142f), py(0.214f), px(0.178f), py(0.238f))
-            cubicTo(px(0.204f), py(0.260f), px(0.208f), py(0.308f), px(0.216f), py(0.368f))
-            cubicTo(px(0.226f), py(0.422f), px(0.246f), py(0.478f), px(0.264f), py(0.526f))
-            cubicTo(px(0.282f), py(0.556f), px(0.286f), py(0.588f), px(0.268f), py(0.598f))
-            cubicTo(px(0.252f), py(0.602f), px(0.244f), py(0.576f), px(0.238f), py(0.542f))
-            cubicTo(px(0.218f), py(0.486f), px(0.194f), py(0.432f), px(0.176f), py(0.376f))
-            lineTo(px(0.144f), py(0.322f))
-            cubicTo(px(0.132f), py(0.382f), px(0.116f), py(0.432f), px(0.124f), py(0.482f))
-            cubicTo(px(0.138f), py(0.532f), px(0.140f), py(0.586f), px(0.124f), py(0.662f))
-            cubicTo(px(0.108f), py(0.722f), px(0.112f), py(0.792f), px(0.094f), py(0.872f))
-            lineTo(px(0.086f), py(0.938f))
-            cubicTo(px(0.106f), py(0.956f), px(0.118f), py(0.972f), px(0.088f), py(0.978f))
-            lineTo(px(0.052f), py(0.976f))
-            cubicTo(px(0.046f), py(0.956f), px(0.052f), py(0.936f), px(0.055f), py(0.916f))
-            cubicTo(px(0.044f), py(0.836f), px(0.042f), py(0.756f), px(0.048f), py(0.696f))
-            cubicTo(px(0.032f), py(0.624f), px(0.016f), py(0.562f), px(0.006f), py(0.534f))
-            lineTo(px(-0.006f), py(0.534f))
-            cubicTo(px(-0.016f), py(0.562f), px(-0.032f), py(0.624f), px(-0.048f), py(0.696f))
-            cubicTo(px(-0.042f), py(0.756f), px(-0.044f), py(0.836f), px(-0.055f), py(0.916f))
-            cubicTo(px(-0.052f), py(0.936f), px(-0.046f), py(0.956f), px(-0.052f), py(0.976f))
-            lineTo(px(-0.088f), py(0.978f))
-            cubicTo(px(-0.118f), py(0.972f), px(-0.106f), py(0.956f), px(-0.086f), py(0.938f))
-            lineTo(px(-0.094f), py(0.872f))
-            cubicTo(px(-0.112f), py(0.792f), px(-0.108f), py(0.722f), px(-0.124f), py(0.662f))
-            cubicTo(px(-0.140f), py(0.586f), px(-0.138f), py(0.532f), px(-0.124f), py(0.482f))
-            cubicTo(px(-0.116f), py(0.432f), px(-0.132f), py(0.382f), px(-0.144f), py(0.322f))
-            lineTo(px(-0.176f), py(0.376f))
-            cubicTo(px(-0.194f), py(0.432f), px(-0.218f), py(0.486f), px(-0.238f), py(0.542f))
-            cubicTo(px(-0.244f), py(0.576f), px(-0.252f), py(0.602f), px(-0.268f), py(0.598f))
-            cubicTo(px(-0.286f), py(0.588f), px(-0.282f), py(0.556f), px(-0.264f), py(0.526f))
-            cubicTo(px(-0.246f), py(0.478f), px(-0.226f), py(0.422f), px(-0.216f), py(0.368f))
-            cubicTo(px(-0.208f), py(0.308f), px(-0.204f), py(0.260f), px(-0.178f), py(0.238f))
-            cubicTo(px(-0.142f), py(0.214f), px(-0.078f), py(0.204f), px(-0.032f), py(0.192f))
-            lineTo(px(-0.028f), py(0.158f))
-            cubicTo(px(-0.030f), py(0.148f), px(-0.045f), py(0.138f), px(-0.052f), py(0.112f))
-            cubicTo(px(-0.062f), py(0.068f), px(-0.052f), py(0.022f), px(0f), py(0.022f))
+            moveTo(px(0f), py(0.025f))
+            cubicTo(px(0.044f), py(0.025f), px(0.052f), py(0.068f), px(0.044f), py(0.112f))
+            cubicTo(px(0.038f), py(0.136f), px(0.025f), py(0.146f), px(0.024f), py(0.160f))
+            lineTo(px(0.027f), py(0.194f))
+            cubicTo(px(0.072f), py(0.208f), px(0.138f), py(0.220f), px(0.168f), py(0.246f))
+            cubicTo(px(0.190f), py(0.270f), px(0.194f), py(0.320f), px(0.202f), py(0.382f))
+            cubicTo(px(0.212f), py(0.436f), px(0.232f), py(0.488f), px(0.248f), py(0.534f))
+            lineTo(px(0.236f), py(0.562f))
+            lineTo(px(0.242f), py(0.574f))
+            lineTo(px(0.254f), py(0.556f))
+            lineTo(px(0.262f), py(0.588f))
+            lineTo(px(0.270f), py(0.586f))
+            lineTo(px(0.268f), py(0.554f))
+            lineTo(px(0.278f), py(0.582f))
+            lineTo(px(0.285f), py(0.578f))
+            lineTo(px(0.278f), py(0.544f))
+            lineTo(px(0.284f), py(0.564f))
+            lineTo(px(0.290f), py(0.558f))
+            lineTo(px(0.274f), py(0.522f))
+            cubicTo(px(0.252f), py(0.474f), px(0.230f), py(0.422f), px(0.218f), py(0.372f))
+            lineTo(px(0.172f), py(0.308f))
+            cubicTo(px(0.148f), py(0.340f), px(0.122f), py(0.386f), px(0.114f), py(0.430f))
+            cubicTo(px(0.108f), py(0.464f), px(0.124f), py(0.494f), px(0.122f), py(0.532f))
+            cubicTo(px(0.120f), py(0.586f), px(0.106f), py(0.654f), px(0.094f), py(0.718f))
+            cubicTo(px(0.084f), py(0.768f), px(0.092f), py(0.824f), px(0.078f), py(0.892f))
+            lineTo(px(0.074f), py(0.946f))
+            cubicTo(px(0.094f), py(0.962f), px(0.108f), py(0.974f), px(0.084f), py(0.980f))
+            lineTo(px(0.052f), py(0.980f))
+            cubicTo(px(0.047f), py(0.962f), px(0.052f), py(0.944f), px(0.055f), py(0.922f))
+            cubicTo(px(0.044f), py(0.838f), px(0.042f), py(0.760f), px(0.048f), py(0.696f))
+            cubicTo(px(0.032f), py(0.624f), px(0.014f), py(0.560f), px(0.004f), py(0.538f))
+            lineTo(px(-0.004f), py(0.538f))
+            cubicTo(px(-0.014f), py(0.560f), px(-0.032f), py(0.624f), px(-0.048f), py(0.696f))
+            cubicTo(px(-0.042f), py(0.760f), px(-0.044f), py(0.838f), px(-0.055f), py(0.922f))
+            cubicTo(px(-0.052f), py(0.944f), px(-0.047f), py(0.962f), px(-0.052f), py(0.980f))
+            lineTo(px(-0.084f), py(0.980f))
+            cubicTo(px(-0.108f), py(0.974f), px(-0.094f), py(0.962f), px(-0.074f), py(0.946f))
+            lineTo(px(-0.078f), py(0.892f))
+            cubicTo(px(-0.092f), py(0.824f), px(-0.084f), py(0.768f), px(-0.094f), py(0.718f))
+            cubicTo(px(-0.106f), py(0.654f), px(-0.120f), py(0.586f), px(-0.122f), py(0.532f))
+            cubicTo(px(-0.124f), py(0.494f), px(-0.108f), py(0.464f), px(-0.114f), py(0.430f))
+            cubicTo(px(-0.122f), py(0.386f), px(-0.148f), py(0.340f), px(-0.172f), py(0.308f))
+            lineTo(px(-0.218f), py(0.372f))
+            cubicTo(px(-0.230f), py(0.422f), px(-0.252f), py(0.474f), px(-0.274f), py(0.522f))
+            lineTo(px(-0.290f), py(0.558f))
+            lineTo(px(-0.284f), py(0.564f))
+            lineTo(px(-0.278f), py(0.544f))
+            lineTo(px(-0.285f), py(0.578f))
+            lineTo(px(-0.278f), py(0.582f))
+            lineTo(px(-0.268f), py(0.554f))
+            lineTo(px(-0.270f), py(0.586f))
+            lineTo(px(-0.262f), py(0.588f))
+            lineTo(px(-0.254f), py(0.556f))
+            lineTo(px(-0.242f), py(0.574f))
+            lineTo(px(-0.236f), py(0.562f))
+            lineTo(px(-0.248f), py(0.534f))
+            cubicTo(px(-0.232f), py(0.488f), px(-0.212f), py(0.436f), px(-0.202f), py(0.382f))
+            cubicTo(px(-0.194f), py(0.320f), px(-0.190f), py(0.270f), px(-0.168f), py(0.246f))
+            cubicTo(px(-0.138f), py(0.220f), px(-0.072f), py(0.208f), px(-0.027f), py(0.194f))
+            lineTo(px(-0.024f), py(0.160f))
+            cubicTo(px(-0.025f), py(0.146f), px(-0.038f), py(0.136f), px(-0.044f), py(0.112f))
+            cubicTo(px(-0.052f), py(0.068f), px(-0.044f), py(0.025f), px(0f), py(0.025f))
             close()
         }
     }
@@ -3371,7 +3392,7 @@ fun CarteMusculaireCanvas(
         val h = size.height
         if (w <= 1f || h <= 1f) return@Canvas
 
-        val u = min(w * 0.72f, h * 0.99f)
+        val u = min(w * 0.68f, h * 0.98f)
         val topY = (h - u) * 0.5f
         val frontCx = w * 0.265f
         val backCx = w * 0.735f
@@ -3380,269 +3401,215 @@ fun CarteMusculaireCanvas(
         fun bpx(nx: Float) = backCx + nx * u
         fun py(ny: Float) = topY + ny * u
 
-        val frontBody = buildAthleticSilhouette(frontCx, topY, u)
-        val backBody = buildAthleticSilhouette(backCx, topY, u)
+        val frontBody = buildGarminBodyOutline(frontCx, topY, u)
+        val backBody = buildGarminBodyOutline(backCx, topY, u)
 
         drawPath(frontBody, color = cBodyFill)
         drawPath(backBody, color = cBodyFill)
 
-        val colTrapFront = muscleColor("trapez", "cou")
-        val colDeltoid = muscleColor("epaule", "delto")
-        val colPec = muscleColor("pector", "pec")
-        val colBicep = muscleColor("bicep", "bras")
-        val colForearm = muscleColor("avant-bras", "poignet", "bras")
+        val colShoulderFront = muscleColor("epaule", "delto", "trapez")
+        val colChest = muscleColor("pector", "pec")
+        val colArmFront = muscleColor("bicep", "avant-bras", "bras")
         val colAbs = muscleColor("abdo", "gainage", "core", "ceinture")
         val colOblique = muscleColor("oblique", "abdo", "gainage", "core")
-        val colHipFlexor = muscleColor("flechisseur", "hanche", "psoas", "adduct")
+        val colGroin = muscleColor("flechisseur", "hanche", "psoas", "adduct")
         val colQuad = muscleColor("quadri", "cuisse", "jambe")
-        val colCalf = muscleColor("mollet", "tibia", "jambe")
+        val colShin = muscleColor("mollet", "tibia", "jambe")
 
         listOf(-1f, 1f).forEach { dir ->
-            drawZone(
+            drawMusclePart(
                 Path().apply {
-                    moveTo(fpx(dir * 0.034f), py(0.194f))
-                    lineTo(fpx(dir * 0.106f), py(0.214f))
-                    lineTo(fpx(dir * 0.086f), py(0.232f))
-                    lineTo(fpx(dir * 0.034f), py(0.218f))
+                    moveTo(fpx(dir * 0.028f), py(0.196f))
+                    cubicTo(fpx(dir * 0.090f), py(0.212f), fpx(dir * 0.148f), py(0.226f), fpx(dir * 0.172f), py(0.258f))
+                    lineTo(fpx(dir * 0.156f), py(0.274f))
+                    cubicTo(fpx(dir * 0.132f), py(0.252f), fpx(dir * 0.088f), py(0.236f), fpx(dir * 0.028f), py(0.224f))
                     close()
                 },
-                colTrapFront
+                colShoulderFront
             )
 
-            drawZone(
+            drawMusclePart(
                 Path().apply {
-                    moveTo(fpx(dir * 0.110f), py(0.215f))
-                    cubicTo(fpx(dir * 0.168f), py(0.230f), fpx(dir * 0.194f), py(0.264f), fpx(dir * 0.188f), py(0.308f))
-                    cubicTo(fpx(dir * 0.164f), py(0.302f), fpx(dir * 0.144f), py(0.272f), fpx(dir * 0.124f), py(0.238f))
+                    moveTo(fpx(dir * 0.004f), py(0.236f))
+                    cubicTo(fpx(dir * 0.064f), py(0.230f), fpx(dir * 0.124f), py(0.244f), fpx(dir * 0.146f), py(0.274f))
+                    cubicTo(fpx(dir * 0.124f), py(0.304f), fpx(dir * 0.076f), py(0.316f), fpx(dir * 0.004f), py(0.312f))
                     close()
                 },
-                colDeltoid
+                colChest
             )
 
-            drawZone(
+            drawMusclePart(
                 Path().apply {
-                    moveTo(fpx(dir * 0.006f), py(0.234f))
-                    cubicTo(fpx(dir * 0.056f), py(0.224f), fpx(dir * 0.106f), py(0.230f), fpx(dir * 0.128f), py(0.254f))
-                    cubicTo(fpx(dir * 0.130f), py(0.292f), fpx(dir * 0.100f), py(0.322f), fpx(dir * 0.056f), py(0.320f))
-                    cubicTo(fpx(dir * 0.020f), py(0.318f), fpx(dir * 0.006f), py(0.300f), fpx(dir * 0.006f), py(0.272f))
+                    moveTo(fpx(dir * 0.174f), py(0.272f))
+                    lineTo(fpx(dir * 0.192f), py(0.310f))
+                    lineTo(fpx(dir * 0.228f), py(0.436f))
+                    lineTo(fpx(dir * 0.208f), py(0.440f))
+                    lineTo(fpx(dir * 0.174f), py(0.318f))
                     close()
                 },
-                colPec
+                colArmFront
             )
 
-            drawZone(
-                Path().apply {
-                    moveTo(fpx(dir * 0.152f), py(0.298f))
-                    lineTo(fpx(dir * 0.192f), py(0.312f))
-                    lineTo(fpx(dir * 0.210f), py(0.382f))
-                    lineTo(fpx(dir * 0.178f), py(0.388f))
-                    close()
-                },
-                colBicep
-            )
-
-            drawZone(
-                Path().apply {
-                    moveTo(fpx(dir * 0.186f), py(0.404f))
-                    lineTo(fpx(dir * 0.218f), py(0.398f))
-                    lineTo(fpx(dir * 0.256f), py(0.512f))
-                    lineTo(fpx(dir * 0.234f), py(0.518f))
-                    close()
-                },
-                colForearm
-            )
-
-            val abRows = listOf(
-                0.330f to 0.376f,
-                0.380f to 0.426f,
-                0.430f to 0.488f
-            )
-            abRows.forEach { (yTop, yBot) ->
-                drawZone(
+            val abLevels = listOf(0.324f to 0.372f, 0.375f to 0.422f, 0.425f to 0.476f)
+            abLevels.forEach { (y1, y2) ->
+                drawMusclePart(
                     Path().apply {
-                        moveTo(fpx(dir * 0.005f), py(yTop))
-                        lineTo(fpx(dir * 0.056f), py(yTop + 0.004f))
-                        lineTo(fpx(dir * 0.054f), py(yBot - 0.004f))
-                        lineTo(fpx(dir * 0.005f), py(yBot))
+                        moveTo(fpx(dir * 0.003f), py(y1))
+                        lineTo(fpx(dir * 0.052f), py(y1 + 0.004f))
+                        lineTo(fpx(dir * 0.048f), py(y2 - 0.004f))
+                        lineTo(fpx(dir * 0.003f), py(y2))
                         close()
                     },
                     colAbs
                 )
             }
 
-            drawZone(
+            drawMusclePart(
                 Path().apply {
-                    moveTo(fpx(dir * 0.060f), py(0.330f))
-                    cubicTo(fpx(dir * 0.104f), py(0.334f), fpx(dir * 0.124f), py(0.360f), fpx(dir * 0.114f), py(0.420f))
-                    lineTo(fpx(dir * 0.112f), py(0.472f))
-                    lineTo(fpx(dir * 0.058f), py(0.464f))
+                    moveTo(fpx(dir * 0.056f), py(0.326f))
+                    cubicTo(fpx(dir * 0.102f), py(0.330f), fpx(dir * 0.126f), py(0.354f), fpx(dir * 0.112f), py(0.416f))
+                    lineTo(fpx(dir * 0.104f), py(0.464f))
+                    lineTo(fpx(dir * 0.054f), py(0.456f))
                     close()
                 },
                 colOblique
             )
 
-            drawZone(
+            drawMusclePart(
                 Path().apply {
-                    moveTo(fpx(dir * 0.058f), py(0.468f))
-                    lineTo(fpx(dir * 0.114f), py(0.478f))
-                    cubicTo(fpx(dir * 0.124f), py(0.514f), fpx(dir * 0.120f), py(0.542f), fpx(dir * 0.102f), py(0.556f))
-                    lineTo(fpx(dir * 0.018f), py(0.520f))
-                    lineTo(fpx(dir * 0.056f), py(0.490f))
+                    moveTo(fpx(dir * 0.054f), py(0.462f))
+                    lineTo(fpx(dir * 0.106f), py(0.470f))
+                    cubicTo(fpx(dir * 0.114f), py(0.506f), fpx(dir * 0.108f), py(0.542f), fpx(dir * 0.094f), py(0.562f))
+                    lineTo(fpx(dir * 0.052f), py(0.586f))
+                    lineTo(fpx(dir * 0.012f), py(0.526f))
+                    lineTo(fpx(dir * 0.050f), py(0.486f))
                     close()
                 },
-                colHipFlexor
+                colGroin
             )
 
-            drawZone(
+            drawMusclePart(
                 Path().apply {
-                    moveTo(fpx(dir * 0.052f), py(0.538f))
-                    cubicTo(fpx(dir * 0.094f), py(0.544f), fpx(dir * 0.114f), py(0.592f), fpx(dir * 0.102f), py(0.664f))
-                    cubicTo(fpx(dir * 0.090f), py(0.702f), fpx(dir * 0.060f), py(0.705f), fpx(dir * 0.048f), py(0.668f))
-                    cubicTo(fpx(dir * 0.038f), py(0.614f), fpx(dir * 0.040f), py(0.562f), fpx(dir * 0.052f), py(0.538f))
+                    moveTo(fpx(dir * 0.078f), py(0.558f))
+                    cubicTo(fpx(dir * 0.106f), py(0.568f), fpx(dir * 0.112f), py(0.624f), fpx(dir * 0.096f), py(0.676f))
+                    cubicTo(fpx(dir * 0.084f), py(0.706f), fpx(dir * 0.062f), py(0.702f), fpx(dir * 0.056f), py(0.668f))
+                    cubicTo(fpx(dir * 0.052f), py(0.618f), fpx(dir * 0.060f), py(0.578f), fpx(dir * 0.078f), py(0.558f))
                     close()
                 },
                 colQuad
             )
 
-            drawZone(
+            drawMusclePart(
                 Path().apply {
-                    moveTo(fpx(dir * 0.056f), py(0.742f))
-                    cubicTo(fpx(dir * 0.088f), py(0.748f), fpx(dir * 0.100f), py(0.796f), fpx(dir * 0.084f), py(0.866f))
-                    lineTo(fpx(dir * 0.058f), py(0.866f))
-                    cubicTo(fpx(dir * 0.046f), py(0.816f), fpx(dir * 0.046f), py(0.768f), fpx(dir * 0.056f), py(0.742f))
+                    moveTo(fpx(dir * 0.058f), py(0.742f))
+                    cubicTo(fpx(dir * 0.084f), py(0.748f), fpx(dir * 0.090f), py(0.802f), fpx(dir * 0.076f), py(0.868f))
+                    lineTo(fpx(dir * 0.056f), py(0.868f))
+                    cubicTo(fpx(dir * 0.048f), py(0.816f), fpx(dir * 0.050f), py(0.768f), fpx(dir * 0.058f), py(0.742f))
                     close()
                 },
-                colCalf
+                colShin
             )
         }
 
-        val colTrapBack = muscleColor("trapez", "dos", "epaule")
-        val colLats = muscleColor("dorsal", "dos")
-        val colTricep = muscleColor("tricep", "bras")
+        val colUpperBack = muscleColor("trapez", "dos", "dorsal", "epaule", "delto")
         val colLowerBack = muscleColor("lombair", "dos", "gainage", "core")
-        val colGlute = muscleColor("fessier", "glute", "hanche")
-        val colHamstring = muscleColor("ischio", "cuisse", "jambe")
+        val colGlutes = muscleColor("fessier", "glute", "hanche")
+        val colHamstrings = muscleColor("ischio", "cuisse", "jambe")
+        val colCalvesBack = muscleColor("mollet", "jambe")
+        val colArmBack = muscleColor("tricep", "avant-bras", "bras")
 
         listOf(-1f, 1f).forEach { dir ->
-            drawZone(
+            drawMusclePart(
                 Path().apply {
-                    moveTo(bpx(dir * 0.004f), py(0.186f))
-                    lineTo(bpx(dir * 0.036f), py(0.190f))
-                    lineTo(bpx(dir * 0.104f), py(0.218f))
-                    lineTo(bpx(dir * 0.064f), py(0.282f))
-                    lineTo(bpx(dir * 0.005f), py(0.352f))
+                    moveTo(bpx(dir * 0.003f), py(0.192f))
+                    lineTo(bpx(dir * 0.032f), py(0.196f))
+                    cubicTo(bpx(dir * 0.088f), py(0.214f), bpx(dir * 0.148f), py(0.228f), bpx(dir * 0.172f), py(0.260f))
+                    cubicTo(bpx(dir * 0.184f), py(0.284f), bpx(dir * 0.188f), py(0.312f), bpx(dir * 0.184f), py(0.326f))
+                    lineTo(bpx(dir * 0.144f), py(0.304f))
+                    lineTo(bpx(dir * 0.122f), py(0.268f))
+                    lineTo(bpx(dir * 0.094f), py(0.310f))
+                    lineTo(bpx(dir * 0.042f), py(0.258f))
+                    lineTo(bpx(dir * 0.003f), py(0.354f))
                     close()
                 },
-                colTrapBack
+                colUpperBack
             )
 
-            drawZone(
+            drawMusclePart(
                 Path().apply {
-                    moveTo(bpx(dir * 0.110f), py(0.218f))
-                    cubicTo(bpx(dir * 0.168f), py(0.234f), bpx(dir * 0.194f), py(0.268f), bpx(dir * 0.188f), py(0.308f))
-                    lineTo(bpx(dir * 0.136f), py(0.292f))
-                    close()
-                },
-                colDeltoid
-            )
-
-            drawZone(
-                Path().apply {
-                    moveTo(bpx(dir * 0.068f), py(0.288f))
-                    lineTo(bpx(dir * 0.132f), py(0.310f))
-                    cubicTo(bpx(dir * 0.124f), py(0.370f), bpx(dir * 0.106f), py(0.410f), bpx(dir * 0.060f), py(0.430f))
-                    lineTo(bpx(dir * 0.014f), py(0.362f))
-                    close()
-                },
-                colLats
-            )
-
-            drawZone(
-                Path().apply {
-                    moveTo(bpx(dir * 0.152f), py(0.300f))
-                    lineTo(bpx(dir * 0.192f), py(0.312f))
-                    lineTo(bpx(dir * 0.210f), py(0.382f))
-                    lineTo(bpx(dir * 0.178f), py(0.388f))
-                    close()
-                },
-                colTricep
-            )
-
-            drawZone(
-                Path().apply {
-                    moveTo(bpx(dir * 0.186f), py(0.404f))
-                    lineTo(bpx(dir * 0.218f), py(0.398f))
-                    lineTo(bpx(dir * 0.256f), py(0.512f))
-                    lineTo(bpx(dir * 0.234f), py(0.518f))
-                    close()
-                },
-                colForearm
-            )
-
-            drawZone(
-                Path().apply {
-                    moveTo(bpx(dir * 0.004f), py(0.368f))
-                    lineTo(bpx(dir * 0.060f), py(0.434f))
-                    lineTo(bpx(dir * 0.086f), py(0.474f))
-                    lineTo(bpx(dir * 0.004f), py(0.488f))
+                    moveTo(bpx(dir * 0.003f), py(0.368f))
+                    lineTo(bpx(dir * 0.056f), py(0.436f))
+                    lineTo(bpx(dir * 0.082f), py(0.476f))
+                    lineTo(bpx(dir * 0.003f), py(0.488f))
                     close()
                 },
                 colLowerBack
             )
 
-            drawZone(
+            drawMusclePart(
                 Path().apply {
-                    moveTo(bpx(dir * 0.006f), py(0.492f))
-                    lineTo(bpx(dir * 0.090f), py(0.478f))
-                    cubicTo(bpx(dir * 0.124f), py(0.512f), bpx(dir * 0.120f), py(0.564f), bpx(dir * 0.086f), py(0.582f))
-                    cubicTo(bpx(dir * 0.048f), py(0.592f), bpx(dir * 0.014f), py(0.572f), bpx(dir * 0.006f), py(0.542f))
+                    moveTo(bpx(dir * 0.004f), py(0.494f))
+                    lineTo(bpx(dir * 0.086f), py(0.480f))
+                    cubicTo(bpx(dir * 0.114f), py(0.514f), bpx(dir * 0.110f), py(0.562f), bpx(dir * 0.078f), py(0.578f))
+                    cubicTo(bpx(dir * 0.044f), py(0.586f), bpx(dir * 0.012f), py(0.568f), bpx(dir * 0.004f), py(0.540f))
                     close()
                 },
-                colGlute
+                colGlutes
             )
 
-            drawZone(
+            drawMusclePart(
                 Path().apply {
-                    moveTo(bpx(dir * 0.030f), py(0.592f))
-                    lineTo(bpx(dir * 0.064f), py(0.592f))
-                    lineTo(bpx(dir * 0.060f), py(0.696f))
-                    lineTo(bpx(dir * 0.036f), py(0.696f))
+                    moveTo(bpx(dir * 0.056f), py(0.584f))
+                    lineTo(bpx(dir * 0.080f), py(0.582f))
+                    lineTo(bpx(dir * 0.076f), py(0.696f))
+                    lineTo(bpx(dir * 0.056f), py(0.696f))
                     close()
                 },
-                colHamstring
+                colHamstrings
             )
-            drawZone(
+            drawMusclePart(
                 Path().apply {
-                    moveTo(bpx(dir * 0.070f), py(0.590f))
-                    lineTo(bpx(dir * 0.104f), py(0.582f))
-                    lineTo(bpx(dir * 0.094f), py(0.694f))
-                    lineTo(bpx(dir * 0.066f), py(0.696f))
+                    moveTo(bpx(dir * 0.084f), py(0.580f))
+                    lineTo(bpx(dir * 0.104f), py(0.572f))
+                    lineTo(bpx(dir * 0.094f), py(0.696f))
+                    lineTo(bpx(dir * 0.080f), py(0.696f))
                     close()
                 },
-                colHamstring
+                colHamstrings
             )
 
-            drawZone(
+            drawMusclePart(
                 Path().apply {
-                    moveTo(bpx(dir * 0.050f), py(0.736f))
-                    cubicTo(bpx(dir * 0.088f), py(0.742f), bpx(dir * 0.102f), py(0.792f), bpx(dir * 0.084f), py(0.860f))
-                    lineTo(bpx(dir * 0.056f), py(0.860f))
-                    cubicTo(bpx(dir * 0.044f), py(0.810f), bpx(dir * 0.044f), py(0.762f), bpx(dir * 0.050f), py(0.736f))
+                    moveTo(bpx(dir * 0.054f), py(0.738f))
+                    cubicTo(bpx(dir * 0.082f), py(0.744f), bpx(dir * 0.090f), py(0.796f), bpx(dir * 0.076f), py(0.862f))
+                    lineTo(bpx(dir * 0.054f), py(0.862f))
+                    cubicTo(bpx(dir * 0.046f), py(0.812f), bpx(dir * 0.048f), py(0.764f), bpx(dir * 0.054f), py(0.738f))
                     close()
                 },
-                colCalf
+                colCalvesBack
+            )
+
+            drawMusclePart(
+                Path().apply {
+                    moveTo(bpx(dir * 0.156f), py(0.316f))
+                    lineTo(bpx(dir * 0.184f), py(0.332f))
+                    lineTo(bpx(dir * 0.206f), py(0.436f))
+                    lineTo(bpx(dir * 0.186f), py(0.440f))
+                    close()
+                },
+                colArmBack
             )
         }
 
         drawPath(
             path = frontBody,
             color = cBodyOutline,
-            style = Stroke(width = 2.0f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+            style = Stroke(width = 1.8f, cap = StrokeCap.Round, join = StrokeJoin.Round)
         )
         drawPath(
             path = backBody,
             color = cBodyOutline,
-            style = Stroke(width = 2.0f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+            style = Stroke(width = 1.8f, cap = StrokeCap.Round, join = StrokeJoin.Round)
         )
     }
 }
