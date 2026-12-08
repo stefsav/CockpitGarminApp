@@ -2959,7 +2959,7 @@ private fun DerniereActiviteSubBox(
                             color = palette.textSecondary
                         )
                     }
-                                        if (showMuscleCard) {
+                     if (showMuscleCard) {
                         Spacer(Modifier.height(6.dp))
                         MuscleMapCard(
                             primaryMuscles = latest.primaryMuscles,
