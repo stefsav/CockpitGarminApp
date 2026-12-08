@@ -3171,8 +3171,36 @@ private fun SuiviParPeriodeSubBox(
 }
 
 @DrawableRes
-private fun resolveMuscleMapRes(context: Context): Int {
+private fun resolveMuscleMapRes(
+    context: Context,
+    primaryMuscles: String,
+    secondaryMuscles: String = ""
+): Int {
+    val norm = Normalizer.normalize(
+        "$primaryMuscles $secondaryMuscles".lowercase(Locale.FRANCE),
+        Normalizer.Form.NFD
+    ).replace("\\p{Mn}+".toRegex(), "")
+
+    val targetName = when {
+        norm.contains("abdo") || norm.contains("gainage") || norm.contains("core") || norm.contains("oblique") ->
+            "carte_musculaire_abdos"
+        norm.contains("pec") || norm.contains("poitrine") || norm.contains("developpe") ->
+            "carte_musculaire_pecs"
+        norm.contains("dos") || norm.contains("dorsal") || norm.contains("trapez") || norm.contains("tirage") || norm.contains("lombair") ->
+            "carte_musculaire_dos"
+        norm.contains("bicep") || norm.contains("tricep") || norm.contains("bras") || norm.contains("epaule") || norm.contains("delto") ->
+            "carte_musculaire_bras"
+        norm.contains("jambe") || norm.contains("cuisse") || norm.contains("quadri") || norm.contains("fessier") || norm.contains("squat") || norm.contains("ischio") || norm.contains("mollet") ->
+            "carte_musculaire_jambes"
+        norm.isNotBlank() ->
+            "carte_musculaire_neutre"
+        else ->
+            "carte_musculaire_neutre"
+    }
+
     val candidates = listOf(
+        targetName,
+        "carte_musculaire_neutre",
         "carte_musculaire_base",
         "carte_musculaire",
         "illu_carte_musculaire",
@@ -3196,7 +3224,9 @@ private fun MuscleMapCard(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    val muscleMapResId = remember { resolveMuscleMapRes(context) }
+    val muscleMapResId = remember(primaryMuscles, secondaryMuscles) {
+        resolveMuscleMapRes(context, primaryMuscles, secondaryMuscles)
+    }
 
     StyledSurfaceCard(
         modifier = modifier.fillMaxWidth(),
@@ -3226,7 +3256,7 @@ private fun MuscleMapCard(
             if (muscleMapResId != 0) {
                 Image(
                     painter = painterResource(id = muscleMapResId),
-                    contentDescription = "Carte musculaire",
+                    contentDescription = "Carte musculaire : $primaryMuscles",
                     contentScale = ContentScale.Fit,
                     modifier = Modifier
                         .fillMaxWidth()
