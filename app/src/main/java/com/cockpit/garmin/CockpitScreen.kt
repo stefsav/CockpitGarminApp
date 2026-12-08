@@ -3295,45 +3295,91 @@ private fun smoothClosedPath(pts: List<Offset>): Path {
     return path
 }
 
-private val bodyRight: Pts = listOf(
-    0f to 0f,
-    0.030f to 0.008f, 0.046f to 0.040f, 0.040f to 0.085f, 0.028f to 0.108f, 0.022f to 0.125f,
-    0.024f to 0.150f,
-    0.070f to 0.172f, 0.118f to 0.186f, 0.140f to 0.205f, 0.145f to 0.250f,
-    0.152f to 0.300f, 0.175f to 0.380f, 0.205f to 0.450f, 0.235f to 0.500f,
-    0.255f to 0.515f, 0.262f to 0.545f, 0.245f to 0.555f, 0.235f to 0.540f, 0.228f to 0.525f,
-    0.205f to 0.490f, 0.178f to 0.430f, 0.150f to 0.370f, 0.130f to 0.310f, 0.112f to 0.275f,
-    0.100f to 0.320f, 0.092f to 0.370f, 0.098f to 0.430f, 0.105f to 0.480f,
-    0.108f to 0.540f, 0.104f to 0.620f, 0.100f to 0.700f, 0.092f to 0.770f, 0.098f to 0.830f,
-    0.090f to 0.900f, 0.085f to 0.950f, 0.100f to 0.985f, 0.095f to 1.000f, 0.060f to 1.000f,
-    0.058f to 0.970f, 0.050f to 0.930f, 0.045f to 0.850f, 0.040f to 0.780f, 0.035f to 0.700f,
-    0.030f to 0.620f, 0.022f to 0.530f, 0.010f to 0.500f,
+private val muscularBodyRight: Pts = listOf(
+    0f to 0.004f,
+    0.032f to 0.012f, 0.048f to 0.044f, 0.042f to 0.088f, 0.030f to 0.110f, 0.025f to 0.126f,
+    0.028f to 0.148f,
+    0.086f to 0.168f, 0.142f to 0.182f, 0.168f to 0.204f, 0.174f to 0.252f,
+    0.180f to 0.305f, 0.204f to 0.382f, 0.232f to 0.452f, 0.258f to 0.502f,
+    0.276f to 0.518f, 0.282f to 0.548f, 0.264f to 0.558f, 0.252f to 0.542f, 0.244f to 0.526f,
+    0.218f to 0.490f, 0.192f to 0.430f, 0.164f to 0.370f, 0.142f to 0.310f, 0.122f to 0.274f,
+    0.110f to 0.320f, 0.104f to 0.372f, 0.112f to 0.432f, 0.120f to 0.484f,
+    0.124f to 0.544f, 0.120f to 0.624f, 0.114f to 0.704f, 0.106f to 0.774f, 0.112f to 0.834f,
+    0.100f to 0.902f, 0.092f to 0.950f, 0.108f to 0.985f, 0.102f to 1.000f, 0.064f to 1.000f,
+    0.062f to 0.970f, 0.054f to 0.930f, 0.048f to 0.850f, 0.044f to 0.780f, 0.038f to 0.700f,
+    0.032f to 0.620f, 0.024f to 0.530f, 0.010f to 0.500f,
     0f to 0.495f
 )
 
-private fun bodyPoints(cx: Float, topY: Float, u: Float): List<Offset> {
-    val right = bodyRight.map { Offset(cx + it.first * u, topY + it.second * u) }
-    val left = bodyRight.drop(1).dropLast(1).reversed()
+private fun muscularBodyPoints(cx: Float, topY: Float, u: Float): List<Offset> {
+    val right = muscularBodyRight.map { Offset(cx + it.first * u, topY + it.second * u) }
+    val left = muscularBodyRight.drop(1).dropLast(1).reversed()
         .map { Offset(cx - it.first * u, topY + it.second * u) }
     return right + left
 }
 
-private val frontDelt: Pts = listOf(0.068f to 0.178f, 0.110f to 0.186f, 0.140f to 0.205f, 0.146f to 0.245f, 0.136f to 0.262f, 0.120f to 0.232f, 0.090f to 0.208f)
-private val frontPec: Pts = listOf(0.004f to 0.205f, 0.050f to 0.200f, 0.095f to 0.214f, 0.112f to 0.236f, 0.100f to 0.272f, 0.060f to 0.290f, 0.004f to 0.282f)
-private val frontUpperArm: Pts = listOf(0.126f to 0.272f, 0.146f to 0.262f, 0.156f to 0.310f, 0.170f to 0.375f, 0.150f to 0.378f, 0.134f to 0.320f)
-private val frontForearm: Pts = listOf(0.152f to 0.388f, 0.172f to 0.388f, 0.200f to 0.450f, 0.222f to 0.500f, 0.205f to 0.500f, 0.185f to 0.460f, 0.160f to 0.415f)
-private val frontOblique: Pts = listOf(0.048f to 0.300f, 0.084f to 0.296f, 0.096f to 0.360f, 0.094f to 0.430f, 0.062f to 0.458f, 0.048f to 0.400f)
-private val frontGroin: Pts = listOf(0.050f to 0.464f, 0.098f to 0.464f, 0.104f to 0.500f, 0.078f to 0.535f, 0.040f to 0.540f, 0.008f to 0.505f, 0.030f to 0.485f)
-private val frontQuad: Pts = listOf(0.060f to 0.545f, 0.090f to 0.560f, 0.100f to 0.620f, 0.092f to 0.680f, 0.070f to 0.700f, 0.048f to 0.670f, 0.040f to 0.600f)
-private val frontShin: Pts = listOf(0.062f to 0.760f, 0.086f to 0.775f, 0.088f to 0.840f, 0.078f to 0.900f, 0.062f to 0.900f, 0.054f to 0.840f)
+private val muscFrontDelt: Pts = listOf(
+    0.078f to 0.174f, 0.134f to 0.182f, 0.166f to 0.204f, 0.172f to 0.248f,
+    0.158f to 0.268f, 0.136f to 0.234f, 0.102f to 0.204f
+)
+private val muscFrontPec: Pts = listOf(
+    0.004f to 0.202f, 0.058f to 0.196f, 0.114f to 0.212f, 0.134f to 0.238f,
+    0.118f to 0.276f, 0.070f to 0.292f, 0.004f to 0.282f
+)
+private val muscFrontUpperArm: Pts = listOf(
+    0.136f to 0.272f, 0.164f to 0.262f, 0.178f to 0.312f, 0.194f to 0.378f,
+    0.168f to 0.382f, 0.148f to 0.322f
+)
+private val muscFrontForearm: Pts = listOf(
+    0.168f to 0.390f, 0.194f to 0.390f, 0.224f to 0.452f, 0.246f to 0.502f,
+    0.226f to 0.502f, 0.202f to 0.460f, 0.176f to 0.416f
+)
+private val muscFrontOblique: Pts = listOf(
+    0.052f to 0.298f, 0.100f to 0.294f, 0.112f to 0.362f, 0.110f to 0.432f,
+    0.072f to 0.460f, 0.052f to 0.400f
+)
+private val muscFrontGroin: Pts = listOf(
+    0.054f to 0.466f, 0.114f to 0.466f, 0.118f to 0.504f, 0.088f to 0.540f,
+    0.044f to 0.544f, 0.008f to 0.506f, 0.032f to 0.486f
+)
+private val muscFrontQuad: Pts = listOf(
+    0.068f to 0.548f, 0.104f to 0.562f, 0.114f to 0.624f, 0.104f to 0.684f,
+    0.078f to 0.704f, 0.052f to 0.672f, 0.044f to 0.602f
+)
+private val muscFrontShin: Pts = listOf(
+    0.068f to 0.762f, 0.098f to 0.776f, 0.100f to 0.842f, 0.086f to 0.902f,
+    0.066f to 0.902f, 0.058f to 0.842f
+)
 
-private val backLat: Pts = listOf(0.040f to 0.270f, 0.075f to 0.222f, 0.110f to 0.262f, 0.100f to 0.330f, 0.062f to 0.360f, 0.040f to 0.340f)
-private val backTrap: Pts = listOf(0.004f to 0.148f, 0.030f to 0.158f, 0.080f to 0.178f, 0.128f to 0.196f, 0.148f to 0.222f, 0.120f to 0.215f, 0.100f to 0.250f, 0.070f to 0.215f, 0.040f to 0.275f, 0.004f to 0.320f)
-private val backRearDelt: Pts = listOf(0.108f to 0.190f, 0.140f to 0.206f, 0.148f to 0.250f, 0.138f to 0.268f, 0.122f to 0.240f)
-private val backLowerBack: Pts = listOf(0.004f to 0.330f, 0.040f to 0.350f, 0.060f to 0.400f, 0.060f to 0.470f, 0.004f to 0.480f)
-private val backGlute: Pts = listOf(0.004f to 0.490f, 0.060f to 0.480f, 0.094f to 0.510f, 0.090f to 0.550f, 0.050f to 0.570f, 0.004f to 0.545f)
-private val backHamstring: Pts = listOf(0.050f to 0.585f, 0.095f to 0.580f, 0.100f to 0.640f, 0.090f to 0.700f, 0.062f to 0.700f, 0.044f to 0.640f)
-private val backCalf: Pts = listOf(0.058f to 0.745f, 0.092f to 0.755f, 0.096f to 0.820f, 0.080f to 0.880f, 0.060f to 0.880f, 0.050f to 0.810f)
+private val muscBackLat: Pts = listOf(
+    0.046f to 0.268f, 0.090f to 0.220f, 0.128f to 0.262f, 0.116f to 0.332f,
+    0.070f to 0.362f, 0.046f to 0.340f
+)
+private val muscBackTrap: Pts = listOf(
+    0.004f to 0.146f, 0.034f to 0.156f, 0.096f to 0.176f, 0.152f to 0.194f,
+    0.172f to 0.222f, 0.140f to 0.214f, 0.116f to 0.252f, 0.082f to 0.214f,
+    0.046f to 0.276f, 0.004f to 0.322f
+)
+private val muscBackRearDelt: Pts = listOf(
+    0.124f to 0.188f, 0.166f to 0.204f, 0.174f to 0.250f, 0.160f to 0.270f,
+    0.138f to 0.240f
+)
+private val muscBackLowerBack: Pts = listOf(
+    0.004f to 0.330f, 0.048f to 0.350f, 0.072f to 0.402f, 0.072f to 0.472f,
+    0.004f to 0.482f
+)
+private val muscBackGlute: Pts = listOf(
+    0.004f to 0.492f, 0.072f to 0.480f, 0.110f to 0.512f, 0.106f to 0.554f,
+    0.058f to 0.574f, 0.004f to 0.548f
+)
+private val muscBackHamstring: Pts = listOf(
+    0.056f to 0.588f, 0.108f to 0.582f, 0.114f to 0.642f, 0.102f to 0.702f,
+    0.070f to 0.702f, 0.048f to 0.642f
+)
+private val muscBackCalf: Pts = listOf(
+    0.064f to 0.746f, 0.104f to 0.756f, 0.108f to 0.822f, 0.090f to 0.882f,
+    0.066f to 0.882f, 0.054f to 0.812f
+)
 
 @Composable
 fun CarteMusculaireCanvas(
@@ -3373,10 +3419,10 @@ fun CarteMusculaireCanvas(
         val h = size.height
         if (w <= 1f || h <= 1f) return@Canvas
 
-        val u = min(h * 0.97f, w * 0.72f)
+        val u = min(h * 0.97f, w * 0.68f)
         val topY = (h - u) * 0.5f
-        val frontCx = w * 0.26f
-        val backCx = w * 0.74f
+        val frontCx = w * 0.255f
+        val backCx = w * 0.745f
         val seamW = max(1.2f, u * 0.006f)
         val outlineW = max(1.2f, u * 0.0045f)
 
@@ -3388,8 +3434,8 @@ fun CarteMusculaireCanvas(
             }
         }
 
-        val frontBody = smoothClosedPath(bodyPoints(frontCx, topY, u))
-        val backBody = smoothClosedPath(bodyPoints(backCx, topY, u))
+        val frontBody = smoothClosedPath(muscularBodyPoints(frontCx, topY, u))
+        val backBody = smoothClosedPath(muscularBodyPoints(backCx, topY, u))
         drawPath(frontBody, cBodyFill)
         drawPath(backBody, cBodyFill)
 
@@ -3403,23 +3449,23 @@ fun CarteMusculaireCanvas(
         val colQuad = muscleColor("quadri", "cuisse", "jambe")
         val colShin = muscleColor("tibia", "mollet", "jambe")
 
-        part(frontCx, colArm, frontUpperArm)
-        part(frontCx, colForearm, frontForearm)
-        part(frontCx, colPec, frontPec)
-        part(frontCx, colShoulder, frontDelt)
-        part(frontCx, colOblique, frontOblique)
-        part(frontCx, colGroin, frontGroin)
-        part(frontCx, colQuad, frontQuad)
-        part(frontCx, colShin, frontShin)
+        part(frontCx, colArm, muscFrontUpperArm)
+        part(frontCx, colForearm, muscFrontForearm)
+        part(frontCx, colPec, muscFrontPec)
+        part(frontCx, colShoulder, muscFrontDelt)
+        part(frontCx, colOblique, muscFrontOblique)
+        part(frontCx, colGroin, muscFrontGroin)
+        part(frontCx, colQuad, muscFrontQuad)
+        part(frontCx, colShin, muscFrontShin)
 
         val rowH = 0.036f
         val rowGap = 0.007f
         for (row in 0 until 4) {
-            val y1 = 0.292f + row * (rowH + rowGap)
+            val y1 = 0.290f + row * (rowH + rowGap)
             val y2 = y1 + rowH
             listOf(-1f, 1f).forEach { dir ->
-                val xa = frontCx + dir * 0.006f * u
-                val xb = frontCx + dir * 0.042f * u
+                val xa = frontCx + dir * 0.005f * u
+                val xb = frontCx + dir * 0.048f * u
                 val rect = RoundRect(
                     left = min(xa, xb),
                     top = topY + y1 * u,
@@ -3442,15 +3488,15 @@ fun CarteMusculaireCanvas(
         val colTriceps = muscleColor("tricep", "bras")
         val colForearmBack = muscleColor("avant-bras", "bras")
 
-        part(backCx, colTriceps, frontUpperArm)
-        part(backCx, colForearmBack, frontForearm)
-        part(backCx, colLat, backLat)
-        part(backCx, colTrap, backRearDelt)
-        part(backCx, colTrap, backTrap)
-        part(backCx, colLower, backLowerBack)
-        part(backCx, colGlute, backGlute)
-        part(backCx, colHam, backHamstring)
-        part(backCx, colCalf, backCalf)
+        part(backCx, colTriceps, muscFrontUpperArm)
+        part(backCx, colForearmBack, muscFrontForearm)
+        part(backCx, colLat, muscBackLat)
+        part(backCx, colTrap, muscBackRearDelt)
+        part(backCx, colTrap, muscBackTrap)
+        part(backCx, colLower, muscBackLowerBack)
+        part(backCx, colGlute, muscBackGlute)
+        part(backCx, colHam, muscBackHamstring)
+        part(backCx, colCalf, muscBackCalf)
 
         drawPath(frontBody, cBodyOutline, style = Stroke(width = outlineW, cap = StrokeCap.Round, join = StrokeJoin.Round))
         drawPath(backBody, cBodyOutline, style = Stroke(width = outlineW, cap = StrokeCap.Round, join = StrokeJoin.Round))
