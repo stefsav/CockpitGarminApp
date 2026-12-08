@@ -1666,16 +1666,16 @@ private fun FeteEtVacancesGroupBox(
                 .padding(10.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Column(
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .then(if (!stackVertically) Modifier.weight(1f) else Modifier),
-                verticalArrangement = Arrangement.spacedBy(3.dp)
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(3.dp)
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -1698,44 +1698,61 @@ private fun FeteEtVacancesGroupBox(
                         )
                     }
 
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    Text(
+                        text = dateDisplay,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontFamily = bodyFontFamily,
+                        color = palette.textMuted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = nameDay,
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontFamily = bodyFontFamily,
+                        fontWeight = FontWeight.SemiBold,
+                        color = palette.textPrimary
+                    )
+                }
+
+                Spacer(Modifier.width(8.dp))
+
+                StyledSurfaceCard(
+                    shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(1.dp, palette.borderColor),
+                    solidColor = palette.deepSubCardBg,
+                    gradient = palette.deepSubCardGradient
+                ) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
                         Text(
                             text = moonPhase.emoji,
-                            fontSize = 14.sp,
+                            fontSize = 30.sp,
                             maxLines = 1,
                             softWrap = false
                         )
                         Text(
-                            text = "${moonPhase.label} • ${moonPhase.illuminationPct}%",
-                            style = MaterialTheme.typography.labelSmall,
+                            text = moonPhase.label,
+                            fontSize = 10.sp,
                             fontFamily = bodyFontFamily,
                             fontWeight = FontWeight.SemiBold,
-                            color = palette.textSecondary,
+                            color = palette.textPrimary,
                             maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis
+                            softWrap = false
+                        )
+                        Text(
+                            text = "${moonPhase.illuminationPct}%",
+                            fontSize = 9.sp,
+                            fontFamily = bodyFontFamily,
+                            color = palette.textMuted,
+                            maxLines = 1,
+                            softWrap = false
                         )
                     }
                 }
-
-                Text(
-                    text = dateDisplay,
-                    style = MaterialTheme.typography.labelSmall,
-                    fontFamily = bodyFontFamily,
-                    color = palette.textMuted,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = nameDay,
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontFamily = bodyFontFamily,
-                    fontWeight = FontWeight.SemiBold,
-                    color = palette.textPrimary
-                )
             }
 
             HorizontalDivider(color = palette.dividerColor)
