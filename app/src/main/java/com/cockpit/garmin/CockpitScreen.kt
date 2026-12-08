@@ -2686,7 +2686,11 @@ private fun SketchDisciplineCard(
     modifier: Modifier = Modifier
 ) {
     val latest = discipline.latestActivity
+    val isStrength = isStrengthDiscipline(discipline.key, discipline.title)
     val hasTrace = trace != null && trace.points.size >= 2
+    val hasMuscles = isStrength && latest != null &&
+        (latest.primaryMuscles.isNotBlank() || latest.secondaryMuscles.isNotBlank())
+    val hasCenterVisual = hasTrace || hasMuscles
 
     StyledSurfaceCard(
         modifier = modifier,
@@ -2747,7 +2751,7 @@ private fun SketchDisciplineCard(
             }
 
             BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-                val useThreeColumnsLandscape = maxWidth >= 680.dp && hasTrace
+                val useThreeColumnsLandscape = maxWidth >= 680.dp && hasCenterVisual
                 val useTwoColumns = maxWidth >= 460.dp
 
                 if (useThreeColumnsLandscape) {
