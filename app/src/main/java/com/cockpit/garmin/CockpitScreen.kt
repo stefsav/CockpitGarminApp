@@ -2875,7 +2875,7 @@ private fun DerniereActiviteSubBox(
     palette: CockpitPalette,
     titleFontFamily: FontFamily,
     bodyFontFamily: FontFamily,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
     showMuscleCard: Boolean = true
 ) {
     StyledSurfaceCard(
