@@ -2765,7 +2765,7 @@ private fun SketchDisciplineCard(
                         DerniereActiviteSubBox(
                             latest = latest,
                             trace = null,
-                            showMuscleCard = false
+                            showMuscleCard = false,
                             routeColor = routeColor,
                             palette = palette,
                             titleFontFamily = titleFontFamily,
