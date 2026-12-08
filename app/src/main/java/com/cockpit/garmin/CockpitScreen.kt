@@ -1603,27 +1603,12 @@ private fun FeteEtVacancesGroupBox(
     dateDisplay: String,
     nameDay: String,
     holidays: String,
-    stackVertically: Boolean = false,
+    stackVertically: Boolean,
     palette: CockpitPalette,
     titleFontFamily: FontFamily,
     bodyFontFamily: FontFamily,
     modifier: Modifier = Modifier
 ) {
-    val topSectionMod = if (stackVertically) {
-        Modifier.fillMaxWidth()
-    } else {
-        Modifier
-            .fillMaxWidth()
-            .weight(1f)
-    }
-    val bottomSectionMod = if (stackVertically) {
-        Modifier.fillMaxWidth()
-    } else {
-        Modifier
-            .fillMaxWidth()
-            .weight(1f)
-    }
-
     StyledSurfaceCard(
         modifier = modifier,
         border = BorderStroke(1.dp, palette.borderColor),
@@ -1637,7 +1622,9 @@ private fun FeteEtVacancesGroupBox(
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Column(
-                modifier = topSectionMod,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(if (!stackVertically) Modifier.weight(1f) else Modifier),
                 verticalArrangement = Arrangement.spacedBy(3.dp)
             ) {
                 Row(
@@ -1680,7 +1667,9 @@ private fun FeteEtVacancesGroupBox(
             HorizontalDivider(color = palette.dividerColor)
 
             Column(
-                modifier = bottomSectionMod,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(if (!stackVertically) Modifier.weight(1f) else Modifier),
                 verticalArrangement = Arrangement.spacedBy(3.dp)
             ) {
                 Row(
