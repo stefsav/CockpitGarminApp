@@ -3030,3 +3030,183 @@ private fun SuiviParPeriodeSubBox(
         }
     }
 }
+@Composable
+fun CarteMusculaireCanvas(
+    musclesPrincipaux: String,
+    musclesSecondaires: String,
+    modifier: Modifier = Modifier
+) {
+    val principauxSet = remember(musclesPrincipaux) {
+        musclesPrincipaux.split(",").map { it.trim().lowercase() }.filter { it.isNotEmpty() }.toSet()
+    }
+    val secondairesSet = remember(musclesSecondaires) {
+        musclesSecondaires.split(",").map { it.trim().lowercase() }.filter { it.isNotEmpty() }.toSet()
+    }
+
+    val couleurPrincipal = Color(0xFFFF5722)
+    val couleurSecondaire = Color(0xFFFFB74D)
+    val couleurNeutre = Color(0xFFE0E0E0)
+
+    fun couleurZone(vararg motsCles: String): Color {
+        val estPrincipal = motsCles.any { k -> principauxSet.any { it.contains(k) } }
+        val estSecondaire = motsCles.any { k -> secondairesSet.any { it.contains(k) } }
+        return when {
+            estPrincipal -> couleurPrincipal
+            estSecondaire -> couleurSecondaire
+            else -> couleurNeutre
+        }
+    }
+
+    Column(modifier = modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier
+                        .size(10.dp)
+                        .background(couleurPrincipal, shape = CircleShape)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("Principaux", style = MaterialTheme.typography.labelSmall)
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier
+                        .size(10.dp)
+                        .background(couleurSecondaire, shape = CircleShape)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("Secondaires", style = MaterialTheme.typography.labelSmall)
+            }
+        }
+
+        Canvas(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(210.dp)
+        ) {
+            val h = size.height
+            val cxFront = size.width * 0.28f
+            val cxBack = size.width * 0.72f
+
+            // Face avant
+            drawCircle(color = Color(0xFFCFD8DC), radius = h * 0.08f, center = Offset(cxFront, h * 0.12f))
+            val cEpaule = couleurZone("épaule", "epaule", "delto")
+            drawCircle(color = cEpaule, radius = h * 0.055f, center = Offset(cxFront - h * 0.14f, h * 0.25f))
+            drawCircle(color = cEpaule, radius = h * 0.055f, center = Offset(cxFront + h * 0.14f, h * 0.25f))
+
+            val cPec = couleurZone("pector", "pec")
+            drawRoundRect(
+                color = cPec,
+                topLeft = Offset(cxFront - h * 0.11f, h * 0.21f),
+                size = Size(h * 0.10f, h * 0.11f),
+                cornerRadius = CornerRadius(12f, 12f)
+            )
+            drawRoundRect(
+                color = cPec,
+                topLeft = Offset(cxFront + h * 0.01f, h * 0.21f),
+                size = Size(h * 0.10f, h * 0.11f),
+                cornerRadius = CornerRadius(12f, 12f)
+            )
+
+            val cAbdo = couleurZone("abdo", "oblique", "gainage", "core")
+            drawRoundRect(
+                color = cAbdo,
+                topLeft = Offset(cxFront - h * 0.085f, h * 0.34f),
+                size = Size(h * 0.17f, h * 0.18f),
+                cornerRadius = CornerRadius(14f, 14f)
+            )
+
+            val cBras = couleurZone("bicep", "trice", "bras", "avant-bras")
+            drawRoundRect(
+                color = cBras,
+                topLeft = Offset(cxFront - h * 0.19f, h * 0.30f),
+                size = Size(h * 0.055f, h * 0.24f),
+                cornerRadius = CornerRadius(12f, 12f)
+            )
+            drawRoundRect(
+                color = cBras,
+                topLeft = Offset(cxFront + h * 0.135f, h * 0.30f),
+                size = Size(h * 0.055f, h * 0.24f),
+                cornerRadius = CornerRadius(12f, 12f)
+            )
+
+            val cQuad = couleurZone("quadri", "cuisse", "jambe", "hanche")
+            drawRoundRect(
+                color = cQuad,
+                topLeft = Offset(cxFront - h * 0.10f, h * 0.54f),
+                size = Size(h * 0.085f, h * 0.22f),
+                cornerRadius = CornerRadius(14f, 14f)
+            )
+            drawRoundRect(
+                color = cQuad,
+                topLeft = Offset(cxFront + h * 0.015f, h * 0.54f),
+                size = Size(h * 0.085f, h * 0.22f),
+                cornerRadius = CornerRadius(14f, 14f)
+            )
+
+            val cMollet = couleurZone("mollet")
+            drawRoundRect(
+                color = cMollet,
+                topLeft = Offset(cxFront - h * 0.09f, h * 0.78f),
+                size = Size(h * 0.07f, h * 0.18f),
+                cornerRadius = CornerRadius(12f, 12f)
+            )
+            drawRoundRect(
+                color = cMollet,
+                topLeft = Offset(cxFront + h * 0.02f, h * 0.78f),
+                size = Size(h * 0.07f, h * 0.18f),
+                cornerRadius = CornerRadius(12f, 12f)
+            )
+
+            // Face arrière
+            drawCircle(color = Color(0xFFCFD8DC), radius = h * 0.08f, center = Offset(cxBack, h * 0.12f))
+            val cDos = couleurZone("dos", "lombair", "trapèz", "trapez")
+            drawRoundRect(
+                color = cDos,
+                topLeft = Offset(cxBack - h * 0.115f, h * 0.21f),
+                size = Size(h * 0.23f, h * 0.29f),
+                cornerRadius = CornerRadius(16f, 16f)
+            )
+
+            val cFessiers = couleurZone("fessier", "glute")
+            drawRoundRect(
+                color = cFessiers,
+                topLeft = Offset(cxBack - h * 0.105f, h * 0.49f),
+                size = Size(h * 0.21f, h * 0.11f),
+                cornerRadius = CornerRadius(14f, 14f)
+            )
+
+            val cIschios = couleurZone("ischio", "jambe", "cuisse")
+            drawRoundRect(
+                color = cIschios,
+                topLeft = Offset(cxBack - h * 0.10f, h * 0.61f),
+                size = Size(h * 0.085f, h * 0.16f),
+                cornerRadius = CornerRadius(12f, 12f)
+            )
+            drawRoundRect(
+                color = cIschios,
+                topLeft = Offset(cxBack + h * 0.015f, h * 0.61f),
+                size = Size(h * 0.085f, h * 0.16f),
+                cornerRadius = CornerRadius(12f, 12f)
+            )
+
+            drawRoundRect(
+                color = cMollet,
+                topLeft = Offset(cxBack - h * 0.09f, h * 0.79f),
+                size = Size(h * 0.07f, h * 0.17f),
+                cornerRadius = CornerRadius(12f, 12f)
+            )
+            drawRoundRect(
+                color = cMollet,
+                topLeft = Offset(cxBack + h * 0.02f, h * 0.79f),
+                size = Size(h * 0.07f, h * 0.17f),
+                cornerRadius = CornerRadius(12f, 12f)
+            )
+        }
+    }
+}
