@@ -149,6 +149,41 @@ private data class MapOverlayBundle(
     val tiles: List<LoadedMapTile>
 )
 
+private data class MoonPhaseInfo(
+    val emoji: String,
+    val label: String,
+    val illuminationPct: Int
+)
+
+private fun computeMoonPhaseForDate(date: LocalDate = LocalDate.now()): MoonPhaseInfo {
+    val synodicMonth = 29.53058867
+    val julianDay = date.toEpochDay() + 2440587.5 + 0.5
+    val daysSinceNew = julianDay - 2451550.26
+    val cyclePos = (((daysSinceNew % synodicMonth) + synodicMonth) % synodicMonth)
+    val phaseFraction = cyclePos / synodicMonth
+    val illumination = (((1.0 - cos(2.0 * Math.PI * phaseFraction)) / 2.0) * 100.0)
+        .roundToInt()
+        .coerceIn(0, 100)
+
+    val (emoji, label) = when {
+        cyclePos < 1.85 -> "🌑" to "Nouvelle lune"
+        cyclePos < 5.54 -> "🌒" to "Premier croissant"
+        cyclePos < 9.23 -> "🌓" to "Premier quartier"
+        cyclePos < 12.92 -> "🌔" to "Gibbeuse croissante"
+        cyclePos < 16.61 -> "🌕" to "Pleine lune"
+        cyclePos < 20.30 -> "🌖" to "Gibbeuse décroissante"
+        cyclePos < 23.99 -> "🌗" to "Dernier quartier"
+        cyclePos < 27.68 -> "🌘" to "Dernier croissant"
+        else -> "🌑" to "Nouvelle lune"
+    }
+
+    return MoonPhaseInfo(
+        emoji = emoji,
+        label = label,
+        illuminationPct = illumination
+    )
+}
+
 @FontRes
 private fun resolveTitleFontRes(context: Context): Int {
     val candidates = listOf(
@@ -1612,6 +1647,13 @@ private fun FeteEtVacancesGroupBox(
     bodyFontFamily: FontFamily,
     modifier: Modifier = Modifier
 ) {
+    val targetDate = remember(dateDisplay) {
+        parseFlexibleLocalDate(dateDisplay) ?: LocalDate.now()
+    }
+    val moonPhase = remember(targetDate) {
+        computeMoonPhaseForDate(targetDate)
+    }
+
     StyledSurfaceCard(
         modifier = modifier,
         border = BorderStroke(1.dp, palette.borderColor),
@@ -1631,25 +1673,54 @@ private fun FeteEtVacancesGroupBox(
                 verticalArrangement = Arrangement.spacedBy(3.dp)
             ) {
                 Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Star,
-                        contentDescription = null,
-                        tint = palette.accentPurple,
-                        modifier = Modifier.size(15.dp)
-                    )
-                    Text(
-                        text = "FÊTE",
-                        style = MaterialTheme.typography.labelMedium,
-                        fontFamily = titleFontFamily,
-                        fontWeight = FontWeight.Bold,
-                        color = palette.accentPurple,
-                        maxLines = 1,
-                        softWrap = false
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Star,
+                            contentDescription = null,
+                            tint = palette.accentPurple,
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Text(
+                            text = "FÊTE",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontFamily = titleFontFamily,
+                            fontWeight = FontWeight.Bold,
+                            color = palette.accentPurple,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            text = moonPhase.emoji,
+                            fontSize = 14.sp,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                        Text(
+                            text = "${moonPhase.label} • ${moonPhase.illuminationPct}%",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontFamily = bodyFontFamily,
+                            fontWeight = FontWeight.SemiBold,
+                            color = palette.textSecondary,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
+
                 Text(
                     text = dateDisplay,
                     style = MaterialTheme.typography.labelSmall,
