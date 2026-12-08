@@ -2824,7 +2824,7 @@ private fun SketchDisciplineCard(
                                 palette = palette,
                                 titleFontFamily = titleFontFamily,
                                 bodyFontFamily = bodyFontFamily,
-                                mapHeight = 245.dp,
+                                mapHeight = 250.dp,
                                 modifier = Modifier
                                     .weight(1.15f)
                                     .fillMaxHeight()
@@ -3016,7 +3016,7 @@ private fun DerniereActiviteSubBox(
                             palette = palette,
                             titleFontFamily = titleFontFamily,
                             bodyFontFamily = bodyFontFamily,
-                            mapHeight = 235.dp
+                            mapHeight = 250.dp
                         )
                     }
                 }
@@ -3096,8 +3096,7 @@ private fun SuiviParPeriodeSubBox(
                             fontFamily = bodyFontFamily,
                             fontWeight = FontWeight.Bold,
                             color = palette.textSecondary,
-                            maxLines = 1,
-                            softWrap = false
+                            maxLines = 2
                         )
                         if (total.subLabel.isNotBlank()) {
                             Text(
@@ -3105,8 +3104,7 @@ private fun SuiviParPeriodeSubBox(
                                 style = MaterialTheme.typography.labelSmall,
                                 fontFamily = bodyFontFamily,
                                 color = palette.textMuted,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                                maxLines = 2
                             )
                         }
                     }
@@ -3148,7 +3146,7 @@ private fun MuscleMapCard(
     palette: CockpitPalette,
     titleFontFamily: FontFamily,
     bodyFontFamily: FontFamily,
-    mapHeight: Dp = 240.dp,
+    mapHeight: Dp = 250.dp,
     modifier: Modifier = Modifier
 ) {
     StyledSurfaceCard(
@@ -3164,21 +3162,17 @@ private fun MuscleMapCard(
             verticalArrangement = Arrangement.spacedBy(6.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "Carte musculaire",
-                    style = MaterialTheme.typography.labelSmall,
-                    fontFamily = titleFontFamily,
-                    fontWeight = FontWeight.SemiBold,
-                    color = palette.textSecondary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
+            Text(
+                text = "Carte musculaire",
+                style = MaterialTheme.typography.labelSmall,
+                fontFamily = titleFontFamily,
+                fontWeight = FontWeight.SemiBold,
+                color = palette.textSecondary,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.fillMaxWidth()
+            )
 
             CarteMusculaireCanvas(
                 musclesPrincipaux = primaryMuscles,
@@ -3195,7 +3189,7 @@ private fun MuscleMapCard(
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -3209,7 +3203,9 @@ private fun MuscleMapCard(
                             text = "Muscles principaux",
                             fontSize = 10.sp,
                             fontFamily = bodyFontFamily,
-                            color = palette.textPrimary
+                            color = palette.textPrimary,
+                            maxLines = 1,
+                            softWrap = false
                         )
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -3223,7 +3219,9 @@ private fun MuscleMapCard(
                             text = "Muscles secondaires",
                             fontSize = 10.sp,
                             fontFamily = bodyFontFamily,
-                            color = palette.textPrimary
+                            color = palette.textPrimary,
+                            maxLines = 1,
+                            softWrap = false
                         )
                     }
                 }
@@ -3238,7 +3236,9 @@ private fun MuscleMapCard(
                         text = "Muscles non ciblés",
                         fontSize = 10.sp,
                         fontFamily = bodyFontFamily,
-                        color = palette.textMuted
+                        color = palette.textMuted,
+                        maxLines = 1,
+                        softWrap = false
                     )
                 }
             }
@@ -3264,10 +3264,10 @@ fun CarteMusculaireCanvas(
 
     val cPrimary = Color(0xFFF4242C)
     val cSecondary = Color(0xFFFACC15)
-    val cUntargeted = if (isDark) Color(0xFF3E3E44) else Color(0xFF94A3B8)
-    val cBodyFill = if (isDark) Color(0xFF17171A) else Color(0xFFE2E8F0)
-    val cBodyOutline = if (isDark) Color(0xFF9E9EA6) else Color(0xFF334155)
-    val cSeam = if (isDark) Color(0xFF111114) else Color(0xFFCBD5E1)
+    val cUntargeted = if (isDark) Color(0xFF43434A) else Color(0xFF94A3B8)
+    val cBodyFill = if (isDark) Color(0xFF151518) else Color(0xFFE2E8F0)
+    val cBodyOutline = if (isDark) Color(0xFFB4B4BC) else Color(0xFF334155)
+    val cSeam = if (isDark) Color(0xFF141417) else Color(0xFFCBD5E1)
 
     fun muscleColor(vararg keywords: String): Color {
         val isMain = keywords.any { k -> principauxNorm.contains(k) }
@@ -3284,55 +3284,55 @@ fun CarteMusculaireCanvas(
         drawPath(
             path = path,
             color = cSeam,
-            style = Stroke(width = 1.6f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+            style = Stroke(width = 1.8f, cap = StrokeCap.Round, join = StrokeJoin.Round)
         )
     }
 
-    fun buildBodySilhouette(cx: Float, topY: Float, u: Float): Path {
+    fun buildAthleticSilhouette(cx: Float, topY: Float, u: Float): Path {
         fun px(nx: Float) = cx + nx * u
         fun py(ny: Float) = topY + ny * u
 
         return Path().apply {
-            moveTo(px(0f), py(0.02f))
-            cubicTo(px(0.068f), py(0.02f), px(0.075f), py(0.075f), px(0.062f), py(0.118f))
-            cubicTo(px(0.052f), py(0.145f), px(0.036f), py(0.155f), px(0.036f), py(0.165f))
-            lineTo(px(0.042f), py(0.195f))
-            cubicTo(px(0.085f), py(0.205f), px(0.145f), py(0.215f), px(0.185f), py(0.242f))
-            cubicTo(px(0.215f), py(0.268f), px(0.222f), py(0.315f), px(0.232f), py(0.375f))
-            cubicTo(px(0.245f), py(0.425f), px(0.268f), py(0.475f), px(0.285f), py(0.525f))
-            cubicTo(px(0.305f), py(0.555f), px(0.312f), py(0.588f), px(0.292f), py(0.598f))
-            cubicTo(px(0.275f), py(0.602f), px(0.262f), py(0.575f), px(0.255f), py(0.542f))
-            cubicTo(px(0.232f), py(0.485f), px(0.205f), py(0.435f), px(0.185f), py(0.382f))
-            lineTo(px(0.152f), py(0.325f))
-            cubicTo(px(0.142f), py(0.385f), px(0.125f), py(0.435f), px(0.132f), py(0.485f))
-            cubicTo(px(0.148f), py(0.535f), px(0.152f), py(0.585f), px(0.138f), py(0.655f))
-            cubicTo(px(0.122f), py(0.715f), px(0.125f), py(0.785f), px(0.105f), py(0.865f))
-            lineTo(px(0.095f), py(0.935f))
-            cubicTo(px(0.112f), py(0.955f), px(0.122f), py(0.972f), px(0.092f), py(0.978f))
-            lineTo(px(0.055f), py(0.975f))
-            cubicTo(px(0.048f), py(0.955f), px(0.055f), py(0.935f), px(0.058f), py(0.915f))
-            cubicTo(px(0.045f), py(0.835f), px(0.042f), py(0.755f), px(0.048f), py(0.695f))
-            cubicTo(px(0.032f), py(0.625f), px(0.018f), py(0.565f), px(0.008f), py(0.535f))
-            lineTo(px(-0.008f), py(0.535f))
-            cubicTo(px(-0.018f), py(0.565f), px(-0.032f), py(0.625f), px(-0.048f), py(0.695f))
-            cubicTo(px(-0.042f), py(0.755f), px(-0.045f), py(0.835f), px(-0.058f), py(0.915f))
-            cubicTo(px(-0.055f), py(0.935f), px(-0.048f), py(0.955f), px(-0.055f), py(0.975f))
-            lineTo(px(-0.092f), py(0.978f))
-            cubicTo(px(-0.122f), py(0.972f), px(-0.112f), py(0.955f), px(-0.095f), py(0.935f))
-            lineTo(px(-0.105f), py(0.865f))
-            cubicTo(px(-0.125f), py(0.785f), px(-0.122f), py(0.715f), px(-0.138f), py(0.655f))
-            cubicTo(px(-0.152f), py(0.585f), px(-0.148f), py(0.535f), px(-0.132f), py(0.485f))
-            cubicTo(px(-0.125f), py(0.435f), px(-0.142f), py(0.385f), px(-0.152f), py(0.325f))
-            lineTo(px(-0.185f), py(0.382f))
-            cubicTo(px(-0.205f), py(0.435f), px(-0.232f), py(0.485f), px(-0.255f), py(0.542f))
-            cubicTo(px(-0.262f), py(0.575f), px(-0.275f), py(0.602f), px(-0.292f), py(0.598f))
-            cubicTo(px(-0.312f), py(0.588f), px(-0.305f), py(0.555f), px(-0.285f), py(0.525f))
-            cubicTo(px(-0.268f), py(0.475f), px(-0.245f), py(0.425f), px(-0.232f), py(0.375f))
-            cubicTo(px(-0.222f), py(0.315f), px(-0.215f), py(0.268f), px(-0.185f), py(0.242f))
-            cubicTo(px(-0.145f), py(0.215f), px(-0.085f), py(0.205f), px(-0.042f), py(0.195f))
-            lineTo(px(-0.036f), py(0.165f))
-            cubicTo(px(-0.036f), py(0.155f), px(-0.052f), py(0.145f), px(-0.062f), py(0.118f))
-            cubicTo(px(-0.075f), py(0.075f), px(-0.068f), py(0.02f), px(0f), py(0.02f))
+            moveTo(px(0f), py(0.022f))
+            cubicTo(px(0.052f), py(0.022f), px(0.062f), py(0.068f), px(0.052f), py(0.112f))
+            cubicTo(px(0.045f), py(0.138f), px(0.030f), py(0.148f), px(0.028f), py(0.158f))
+            lineTo(px(0.032f), py(0.192f))
+            cubicTo(px(0.078f), py(0.204f), px(0.142f), py(0.214f), px(0.178f), py(0.238f))
+            cubicTo(px(0.204f), py(0.260f), px(0.208f), py(0.308f), px(0.216f), py(0.368f))
+            cubicTo(px(0.226f), py(0.422f), px(0.246f), py(0.478f), px(0.264f), py(0.526f))
+            cubicTo(px(0.282f), py(0.556f), px(0.286f), py(0.588f), px(0.268f), py(0.598f))
+            cubicTo(px(0.252f), py(0.602f), px(0.244f), py(0.576f), px(0.238f), py(0.542f))
+            cubicTo(px(0.218f), py(0.486f), px(0.194f), py(0.432f), px(0.176f), py(0.376f))
+            lineTo(px(0.144f), py(0.322f))
+            cubicTo(px(0.132f), py(0.382f), px(0.116f), py(0.432f), px(0.124f), py(0.482f))
+            cubicTo(px(0.138f), py(0.532f), px(0.140f), py(0.586f), px(0.124f), py(0.662f))
+            cubicTo(px(0.108f), py(0.722f), px(0.112f), py(0.792f), px(0.094f), py(0.872f))
+            lineTo(px(0.086f), py(0.938f))
+            cubicTo(px(0.106f), py(0.956f), px(0.118f), py(0.972f), px(0.088f), py(0.978f))
+            lineTo(px(0.052f), py(0.976f))
+            cubicTo(px(0.046f), py(0.956f), px(0.052f), py(0.936f), px(0.055f), py(0.916f))
+            cubicTo(px(0.044f), py(0.836f), px(0.042f), py(0.756f), px(0.048f), py(0.696f))
+            cubicTo(px(0.032f), py(0.624f), px(0.016f), py(0.562f), px(0.006f), py(0.534f))
+            lineTo(px(-0.006f), py(0.534f))
+            cubicTo(px(-0.016f), py(0.562f), px(-0.032f), py(0.624f), px(-0.048f), py(0.696f))
+            cubicTo(px(-0.042f), py(0.756f), px(-0.044f), py(0.836f), px(-0.055f), py(0.916f))
+            cubicTo(px(-0.052f), py(0.936f), px(-0.046f), py(0.956f), px(-0.052f), py(0.976f))
+            lineTo(px(-0.088f), py(0.978f))
+            cubicTo(px(-0.118f), py(0.972f), px(-0.106f), py(0.956f), px(-0.086f), py(0.938f))
+            lineTo(px(-0.094f), py(0.872f))
+            cubicTo(px(-0.112f), py(0.792f), px(-0.108f), py(0.722f), px(-0.124f), py(0.662f))
+            cubicTo(px(-0.140f), py(0.586f), px(-0.138f), py(0.532f), px(-0.124f), py(0.482f))
+            cubicTo(px(-0.116f), py(0.432f), px(-0.132f), py(0.382f), px(-0.144f), py(0.322f))
+            lineTo(px(-0.176f), py(0.376f))
+            cubicTo(px(-0.194f), py(0.432f), px(-0.218f), py(0.486f), px(-0.238f), py(0.542f))
+            cubicTo(px(-0.244f), py(0.576f), px(-0.252f), py(0.602f), px(-0.268f), py(0.598f))
+            cubicTo(px(-0.286f), py(0.588f), px(-0.282f), py(0.556f), px(-0.264f), py(0.526f))
+            cubicTo(px(-0.246f), py(0.478f), px(-0.226f), py(0.422f), px(-0.216f), py(0.368f))
+            cubicTo(px(-0.208f), py(0.308f), px(-0.204f), py(0.260f), px(-0.178f), py(0.238f))
+            cubicTo(px(-0.142f), py(0.214f), px(-0.078f), py(0.204f), px(-0.032f), py(0.192f))
+            lineTo(px(-0.028f), py(0.158f))
+            cubicTo(px(-0.030f), py(0.148f), px(-0.045f), py(0.138f), px(-0.052f), py(0.112f))
+            cubicTo(px(-0.062f), py(0.068f), px(-0.052f), py(0.022f), px(0f), py(0.022f))
             close()
         }
     }
@@ -3342,17 +3342,17 @@ fun CarteMusculaireCanvas(
         val h = size.height
         if (w <= 1f || h <= 1f) return@Canvas
 
-        val u = min(w * 0.68f, h * 0.98f)
+        val u = min(w * 0.72f, h * 0.99f)
         val topY = (h - u) * 0.5f
-        val frontCx = w * 0.27f
-        val backCx = w * 0.73f
+        val frontCx = w * 0.265f
+        val backCx = w * 0.735f
 
         fun fpx(nx: Float) = frontCx + nx * u
         fun bpx(nx: Float) = backCx + nx * u
         fun py(ny: Float) = topY + ny * u
 
-        val frontBody = buildBodySilhouette(frontCx, topY, u)
-        val backBody = buildBodySilhouette(backCx, topY, u)
+        val frontBody = buildAthleticSilhouette(frontCx, topY, u)
+        val backBody = buildAthleticSilhouette(backCx, topY, u)
 
         drawPath(frontBody, color = cBodyFill)
         drawPath(backBody, color = cBodyFill)
@@ -3371,10 +3371,10 @@ fun CarteMusculaireCanvas(
         listOf(-1f, 1f).forEach { dir ->
             drawZone(
                 Path().apply {
-                    moveTo(fpx(dir * 0.044f), py(0.195f))
-                    lineTo(fpx(dir * 0.118f), py(0.218f))
-                    lineTo(fpx(dir * 0.095f), py(0.236f))
-                    lineTo(fpx(dir * 0.042f), py(0.222f))
+                    moveTo(fpx(dir * 0.034f), py(0.194f))
+                    lineTo(fpx(dir * 0.106f), py(0.214f))
+                    lineTo(fpx(dir * 0.086f), py(0.232f))
+                    lineTo(fpx(dir * 0.034f), py(0.218f))
                     close()
                 },
                 colTrapFront
@@ -3382,9 +3382,9 @@ fun CarteMusculaireCanvas(
 
             drawZone(
                 Path().apply {
-                    moveTo(fpx(dir * 0.122f), py(0.218f))
-                    cubicTo(fpx(dir * 0.185f), py(0.235f), fpx(dir * 0.212f), py(0.268f), fpx(dir * 0.205f), py(0.312f))
-                    cubicTo(fpx(dir * 0.178f), py(0.305f), fpx(dir * 0.155f), py(0.275f), fpx(dir * 0.135f), py(0.242f))
+                    moveTo(fpx(dir * 0.110f), py(0.215f))
+                    cubicTo(fpx(dir * 0.168f), py(0.230f), fpx(dir * 0.194f), py(0.264f), fpx(dir * 0.188f), py(0.308f))
+                    cubicTo(fpx(dir * 0.164f), py(0.302f), fpx(dir * 0.144f), py(0.272f), fpx(dir * 0.124f), py(0.238f))
                     close()
                 },
                 colDeltoid
@@ -3392,10 +3392,10 @@ fun CarteMusculaireCanvas(
 
             drawZone(
                 Path().apply {
-                    moveTo(fpx(dir * 0.008f), py(0.238f))
-                    cubicTo(fpx(dir * 0.065f), py(0.228f), fpx(dir * 0.118f), py(0.235f), fpx(dir * 0.142f), py(0.258f))
-                    cubicTo(fpx(dir * 0.145f), py(0.298f), fpx(dir * 0.112f), py(0.328f), fpx(dir * 0.065f), py(0.326f))
-                    cubicTo(fpx(dir * 0.025f), py(0.324f), fpx(dir * 0.008f), py(0.305f), fpx(dir * 0.008f), py(0.275f))
+                    moveTo(fpx(dir * 0.006f), py(0.234f))
+                    cubicTo(fpx(dir * 0.056f), py(0.224f), fpx(dir * 0.106f), py(0.230f), fpx(dir * 0.128f), py(0.254f))
+                    cubicTo(fpx(dir * 0.130f), py(0.292f), fpx(dir * 0.100f), py(0.322f), fpx(dir * 0.056f), py(0.320f))
+                    cubicTo(fpx(dir * 0.020f), py(0.318f), fpx(dir * 0.006f), py(0.300f), fpx(dir * 0.006f), py(0.272f))
                     close()
                 },
                 colPec
@@ -3403,10 +3403,10 @@ fun CarteMusculaireCanvas(
 
             drawZone(
                 Path().apply {
-                    moveTo(fpx(dir * 0.165f), py(0.302f))
-                    lineTo(fpx(dir * 0.208f), py(0.318f))
-                    lineTo(fpx(dir * 0.228f), py(0.388f))
-                    lineTo(fpx(dir * 0.192f), py(0.395f))
+                    moveTo(fpx(dir * 0.152f), py(0.298f))
+                    lineTo(fpx(dir * 0.192f), py(0.312f))
+                    lineTo(fpx(dir * 0.210f), py(0.382f))
+                    lineTo(fpx(dir * 0.178f), py(0.388f))
                     close()
                 },
                 colBicep
@@ -3414,27 +3414,27 @@ fun CarteMusculaireCanvas(
 
             drawZone(
                 Path().apply {
-                    moveTo(fpx(dir * 0.202f), py(0.412f))
-                    lineTo(fpx(dir * 0.236f), py(0.405f))
-                    lineTo(fpx(dir * 0.276f), py(0.515f))
-                    lineTo(fpx(dir * 0.252f), py(0.522f))
+                    moveTo(fpx(dir * 0.186f), py(0.404f))
+                    lineTo(fpx(dir * 0.218f), py(0.398f))
+                    lineTo(fpx(dir * 0.256f), py(0.512f))
+                    lineTo(fpx(dir * 0.234f), py(0.518f))
                     close()
                 },
                 colForearm
             )
 
             val abRows = listOf(
-                0.335f to 0.382f,
-                0.386f to 0.432f,
-                0.436f to 0.495f
+                0.330f to 0.376f,
+                0.380f to 0.426f,
+                0.430f to 0.488f
             )
             abRows.forEach { (yTop, yBot) ->
                 drawZone(
                     Path().apply {
-                        moveTo(fpx(dir * 0.006f), py(yTop))
-                        lineTo(fpx(dir * 0.064f), py(yTop + 0.004f))
-                        lineTo(fpx(dir * 0.062f), py(yBot - 0.004f))
-                        lineTo(fpx(dir * 0.006f), py(yBot))
+                        moveTo(fpx(dir * 0.005f), py(yTop))
+                        lineTo(fpx(dir * 0.056f), py(yTop + 0.004f))
+                        lineTo(fpx(dir * 0.054f), py(yBot - 0.004f))
+                        lineTo(fpx(dir * 0.005f), py(yBot))
                         close()
                     },
                     colAbs
@@ -3443,10 +3443,10 @@ fun CarteMusculaireCanvas(
 
             drawZone(
                 Path().apply {
-                    moveTo(fpx(dir * 0.068f), py(0.335f))
-                    cubicTo(fpx(dir * 0.115f), py(0.338f), fpx(dir * 0.138f), py(0.365f), fpx(dir * 0.128f), py(0.425f))
-                    lineTo(fpx(dir * 0.125f), py(0.478f))
-                    lineTo(fpx(dir * 0.066f), py(0.468f))
+                    moveTo(fpx(dir * 0.060f), py(0.330f))
+                    cubicTo(fpx(dir * 0.104f), py(0.334f), fpx(dir * 0.124f), py(0.360f), fpx(dir * 0.114f), py(0.420f))
+                    lineTo(fpx(dir * 0.112f), py(0.472f))
+                    lineTo(fpx(dir * 0.058f), py(0.464f))
                     close()
                 },
                 colOblique
@@ -3454,11 +3454,11 @@ fun CarteMusculaireCanvas(
 
             drawZone(
                 Path().apply {
-                    moveTo(fpx(dir * 0.066f), py(0.472f))
-                    lineTo(fpx(dir * 0.128f), py(0.482f))
-                    cubicTo(fpx(dir * 0.138f), py(0.518f), fpx(dir * 0.135f), py(0.548f), fpx(dir * 0.115f), py(0.562f))
-                    lineTo(fpx(dir * 0.022f), py(0.525f))
-                    lineTo(fpx(dir * 0.064f), py(0.495f))
+                    moveTo(fpx(dir * 0.058f), py(0.468f))
+                    lineTo(fpx(dir * 0.114f), py(0.478f))
+                    cubicTo(fpx(dir * 0.124f), py(0.514f), fpx(dir * 0.120f), py(0.542f), fpx(dir * 0.102f), py(0.556f))
+                    lineTo(fpx(dir * 0.018f), py(0.520f))
+                    lineTo(fpx(dir * 0.056f), py(0.490f))
                     close()
                 },
                 colHipFlexor
@@ -3466,10 +3466,10 @@ fun CarteMusculaireCanvas(
 
             drawZone(
                 Path().apply {
-                    moveTo(fpx(dir * 0.058f), py(0.542f))
-                    cubicTo(fpx(dir * 0.105f), py(0.548f), fpx(dir * 0.128f), py(0.595f), fpx(dir * 0.116f), py(0.665f))
-                    cubicTo(fpx(dir * 0.102f), py(0.702f), fpx(dir * 0.068f), py(0.705f), fpx(dir * 0.054f), py(0.668f))
-                    cubicTo(fpx(dir * 0.044f), py(0.615f), fpx(dir * 0.046f), py(0.565f), fpx(dir * 0.058f), py(0.542f))
+                    moveTo(fpx(dir * 0.052f), py(0.538f))
+                    cubicTo(fpx(dir * 0.094f), py(0.544f), fpx(dir * 0.114f), py(0.592f), fpx(dir * 0.102f), py(0.664f))
+                    cubicTo(fpx(dir * 0.090f), py(0.702f), fpx(dir * 0.060f), py(0.705f), fpx(dir * 0.048f), py(0.668f))
+                    cubicTo(fpx(dir * 0.038f), py(0.614f), fpx(dir * 0.040f), py(0.562f), fpx(dir * 0.052f), py(0.538f))
                     close()
                 },
                 colQuad
@@ -3477,10 +3477,10 @@ fun CarteMusculaireCanvas(
 
             drawZone(
                 Path().apply {
-                    moveTo(fpx(dir * 0.062f), py(0.742f))
-                    cubicTo(fpx(dir * 0.098f), py(0.748f), fpx(dir * 0.112f), py(0.795f), fpx(dir * 0.094f), py(0.865f))
-                    lineTo(fpx(dir * 0.064f), py(0.865f))
-                    cubicTo(fpx(dir * 0.052f), py(0.815f), fpx(dir * 0.052f), py(0.768f), fpx(dir * 0.062f), py(0.742f))
+                    moveTo(fpx(dir * 0.056f), py(0.742f))
+                    cubicTo(fpx(dir * 0.088f), py(0.748f), fpx(dir * 0.100f), py(0.796f), fpx(dir * 0.084f), py(0.866f))
+                    lineTo(fpx(dir * 0.058f), py(0.866f))
+                    cubicTo(fpx(dir * 0.046f), py(0.816f), fpx(dir * 0.046f), py(0.768f), fpx(dir * 0.056f), py(0.742f))
                     close()
                 },
                 colCalf
@@ -3497,11 +3497,11 @@ fun CarteMusculaireCanvas(
         listOf(-1f, 1f).forEach { dir ->
             drawZone(
                 Path().apply {
-                    moveTo(bpx(dir * 0.004f), py(0.188f))
-                    lineTo(bpx(dir * 0.042f), py(0.192f))
-                    lineTo(bpx(dir * 0.115f), py(0.222f))
-                    lineTo(bpx(dir * 0.072f), py(0.285f))
-                    lineTo(bpx(dir * 0.006f), py(0.355f))
+                    moveTo(bpx(dir * 0.004f), py(0.186f))
+                    lineTo(bpx(dir * 0.036f), py(0.190f))
+                    lineTo(bpx(dir * 0.104f), py(0.218f))
+                    lineTo(bpx(dir * 0.064f), py(0.282f))
+                    lineTo(bpx(dir * 0.005f), py(0.352f))
                     close()
                 },
                 colTrapBack
@@ -3509,9 +3509,9 @@ fun CarteMusculaireCanvas(
 
             drawZone(
                 Path().apply {
-                    moveTo(bpx(dir * 0.122f), py(0.222f))
-                    cubicTo(bpx(dir * 0.185f), py(0.238f), fpx(dir * 0.212f) - frontCx + backCx, py(0.272f), bpx(dir * 0.205f), py(0.312f))
-                    lineTo(bpx(dir * 0.148f), py(0.295f))
+                    moveTo(bpx(dir * 0.110f), py(0.218f))
+                    cubicTo(bpx(dir * 0.168f), py(0.234f), bpx(dir * 0.194f), py(0.268f), bpx(dir * 0.188f), py(0.308f))
+                    lineTo(bpx(dir * 0.136f), py(0.292f))
                     close()
                 },
                 colDeltoid
@@ -3519,10 +3519,10 @@ fun CarteMusculaireCanvas(
 
             drawZone(
                 Path().apply {
-                    moveTo(bpx(dir * 0.076f), py(0.292f))
-                    lineTo(bpx(dir * 0.145f), py(0.315f))
-                    cubicTo(bpx(dir * 0.138f), py(0.375f), bpx(dir * 0.118f), py(0.415f), bpx(dir * 0.068f), py(0.435f))
-                    lineTo(bpx(dir * 0.015f), py(0.365f))
+                    moveTo(bpx(dir * 0.068f), py(0.288f))
+                    lineTo(bpx(dir * 0.132f), py(0.310f))
+                    cubicTo(bpx(dir * 0.124f), py(0.370f), bpx(dir * 0.106f), py(0.410f), bpx(dir * 0.060f), py(0.430f))
+                    lineTo(bpx(dir * 0.014f), py(0.362f))
                     close()
                 },
                 colLats
@@ -3530,10 +3530,10 @@ fun CarteMusculaireCanvas(
 
             drawZone(
                 Path().apply {
-                    moveTo(bpx(dir * 0.165f), py(0.305f))
-                    lineTo(bpx(dir * 0.208f), py(0.318f))
-                    lineTo(bpx(dir * 0.228f), py(0.388f))
-                    lineTo(bpx(dir * 0.192f), py(0.395f))
+                    moveTo(bpx(dir * 0.152f), py(0.300f))
+                    lineTo(bpx(dir * 0.192f), py(0.312f))
+                    lineTo(bpx(dir * 0.210f), py(0.382f))
+                    lineTo(bpx(dir * 0.178f), py(0.388f))
                     close()
                 },
                 colTricep
@@ -3541,10 +3541,10 @@ fun CarteMusculaireCanvas(
 
             drawZone(
                 Path().apply {
-                    moveTo(bpx(dir * 0.202f), py(0.412f))
-                    lineTo(bpx(dir * 0.236f), py(0.405f))
-                    lineTo(bpx(dir * 0.276f), py(0.515f))
-                    lineTo(bpx(dir * 0.252f), py(0.522f))
+                    moveTo(bpx(dir * 0.186f), py(0.404f))
+                    lineTo(bpx(dir * 0.218f), py(0.398f))
+                    lineTo(bpx(dir * 0.256f), py(0.512f))
+                    lineTo(bpx(dir * 0.234f), py(0.518f))
                     close()
                 },
                 colForearm
@@ -3552,10 +3552,10 @@ fun CarteMusculaireCanvas(
 
             drawZone(
                 Path().apply {
-                    moveTo(bpx(dir * 0.005f), py(0.372f))
-                    lineTo(bpx(dir * 0.068f), py(0.438f))
-                    lineTo(bpx(dir * 0.095f), py(0.478f))
-                    lineTo(bpx(dir * 0.005f), py(0.492f))
+                    moveTo(bpx(dir * 0.004f), py(0.368f))
+                    lineTo(bpx(dir * 0.060f), py(0.434f))
+                    lineTo(bpx(dir * 0.086f), py(0.474f))
+                    lineTo(bpx(dir * 0.004f), py(0.488f))
                     close()
                 },
                 colLowerBack
@@ -3563,10 +3563,10 @@ fun CarteMusculaireCanvas(
 
             drawZone(
                 Path().apply {
-                    moveTo(bpx(dir * 0.008f), py(0.496f))
-                    lineTo(bpx(dir * 0.098f), py(0.482f))
-                    cubicTo(bpx(dir * 0.135f), py(0.515f), bpx(dir * 0.132f), py(0.568f), bpx(dir * 0.095f), py(0.585f))
-                    cubicTo(bpx(dir * 0.052f), py(0.595f), bpx(dir * 0.015f), py(0.575f), bpx(dir * 0.008f), py(0.545f))
+                    moveTo(bpx(dir * 0.006f), py(0.492f))
+                    lineTo(bpx(dir * 0.090f), py(0.478f))
+                    cubicTo(bpx(dir * 0.124f), py(0.512f), bpx(dir * 0.120f), py(0.564f), bpx(dir * 0.086f), py(0.582f))
+                    cubicTo(bpx(dir * 0.048f), py(0.592f), bpx(dir * 0.014f), py(0.572f), bpx(dir * 0.006f), py(0.542f))
                     close()
                 },
                 colGlute
@@ -3574,20 +3574,20 @@ fun CarteMusculaireCanvas(
 
             drawZone(
                 Path().apply {
-                    moveTo(bpx(dir * 0.035f), py(0.595f))
-                    lineTo(bpx(dir * 0.072f), py(0.595f))
-                    lineTo(bpx(dir * 0.068f), py(0.695f))
-                    lineTo(bpx(dir * 0.042f), py(0.695f))
+                    moveTo(bpx(dir * 0.030f), py(0.592f))
+                    lineTo(bpx(dir * 0.064f), py(0.592f))
+                    lineTo(bpx(dir * 0.060f), py(0.696f))
+                    lineTo(bpx(dir * 0.036f), py(0.696f))
                     close()
                 },
                 colHamstring
             )
             drawZone(
                 Path().apply {
-                    moveTo(bpx(dir * 0.078f), py(0.592f))
-                    lineTo(bpx(dir * 0.115f), py(0.585f))
-                    lineTo(bpx(dir * 0.105f), py(0.692f))
-                    lineTo(bpx(dir * 0.074f), py(0.695f))
+                    moveTo(bpx(dir * 0.070f), py(0.590f))
+                    lineTo(bpx(dir * 0.104f), py(0.582f))
+                    lineTo(bpx(dir * 0.094f), py(0.694f))
+                    lineTo(bpx(dir * 0.066f), py(0.696f))
                     close()
                 },
                 colHamstring
@@ -3595,10 +3595,10 @@ fun CarteMusculaireCanvas(
 
             drawZone(
                 Path().apply {
-                    moveTo(bpx(dir * 0.056f), py(0.735f))
-                    cubicTo(bpx(dir * 0.098f), py(0.742f), bpx(dir * 0.114f), py(0.792f), bpx(dir * 0.094f), py(0.858f))
-                    lineTo(bpx(dir * 0.062f), py(0.858f))
-                    cubicTo(bpx(dir * 0.048f), py(0.808f), bpx(dir * 0.048f), py(0.762f), bpx(dir * 0.056f), py(0.735f))
+                    moveTo(bpx(dir * 0.050f), py(0.736f))
+                    cubicTo(bpx(dir * 0.088f), py(0.742f), bpx(dir * 0.102f), py(0.792f), bpx(dir * 0.084f), py(0.860f))
+                    lineTo(bpx(dir * 0.056f), py(0.860f))
+                    cubicTo(bpx(dir * 0.044f), py(0.810f), bpx(dir * 0.044f), py(0.762f), bpx(dir * 0.050f), py(0.736f))
                     close()
                 },
                 colCalf
