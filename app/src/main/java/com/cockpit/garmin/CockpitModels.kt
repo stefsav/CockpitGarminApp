@@ -75,8 +75,11 @@ data class ActivityItem(
     val maxHrBpm: String = "",
     val avgCadence: String = "",
     val tonnageKg: String = "",
-    val caloriesKcal: String = ""
+    val caloriesKcal: String = "",
+    val primaryMuscles: String = "",
+    val secondaryMuscles: String = ""
 )
+
 
 data class DisciplineSummary(
     val key: String = "",
