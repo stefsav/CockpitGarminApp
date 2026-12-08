@@ -2981,7 +2981,7 @@ private fun DerniereActiviteSubBox(
                     fontFamily = bodyFontFamily,
                     color = palette.textMuted
                 )
-            }
+            
 
             if (trace != null && trace.points.size >= 2) {
                 Spacer(Modifier.height(4.dp))
