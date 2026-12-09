@@ -3161,4 +3161,1174 @@ private fun HealthHorizontalStrip(
         solidColor = palette.cardBg,
         gradient = palette.cardGradient
     ) {
-        
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Favorite,
+                        contentDescription = null,
+                        tint = palette.accentBlue,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        text = "Santé & Biométrie",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontFamily = titleFontFamily,
+                        fontWeight = FontWeight.SemiBold,
+                        color = palette.accentBlue,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = health.date.ifBlank { "Dernier relevé" },
+                    style = MaterialTheme.typography.labelMedium,
+                    fontFamily = bodyFontFamily,
+                    color = palette.textMuted,
+                    maxLines = 1,
+                    softWrap = false
+                )
+                Spacer(Modifier.width(8.dp))
+                HeaderAppAvatar(
+                    palette = palette,
+                    modifier = Modifier.size(34.dp)
+                )
+            }
+
+            HorizontalDivider(color = palette.dividerColor)
+
+            if (!hasAnyHealthBlock) {
+                Text(
+                    text = "Aucune donnée santé",
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontFamily = bodyFontFamily,
+                    color = palette.textMuted
+                )
+            } else {
+                BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                    val stackMain = maxWidth < 680.dp
+
+                    if (stackMain) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            leftGroups.chunked(2).forEach { pair ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(IntrinsicSize.Max),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.Top
+                                ) {
+                                    for (g in pair) {
+                                        HealthGroupCard(
+                                            group = g,
+                                            palette = palette,
+                                            titleFontFamily = titleFontFamily,
+                                            bodyFontFamily = bodyFontFamily,
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .fillMaxHeight()
+                                        )
+                                    }
+                                    if (pair.size == 1) {
+                                        Spacer(modifier = Modifier.weight(1f))
+                                    }
+                                }
+                            }
+                            if (hasRightNutrition) {
+                                HealthGroupCard(
+                                    group = nutritionGroup,
+                                    palette = palette,
+                                    titleFontFamily = titleFontFamily,
+                                    bodyFontFamily = bodyFontFamily,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+                        }
+                    } else {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(IntrinsicSize.Max),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.Top
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .weight(1.45f)
+                                    .fillMaxHeight(),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                val topRow = listOfNotNull(
+                                    sleepGroup.takeIf { it.items.isNotEmpty() },
+                                    cardioGroup.takeIf { it.items.isNotEmpty() }
+                                )
+                                val bottomRow = listOfNotNull(
+                                    activityGroup.takeIf { it.items.isNotEmpty() },
+                                    perfGroup.takeIf { it.items.isNotEmpty() }
+                                )
+
+                                if (topRow.isNotEmpty()) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .weight(1f),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalAlignment = Alignment.Top
+                                    ) {
+                                        for (g in topRow) {
+                                            HealthGroupCard(
+                                                group = g,
+                                                palette = palette,
+                                                titleFontFamily = titleFontFamily,
+                                                bodyFontFamily = bodyFontFamily,
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .fillMaxHeight()
+                                            )
+                                        }
+                                        if (topRow.size == 1) {
+                                            Spacer(modifier = Modifier.weight(1f))
+                                        }
+                                    }
+                                }
+
+                                if (bottomRow.isNotEmpty()) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .weight(1f),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalAlignment = Alignment.Top
+                                    ) {
+                                        for (g in bottomRow) {
+                                            HealthGroupCard(
+                                                group = g,
+                                                palette = palette,
+                                                titleFontFamily = titleFontFamily,
+                                                bodyFontFamily = bodyFontFamily,
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .fillMaxHeight()
+                                            )
+                                        }
+                                        if (bottomRow.size == 1) {
+                                            Spacer(modifier = Modifier.weight(1f))
+                                        }
+                                    }
+                                }
+                            }
+
+                            if (hasRightNutrition) {
+                                HealthGroupCard(
+                                    group = nutritionGroup,
+                                    palette = palette,
+                                    titleFontFamily = titleFontFamily,
+                                    bodyFontFamily = bodyFontFamily,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxHeight()
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HealthGroupCard(
+    group: HealthBlockGroup,
+    palette: CockpitPalette,
+    titleFontFamily: FontFamily,
+    bodyFontFamily: FontFamily,
+    modifier: Modifier = Modifier
+) {
+    StyledSurfaceCard(
+        modifier = modifier,
+        border = BorderStroke(1.dp, palette.borderColor),
+        solidColor = palette.subCardBg,
+        gradient = palette.subCardGradient
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                Icon(
+                    imageVector = group.icon,
+                    contentDescription = null,
+                    tint = group.accentColor,
+                    modifier = Modifier.size(14.dp)
+                )
+                Text(
+                    text = group.title,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontFamily = titleFontFamily,
+                    fontWeight = FontWeight.Bold,
+                    color = group.accentColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            group.items.forEachIndexed { index, entry ->
+                if (index > 0) {
+                    HorizontalDivider(color = palette.dividerColor)
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    val leftText = if (entry.isMealRow) {
+                        entry.label
+                    } else if (entry.dateLabel.isNotBlank()) {
+                        "${entry.label} • ${entry.dateLabel}"
+                    } else {
+                        entry.label
+                    }
+                    Text(
+                        text = leftText,
+                        style = MaterialTheme.typography.bodySmall,
+                        fontFamily = bodyFontFamily,
+                        color = palette.textMuted,
+                        maxLines = 1,
+                        softWrap = false,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = entry.value,
+                        style = MaterialTheme.typography.bodySmall,
+                        fontFamily = bodyFontFamily,
+                        fontWeight = FontWeight.SemiBold,
+                        color = palette.textPrimary,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ActivitiesStackColumn(
+    disciplines: List<DisciplineSummary>,
+    tracesByDiscipline: Map<String, DisciplineTraceData>,
+    palette: CockpitPalette,
+    titleFontFamily: FontFamily,
+    bodyFontFamily: FontFamily,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier,
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        for (disc in disciplines) {
+            val traceGroup = disciplineGroupKey(disc.key, disc.title)
+            val trace = traceGroup?.let { tracesByDiscipline[it] }
+            val routeColor = when (traceGroup) {
+                "course" -> palette.accentBlue
+                "velo" -> palette.accentGreen
+                "randonnee" -> palette.accentAmber
+                else -> palette.accentBlue
+            }
+
+            SketchDisciplineCard(
+                discipline = disc,
+                trace = trace,
+                routeColor = routeColor,
+                palette = palette,
+                titleFontFamily = titleFontFamily,
+                bodyFontFamily = bodyFontFamily,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+    }
+}
+
+private fun isStrengthDiscipline(key: String, title: String): Boolean {
+    val norm = "${key.lowercase(Locale.FRANCE)} ${title.lowercase(Locale.FRANCE)}"
+    return norm.contains("strength") || norm.contains("muscu") || norm.contains("renfo")
+}
+
+private fun inferMusclesFromTitle(
+    title: String,
+    primaryFromData: String,
+    secondaryFromData: String
+): Pair<String, String> {
+    if (primaryFromData.isNotBlank() || secondaryFromData.isNotBlank()) {
+        return primaryFromData to secondaryFromData
+    }
+    val norm = Normalizer.normalize(title.lowercase(Locale.FRANCE), Normalizer.Form.NFD)
+        .replace("\\p{Mn}+".toRegex(), "")
+
+    return when {
+        norm.contains("abdo") || norm.contains("gainage") || norm.contains("core") ->
+            "Abdominaux, Obliques" to "Fléchisseurs de hanche, Lombaires"
+        norm.contains("pec") || norm.contains("pector") || norm.contains("developpe") ->
+            "Pectoraux" to "Triceps, Deltoïdes"
+        norm.contains("dos") || norm.contains("dorsal") || norm.contains("tirage") || norm.contains("row") ->
+            "Dorsaux, Trapèzes" to "Biceps, Lombaires"
+        norm.contains("epaule") || norm.contains("delto") ->
+            "Deltoïdes" to "Trapèzes, Triceps"
+        norm.contains("jambe") || norm.contains("cuisse") || norm.contains("quadri") || norm.contains("squat") || norm.contains("fente") ->
+            "Quadriceps, Fessiers" to "Ischio-jambiers, Mollets"
+        norm.contains("bras") || norm.contains("bicep") || norm.contains("tricep") ->
+            "Biceps, Triceps" to "Avant-bras"
+        else -> "" to ""
+    }
+}
+
+@Composable
+private fun SketchDisciplineCard(
+    discipline: DisciplineSummary,
+    trace: DisciplineTraceData?,
+    routeColor: Color,
+    palette: CockpitPalette,
+    titleFontFamily: FontFamily,
+    bodyFontFamily: FontFamily,
+    modifier: Modifier = Modifier
+) {
+    val latest = discipline.latestActivity
+    val isStrength = isStrengthDiscipline(discipline.key, discipline.title)
+    val (effectivePrimary, effectiveSecondary) = remember(
+        latest?.title,
+        latest?.primaryMuscles,
+        latest?.secondaryMuscles
+    ) {
+        if (latest != null) {
+            inferMusclesFromTitle(
+                title = latest.title,
+                primaryFromData = latest.primaryMuscles,
+                secondaryFromData = latest.secondaryMuscles
+            )
+        } else {
+            "" to ""
+        }
+    }
+    val hasTrace = trace != null && trace.points.size >= 2
+    val hasMuscles = isStrength && latest != null &&
+        (effectivePrimary.isNotBlank() || effectiveSecondary.isNotBlank())
+    val hasCenterVisual = hasTrace || hasMuscles
+
+    StyledSurfaceCard(
+        modifier = modifier,
+        border = BorderStroke(1.5.dp, palette.borderColor),
+        solidColor = palette.cardBg,
+        gradient = palette.cardGradient
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            StyledSurfaceCard(
+                modifier = Modifier.fillMaxWidth(),
+                border = BorderStroke(1.dp, palette.borderColor),
+                solidColor = palette.subCardBg,
+                gradient = palette.subCardGradient
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text(
+                            text = discipline.title,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontFamily = titleFontFamily,
+                            fontWeight = FontWeight.Bold,
+                            color = palette.textPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        if (discipline.badgeValue.isNotBlank()) {
+                            Text(
+                                text = discipline.badgeValue,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontFamily = bodyFontFamily,
+                                color = palette.accentBlue,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                    Spacer(Modifier.width(10.dp))
+                    DisciplineCircleBadge(
+                        key = discipline.key,
+                        title = discipline.title,
+                        palette = palette
+                    )
+                }
+            }
+
+            BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                val useThreeColumnsLandscape = maxWidth >= 680.dp && hasCenterVisual
+                val useTwoColumns = maxWidth >= 460.dp
+
+                if (useThreeColumnsLandscape) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(IntrinsicSize.Max),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.Top
+                    ) {
+                        DerniereActiviteSubBox(
+                            latest = latest,
+                            trace = null,
+                            showMuscleCard = false,
+                            routeColor = routeColor,
+                            palette = palette,
+                            titleFontFamily = titleFontFamily,
+                            bodyFontFamily = bodyFontFamily,
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                        )
+                        if (hasMuscles && latest != null) {
+                            MuscleMapCard(
+                                primaryMuscles = effectivePrimary,
+                                secondaryMuscles = effectiveSecondary,
+                                palette = palette,
+                                titleFontFamily = titleFontFamily,
+                                bodyFontFamily = bodyFontFamily,
+                                mapHeight = 265.dp,
+                                modifier = Modifier
+                                    .weight(1.15f)
+                                    .fillMaxHeight()
+                            )
+                        } else if (trace != null) {
+                            TraceMapCard(
+                                trace = trace,
+                                routeColor = routeColor,
+                                palette = palette,
+                                bodyFontFamily = bodyFontFamily,
+                                mapHeight = 225.dp,
+                                modifier = Modifier
+                                    .weight(1.1f)
+                                    .fillMaxHeight()
+                            )
+                        }
+                        SuiviParPeriodeSubBox(
+                            discipline = discipline,
+                            palette = palette,
+                            titleFontFamily = titleFontFamily,
+                            bodyFontFamily = bodyFontFamily,
+                            modifier = Modifier
+                                .weight(0.95f)
+                                .fillMaxHeight()
+                        )
+                    }
+                } else if (useTwoColumns) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(IntrinsicSize.Max),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.Top
+                    ) {
+                        DerniereActiviteSubBox(
+                            latest = latest,
+                            trace = trace,
+                            routeColor = routeColor,
+                            palette = palette,
+                            titleFontFamily = titleFontFamily,
+                            bodyFontFamily = bodyFontFamily,
+                            modifier = Modifier
+                                .weight(1.12f)
+                                .fillMaxHeight()
+                        )
+                        SuiviParPeriodeSubBox(
+                            discipline = discipline,
+                            palette = palette,
+                            titleFontFamily = titleFontFamily,
+                            bodyFontFamily = bodyFontFamily,
+                            modifier = Modifier
+                                .weight(0.95f)
+                                .fillMaxHeight()
+                        )
+                    }
+                } else {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        DerniereActiviteSubBox(
+                            latest = latest,
+                            trace = trace,
+                            routeColor = routeColor,
+                            palette = palette,
+                            titleFontFamily = titleFontFamily,
+                            bodyFontFamily = bodyFontFamily,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        SuiviParPeriodeSubBox(
+                            discipline = discipline,
+                            palette = palette,
+                            titleFontFamily = titleFontFamily,
+                            bodyFontFamily = bodyFontFamily,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DerniereActiviteSubBox(
+    latest: ActivityItem?,
+    trace: DisciplineTraceData?,
+    routeColor: Color,
+    palette: CockpitPalette,
+    titleFontFamily: FontFamily,
+    bodyFontFamily: FontFamily,
+    modifier: Modifier = Modifier,
+    showMuscleCard: Boolean = true
+) {
+    StyledSurfaceCard(
+        modifier = modifier,
+        border = BorderStroke(1.dp, palette.borderColor),
+        solidColor = palette.subCardBg,
+        gradient = palette.subCardGradient
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Text(
+                text = "Dernière Activité",
+                style = MaterialTheme.typography.labelLarge,
+                fontFamily = titleFontFamily,
+                fontWeight = FontWeight.Bold,
+                color = palette.accentBlue,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+
+            if (latest != null) {
+                if (latest.date.isNotBlank()) {
+                    Text(
+                        text = latest.date,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontFamily = bodyFontFamily,
+                        color = palette.textMuted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Text(
+                    text = latest.title,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontFamily = bodyFontFamily,
+                    fontWeight = FontWeight.SemiBold,
+                    color = palette.textPrimary,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                val statsLine = listOfNotNull(
+                    latest.durationSec.takeIf { it.isNotBlank() }?.let { "Temps : $it" },
+                    latest.distanceKm.takeIf { it.isNotBlank() && it != "0,00" }?.let { "$it km" },
+                    latest.pace.takeIf { it.isNotBlank() },
+                    latest.speedKmh.takeIf { it.isNotBlank() }?.let { "$it km/h" },
+                    latest.elevationGainM.takeIf { it.isNotBlank() && it != "0" }?.let { "D+ ${it}m" },
+                    latest.avgHrBpm.takeIf { it.isNotBlank() }?.let { "${it} bpm" },
+                    latest.tonnageKg.takeIf { it.isNotBlank() }?.let { "${it} kg" },
+                    latest.caloriesKcal.takeIf { it.isNotBlank() }?.let { "${it} kcal" }
+                ).joinToString(" • ")
+                if (statsLine.isNotBlank()) {
+                    Text(
+                        text = statsLine,
+                        style = MaterialTheme.typography.bodySmall,
+                        fontFamily = bodyFontFamily,
+                        color = palette.textSecondary
+                    )
+                }
+
+                val (effectivePrimary, effectiveSecondary) = inferMusclesFromTitle(
+                    title = latest.title,
+                    primaryFromData = latest.primaryMuscles,
+                    secondaryFromData = latest.secondaryMuscles
+                )
+
+                if (effectivePrimary.isNotBlank() || effectiveSecondary.isNotBlank()) {
+                    HorizontalDivider(
+                        color = palette.dividerColor,
+                        modifier = Modifier.padding(vertical = 4.dp)
+                    )
+                    if (effectivePrimary.isNotBlank()) {
+                        Text(
+                            text = "Principaux : $effectivePrimary",
+                            style = MaterialTheme.typography.bodySmall,
+                            fontFamily = bodyFontFamily,
+                            fontWeight = FontWeight.SemiBold,
+                            color = palette.accentAmber
+                        )
+                    }
+                    if (effectiveSecondary.isNotBlank()) {
+                        Text(
+                            text = "Secondaires : $effectiveSecondary",
+                            style = MaterialTheme.typography.bodySmall,
+                            fontFamily = bodyFontFamily,
+                            color = palette.textSecondary
+                        )
+                    }
+                    if (showMuscleCard) {
+                        Spacer(Modifier.height(6.dp))
+                        MuscleMapCard(
+                            primaryMuscles = effectivePrimary,
+                            secondaryMuscles = effectiveSecondary,
+                            palette = palette,
+                            titleFontFamily = titleFontFamily,
+                            bodyFontFamily = bodyFontFamily,
+                            mapHeight = 265.dp
+                        )
+                    }
+                }
+            } else {
+                Text(
+                    text = "Aucune activité récente",
+                    style = MaterialTheme.typography.bodySmall,
+                    fontFamily = bodyFontFamily,
+                    color = palette.textMuted
+                )
+            }
+
+            if (trace != null && trace.points.size >= 2) {
+                Spacer(Modifier.height(4.dp))
+                TraceMapCard(
+                    trace = trace,
+                    routeColor = routeColor,
+                    palette = palette,
+                    bodyFontFamily = bodyFontFamily,
+                    mapHeight = 200.dp
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SuiviParPeriodeSubBox(
+    discipline: DisciplineSummary,
+    palette: CockpitPalette,
+    titleFontFamily: FontFamily,
+    bodyFontFamily: FontFamily,
+    modifier: Modifier = Modifier
+) {
+    val rows = listOf(
+        discipline.monthTotal,
+        discipline.weekTotal,
+        discipline.yearTotal,
+        discipline.allTimeTotal
+    ).filter { it.label.isNotBlank() || it.primaryValue.isNotBlank() }
+
+    StyledSurfaceCard(
+        modifier = modifier,
+        border = BorderStroke(1.dp, palette.borderColor),
+        solidColor = palette.subCardBg,
+        gradient = palette.subCardGradient
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Text(
+                text = "Suivi par période",
+                style = MaterialTheme.typography.labelLarge,
+                fontFamily = titleFontFamily,
+                fontWeight = FontWeight.Bold,
+                color = palette.accentBlue,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+
+            rows.forEachIndexed { idx, total ->
+                if (idx > 0) {
+                    HorizontalDivider(color = palette.dividerColor)
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = total.label,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontFamily = bodyFontFamily,
+                            fontWeight = FontWeight.Bold,
+                            color = palette.textSecondary,
+                            maxLines = 2
+                        )
+                        if (total.subLabel.isNotBlank()) {
+                            Text(
+                                text = total.subLabel,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontFamily = bodyFontFamily,
+                                color = palette.textMuted,
+                                maxLines = 2
+                            )
+                        }
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        if (total.secondaryValue.isNotBlank()) {
+                            Text(
+                                text = total.secondaryValue,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontFamily = bodyFontFamily,
+                                color = palette.accentBlue,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                        Text(
+                            text = total.primaryValue,
+                            style = MaterialTheme.typography.bodySmall,
+                            fontFamily = bodyFontFamily,
+                            fontWeight = FontWeight.SemiBold,
+                            color = palette.textPrimary,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@DrawableRes
+private fun resolveMuscleMapRes(
+    context: Context,
+    primaryMuscles: String,
+    secondaryMuscles: String = ""
+): Int {
+    val norm = Normalizer.normalize(
+        "$primaryMuscles $secondaryMuscles".lowercase(Locale.FRANCE),
+        Normalizer.Form.NFD
+    ).replace("\\p{Mn}+".toRegex(), "")
+
+    val targetName = when {
+        norm.contains("abdo") || norm.contains("gainage") || norm.contains("core") || norm.contains("oblique") ->
+            "carte_musculaire_abdos"
+        norm.contains("pec") || norm.contains("poitrine") || norm.contains("developpe") ->
+            "carte_musculaire_pecs"
+        norm.contains("dos") || norm.contains("dorsal") || norm.contains("trapez") || norm.contains("tirage") || norm.contains("lombair") ->
+            "carte_musculaire_dos"
+        norm.contains("bicep") || norm.contains("tricep") || norm.contains("bras") || norm.contains("epaule") || norm.contains("delto") ->
+            "carte_musculaire_bras"
+        norm.contains("jambe") || norm.contains("cuisse") || norm.contains("quadri") || norm.contains("fessier") || norm.contains("squat") || norm.contains("ischio") || norm.contains("mollet") ->
+            "carte_musculaire_jambes"
+        norm.isNotBlank() ->
+            "carte_musculaire_neutre"
+        else ->
+            "carte_musculaire_neutre"
+    }
+
+    val candidates = listOf(
+        targetName,
+        "carte_musculaire_neutre",
+        "carte_musculaire_base",
+        "carte_musculaire",
+        "illu_carte_musculaire",
+        "muscle_map"
+    )
+    for (name in candidates) {
+        val id = context.resources.getIdentifier(name, "drawable", context.packageName)
+        if (id != 0) return id
+    }
+    return 0
+}
+
+@Composable
+private fun MuscleMapCard(
+    primaryMuscles: String,
+    secondaryMuscles: String,
+    palette: CockpitPalette,
+    titleFontFamily: FontFamily,
+    bodyFontFamily: FontFamily,
+    mapHeight: Dp = 265.dp,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val muscleMapResId = remember(primaryMuscles, secondaryMuscles) {
+        resolveMuscleMapRes(context, primaryMuscles, secondaryMuscles)
+    }
+
+    StyledSurfaceCard(
+        modifier = modifier.fillMaxWidth(),
+        border = BorderStroke(1.dp, palette.borderColor),
+        solidColor = palette.deepSubCardBg,
+        gradient = palette.deepSubCardGradient
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text(
+                text = "Carte musculaire",
+                style = MaterialTheme.typography.labelSmall,
+                fontFamily = titleFontFamily,
+                fontWeight = FontWeight.SemiBold,
+                color = palette.textSecondary,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            if (muscleMapResId != 0) {
+                Image(
+                    painter = painterResource(id = muscleMapResId),
+                    contentDescription = "Carte musculaire : $primaryMuscles",
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(mapHeight)
+                        .clip(RoundedCornerShape(10.dp))
+                )
+            } else {
+                CarteMusculaireCanvas(
+                    musclesPrincipaux = primaryMuscles,
+                    musclesSecondaires = secondaryMuscles,
+                    isDark = palette.isDark,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(mapHeight)
+                )
+            }
+
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            modifier = Modifier
+                                .size(9.dp)
+                                .background(Color(0xFFE32528), CircleShape)
+                        )
+                        Spacer(Modifier.width(5.dp))
+                        Text(
+                            text = "Muscles principaux",
+                            fontSize = 10.sp,
+                            fontFamily = bodyFontFamily,
+                            color = palette.textPrimary,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            modifier = Modifier
+                                .size(9.dp)
+                                .background(Color(0xFFF7C308), CircleShape)
+                        )
+                        Spacer(Modifier.width(5.dp))
+                        Text(
+                            text = "Muscles secondaires",
+                            fontSize = 10.sp,
+                            fontFamily = bodyFontFamily,
+                            color = palette.textPrimary,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        modifier = Modifier
+                            .size(9.dp)
+                            .background(Color(0xFF3B3B3E), CircleShape)
+                    )
+                    Spacer(Modifier.width(5.dp))
+                    Text(
+                        text = "Muscles non ciblés",
+                        fontSize = 10.sp,
+                        fontFamily = bodyFontFamily,
+                        color = palette.textMuted,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+            }
+        }
+    }
+}
+
+private typealias Pts = List<Pair<Float, Float>>
+
+private fun smoothClosedPath(pts: List<Offset>): Path {
+    val n = pts.size
+    val path = Path()
+    if (n < 3) return path
+    fun mid(a: Offset, b: Offset) = Offset((a.x + b.x) / 2f, (a.y + b.y) / 2f)
+    val start = mid(pts[n - 1], pts[0])
+    path.moveTo(start.x, start.y)
+    for (i in 0 until n) {
+        val p = pts[i]
+        val m = mid(p, pts[(i + 1) % n])
+        path.quadraticBezierTo(p.x, p.y, m.x, m.y)
+    }
+    path.close()
+    return path
+}
+
+private val muscularBodyRight: Pts = listOf(
+    0f to 0.004f,
+    0.032f to 0.012f, 0.048f to 0.044f, 0.042f to 0.088f, 0.030f to 0.110f, 0.025f to 0.126f,
+    0.028f to 0.148f,
+    0.086f to 0.168f, 0.142f to 0.182f, 0.168f to 0.204f, 0.174f to 0.252f,
+    0.180f to 0.305f, 0.204f to 0.382f, 0.232f to 0.452f, 0.258f to 0.502f,
+    0.276f to 0.518f, 0.282f to 0.548f, 0.264f to 0.558f, 0.252f to 0.542f, 0.244f to 0.526f,
+    0.218f to 0.490f, 0.192f to 0.430f, 0.164f to 0.370f, 0.142f to 0.310f, 0.122f to 0.274f,
+    0.110f to 0.320f, 0.104f to 0.372f, 0.112f to 0.432f, 0.120f to 0.484f,
+    0.124f to 0.544f, 0.120f to 0.624f, 0.114f to 0.704f, 0.106f to 0.774f, 0.112f to 0.834f,
+    0.100f to 0.902f, 0.092f to 0.950f, 0.108f to 0.985f, 0.102f to 1.000f, 0.064f to 1.000f,
+    0.062f to 0.970f, 0.054f to 0.930f, 0.048f to 0.850f, 0.044f to 0.780f, 0.038f to 0.700f,
+    0.032f to 0.620f, 0.024f to 0.530f, 0.010f to 0.500f,
+    0f to 0.495f
+)
+
+private fun muscularBodyPoints(cx: Float, topY: Float, u: Float): List<Offset> {
+    val right = muscularBodyRight.map { Offset(cx + it.first * u, topY + it.second * u) }
+    val left = muscularBodyRight.drop(1).dropLast(1).reversed()
+        .map { Offset(cx - it.first * u, topY + it.second * u) }
+    return right + left
+}
+
+private val muscFrontDelt: Pts = listOf(
+    0.078f to 0.174f, 0.134f to 0.182f, 0.166f to 0.204f, 0.172f to 0.248f,
+    0.158f to 0.268f, 0.136f to 0.234f, 0.102f to 0.204f
+)
+private val muscFrontPec: Pts = listOf(
+    0.004f to 0.202f, 0.058f to 0.196f, 0.114f to 0.212f, 0.134f to 0.238f,
+    0.118f to 0.276f, 0.070f to 0.292f, 0.004f to 0.282f
+)
+private val muscFrontUpperArm: Pts = listOf(
+    0.136f to 0.272f, 0.164f to 0.262f, 0.178f to 0.312f, 0.194f to 0.378f,
+    0.168f to 0.382f, 0.148f to 0.322f
+)
+private val muscFrontForearm: Pts = listOf(
+    0.168f to 0.390f, 0.194f to 0.390f, 0.224f to 0.452f, 0.246f to 0.502f,
+    0.226f to 0.502f, 0.202f to 0.460f, 0.176f to 0.416f
+)
+private val muscFrontOblique: Pts = listOf(
+    0.052f to 0.298f, 0.100f to 0.294f, 0.112f to 0.362f, 0.110f to 0.432f,
+    0.072f to 0.460f, 0.052f to 0.400f
+)
+private val muscFrontGroin: Pts = listOf(
+    0.054f to 0.466f, 0.114f to 0.466f, 0.118f to 0.504f, 0.088f to 0.540f,
+    0.044f to 0.544f, 0.008f to 0.506f, 0.032f to 0.486f
+)
+private val muscFrontQuad: Pts = listOf(
+    0.068f to 0.548f, 0.104f to 0.562f, 0.114f to 0.624f, 0.104f to 0.684f,
+    0.078f to 0.704f, 0.052f to 0.672f, 0.044f to 0.602f
+)
+private val muscFrontShin: Pts = listOf(
+    0.068f to 0.762f, 0.098f to 0.776f, 0.100f to 0.842f, 0.086f to 0.902f,
+    0.066f to 0.902f, 0.058f to 0.842f
+)
+
+private val muscBackLat: Pts = listOf(
+    0.046f to 0.268f, 0.090f to 0.220f, 0.128f to 0.262f, 0.116f to 0.332f,
+    0.070f to 0.362f, 0.046f to 0.340f
+)
+private val muscBackTrap: Pts = listOf(
+    0.004f to 0.146f, 0.034f to 0.156f, 0.096f to 0.176f, 0.152f to 0.194f,
+    0.172f to 0.222f, 0.140f to 0.214f, 0.116f to 0.252f, 0.082f to 0.214f,
+    0.046f to 0.276f, 0.004f to 0.322f
+)
+private val muscBackRearDelt: Pts = listOf(
+    0.124f to 0.188f, 0.166f to 0.204f, 0.174f to 0.250f, 0.160f to 0.270f,
+    0.138f to 0.240f
+)
+private val muscBackLowerBack: Pts = listOf(
+    0.004f to 0.330f, 0.048f to 0.350f, 0.072f to 0.402f, 0.072f to 0.472f,
+    0.004f to 0.482f
+)
+private val muscBackGlute: Pts = listOf(
+    0.004f to 0.492f, 0.072f to 0.480f, 0.110f to 0.512f, 0.106f to 0.554f,
+    0.058f to 0.574f, 0.004f to 0.548f
+)
+private val muscBackHamstring: Pts = listOf(
+    0.056f to 0.588f, 0.108f to 0.582f, 0.114f to 0.642f, 0.102f to 0.702f,
+    0.070f to 0.702f, 0.048f to 0.642f
+)
+private val muscBackCalf: Pts = listOf(
+    0.064f to 0.746f, 0.104f to 0.756f, 0.108f to 0.822f, 0.090f to 0.882f,
+    0.066f to 0.882f, 0.054f to 0.812f
+)
+
+@Composable
+fun CarteMusculaireCanvas(
+    musclesPrincipaux: String,
+    musclesSecondaires: String,
+    isDark: Boolean = true,
+    modifier: Modifier = Modifier
+) {
+    val principauxNorm = remember(musclesPrincipaux) {
+        Normalizer.normalize(musclesPrincipaux.lowercase(Locale.FRANCE), Normalizer.Form.NFD)
+            .replace("\\p{Mn}+".toRegex(), "")
+    }
+    val secondairesNorm = remember(musclesSecondaires) {
+        Normalizer.normalize(musclesSecondaires.lowercase(Locale.FRANCE), Normalizer.Form.NFD)
+            .replace("\\p{Mn}+".toRegex(), "")
+    }
+
+    val cPrimary = Color(0xFFE32528)
+    val cSecondary = Color(0xFFF7C308)
+    val cUntargeted = if (isDark) Color(0xFF3B3B3E) else Color(0xFF94A3B8)
+    val cBodyFill = if (isDark) Color(0xFF121214) else Color(0xFFF1F5F9)
+    val cBodyOutline = if (isDark) Color(0xFF9A9CA2) else Color(0xFF334155)
+    val cSeam = if (isDark) Color(0xFF0A0A0B) else Color(0xFFCBD5E1)
+
+    fun muscleColor(vararg keywords: String): Color {
+        val isMain = keywords.any { principauxNorm.contains(it) }
+        val isSec = keywords.any { secondairesNorm.contains(it) }
+        return when {
+            isMain -> cPrimary
+            isSec -> cSecondary
+            else -> cUntargeted
+        }
+    }
+
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+        if (w <= 1f || h <= 1f) return@Canvas
+
+        val u = min(h * 0.97f, w * 0.68f)
+        val topY = (h - u) * 0.5f
+        val frontCx = w * 0.255f
+        val backCx = w * 0.745f
+        val seamW = max(1.2f, u * 0.006f)
+        val outlineW = max(1.2f, u * 0.0045f)
+
+        fun DrawScope.part(cx: Float, color: Color, pts: Pts) {
+            listOf(-1f, 1f).forEach { dir ->
+                val path = smoothClosedPath(pts.map { Offset(cx + dir * it.first * u, topY + it.second * u) })
+                drawPath(path, color)
+                drawPath(path, cSeam, style = Stroke(width = seamW, join = StrokeJoin.Round))
+            }
+        }
+
+        val frontBody = smoothClosedPath(muscularBodyPoints(frontCx, topY, u))
+        val backBody = smoothClosedPath(muscularBodyPoints(backCx, topY, u))
+        drawPath(frontBody, cBodyFill)
+        drawPath(backBody, cBodyFill)
+
+        val colShoulder = muscleColor("epaule", "delto")
+        val colPec = muscleColor("pector", "pec")
+        val colArm = muscleColor("bicep", "bras")
+        val colForearm = muscleColor("avant-bras", "bras")
+        val colAbs = muscleColor("abdo", "gainage", "core", "ceinture")
+        val colOblique = muscleColor("oblique", "abdo", "gainage", "core")
+        val colGroin = muscleColor("flechisseur", "hanche", "psoas", "adduct")
+        val colQuad = muscleColor("quadri", "cuisse", "jambe")
+        val colShin = muscleColor("tibia", "mollet", "jambe")
+
+        part(frontCx, colArm, muscFrontUpperArm)
+        part(frontCx, colForearm, muscFrontForearm)
+        part(frontCx, colPec, muscFrontPec)
+        part(frontCx, colShoulder, muscFrontDelt)
+        part(frontCx, colOblique, muscFrontOblique)
+        part(frontCx, colGroin, muscFrontGroin)
+        part(frontCx, colQuad, muscFrontQuad)
+        part(frontCx, colShin, muscFrontShin)
+
+        val rowH = 0.036f
+        val rowGap = 0.007f
+        for (row in 0 until 4) {
+            val y1 = 0.290f + row * (rowH + rowGap)
+            val y2 = y1 + rowH
+            listOf(-1f, 1f).forEach { dir ->
+                val xa = frontCx + dir * 0.005f * u
+                val xb = frontCx + dir * 0.048f * u
+                val rect = RoundRect(
+                    left = min(xa, xb),
+                    top = topY + y1 * u,
+                    right = max(xa, xb),
+                    bottom = topY + y2 * u,
+                    cornerRadius = CornerRadius(u * 0.008f, u * 0.008f)
+                )
+                val p = Path().apply { addRoundRect(rect) }
+                drawPath(p, colAbs)
+                drawPath(p, cSeam, style = Stroke(width = seamW, join = StrokeJoin.Round))
+            }
+        }
+
+        val colTrap = muscleColor("trapez", "dos", "epaule", "delto")
+        val colLat = muscleColor("dorsal", "dos")
+        val colLower = muscleColor("lombair", "dos", "gainage", "core")
+        val colGlute = muscleColor("fessier", "glute", "hanche")
+        val colHam = muscleColor("ischio", "cuisse", "jambe")
+        val colCalf = muscleColor("mollet", "jambe")
+        val colTriceps = muscleColor("tricep", "bras")
+        val colForearmBack = muscleColor("avant-bras", "bras")
+
+        part(backCx, colTriceps, muscFrontUpperArm)
+        part(backCx, colForearmBack, muscFrontForearm)
+        part(backCx, colLat, muscBackLat)
+        part(backCx, colTrap, muscBackRearDelt)
+        part(backCx, colTrap, muscBackTrap)
+        part(backCx, colLower, muscBackLowerBack)
+        part(backCx, colGlute, muscBackGlute)
+        part(backCx, colHam, muscBackHamstring)
+        part(backCx, colCalf, muscBackCalf)
+
+        drawPath(frontBody, cBodyOutline, style = Stroke(width = outlineW, cap = StrokeCap.Round, join = StrokeJoin.Round))
+        drawPath(backBody, cBodyOutline, style = Stroke(width = outlineW, cap = StrokeCap.Round, join = StrokeJoin.Round))
+    }
+}
