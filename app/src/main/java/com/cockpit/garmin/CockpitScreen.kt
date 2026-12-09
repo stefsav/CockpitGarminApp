@@ -1,763 +1,171 @@
 package com.cockpit.garmin
 
+import android.Manifest
 import android.content.Context
+import android.content.pm.PackageManager
+import android.graphics.BitmapFactory
+import android.location.Location
+import android.location.LocationManager
 import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.annotation.DrawableRes
+import androidx.annotation.FontRes
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.DateRange
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import coil.compose.AsyncImage
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
+import java.text.Normalizer
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.time.format.DateTimeParseException
+import java.util.Locale
 import java.util.UUID
+import kotlin.math.cos
+import kotlin.math.ln
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.pow
+import kotlin.math.roundToInt
+import kotlin.math.tan
 
-private object CockpitPalette {
-    val background = Color(0xFF0A0D12)
-    val card = Color(0xFF141922)
-    val cardElevated = Color(0xFF1B2230)
-    val accent = Color(0xFF38BDF8)
-    val textPrimary = Color(0xFFF8FAFC)
-    val textSecondary = Color(0xFF94A3B8)
-    val border = Color(0xFF263042)
-}
+private const val GARMIN_BASE_CALORIES_KCAL = 2196
+private const val GARMIN_TRACES_RAW_URL =
+    "https://raw.githubusercontent.com/stefsav/CockpitGarminApp/main/garmin_traces.json"
 
-@Composable
-fun CockpitScreen(
-    state: CockpitUiState,
-    onRefresh: () -> Unit = {},
-    modifier: Modifier = Modifier
-) {
-    val context = LocalContext.current
-    var officialRace by remember(context) {
-        mutableStateOf(loadOfficialRaceFromStorage(context))
-    }
-    var showOfficialRacePage by remember { mutableStateOf(false) }
+private data class TracePoint(
+    val lat: Double,
+    val lon: Double
+)
 
-    LaunchedEffect(officialRace) {
-        saveOfficialRaceToStorage(context, officialRace)
-    }
+private data class DisciplineTraceData(
+    val activityId: String,
+    val name: String,
+    val startTimeLocal: String,
+    val distanceKm: Double,
+    val elevationGainM: Int,
+    val points: List<TracePoint>
+)
 
-    if (showOfficialRacePage) {
-        BackHandler(enabled = true) {
-            showOfficialRacePage = false
-        }
+private data class LoadedMapTile(
+    val tx: Int,
+    val ty: Int,
+    val bitmap: ImageBitmap
+)
 
-        OfficialRaceDetailScreen(
-            race = officialRace,
-            onBack = { showOfficialRacePage = false },
-            onSaveRace = { updatedRace ->
-                officialRace = updatedRace
-                saveOfficialRaceToStorage(context, updatedRace)
-            },
-            modifier = modifier
-        )
-    } else {
-        val hasAnyData = remember(state) {
-            state.payload.summaryText.isNotBlank() ||
-                state.payload.rawJson.isNotBlank() ||
-                state.payload.activities.isNotEmpty() ||
-                state.payload.disciplines.isNotEmpty() ||
-                state.payload.agenda.goals.isNotEmpty() ||
-                state.payload.weatherSaintMaurice.slots.isNotEmpty() ||
-                state.payload.weatherGrasse.slots.isNotEmpty() ||
-                state.payload.totalDistanceKm > 0.0 ||
-                state.payload.totalElevationGainM > 0
-        }
+private data class MapOverlayBundle(
+    val zoom: Int,
+    val originWorldX: Double,
+    val originWorldY: Double,
+    val spanWorldX: Double,
+    val spanWorldY: Double,
+    val tiles: List<LoadedMapTile>
+)
 
-        Surface(
-            color = CockpitPalette.background,
-            modifier = modifier.fillMaxSize()
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .verticalScroll(rememberScrollState())
-                    .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(
-                            text = "COCKPIT GARMIN",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = CockpitPalette.accent,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            text = "Tableau de bord",
-                            style = MaterialTheme.typography.headlineSmall,
-                            color = CockpitPalette.textPrimary,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-
-                    OutlinedButton(
-                        onClick = onRefresh,
-                        colors = ButtonDefaults.outlinedButtonColors(
-                            contentColor = CockpitPalette.accent
-                        )
-                    ) {
-                        Text("Actualiser")
-                    }
-                }
-
-                if (state.isLoading && !hasAnyData) {
-                    Card(
-                        colors = CardDefaults.cardColors(containerColor = CockpitPalette.card),
-                        shape = RoundedCornerShape(16.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(16.dp),
-                            horizontalArrangement = Arrangement.spacedBy(14.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            CircularProgressIndicator(
-                                color = CockpitPalette.accent,
-                                modifier = Modifier.size(32.dp)
-                            )
-                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text(
-                                    text = "Synchronisation en cours...",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = CockpitPalette.textPrimary
-                                )
-                                Text(
-                                    text = "Chargement des données Garmin et du cockpit",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = CockpitPalette.textSecondary
-                                )
-                            }
-                        }
-                    }
-                }
-
-                OfficialRaceCard(
-                    race = officialRace,
-                    onOpenRacePage = { showOfficialRacePage = true }
-                )
-
-                if (state.payload.summaryText.isNotBlank()) {
-                    Card(
-                        colors = CardDefaults.cardColors(containerColor = CockpitPalette.card),
-                        shape = RoundedCornerShape(16.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Text(
-                                text = "RÉSUMÉ",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = CockpitPalette.accent
-                            )
-                            Text(
-                                text = state.payload.summaryText,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = CockpitPalette.textPrimary
-                            )
-                        }
-                    }
-                }
-
-                if (state.payload.totalDistanceKm > 0.0 || state.payload.totalElevationGainM > 0 || state.payload.activities.isNotEmpty()) {
-                    Card(
-                        colors = CardDefaults.cardColors(containerColor = CockpitPalette.card),
-                        shape = RoundedCornerShape(16.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Text(
-                                text = "ACTIVITÉS",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = CockpitPalette.accent
-                            )
-                            Text(
-                                text = "${String.format("%.1f", state.payload.totalDistanceKm)} km • +${state.payload.totalElevationGainM} m D+ • ${state.payload.activities.size} activité(s)",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = CockpitPalette.textPrimary
-                            )
-                            state.payload.activities.take(3).forEach { activity ->
-                                Text(
-                                    text = "• ${activity.title.ifBlank { activity.type }} (${activity.date})",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = CockpitPalette.textSecondary
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-fun OfficialRaceCard(
-    race: OfficialRace?,
-    onOpenRacePage: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Card(
-        onClick = onOpenRacePage,
-        colors = CardDefaults.cardColors(containerColor = CockpitPalette.card),
-        shape = RoundedCornerShape(16.dp),
-        modifier = modifier.fillMaxWidth()
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    Text(
-                        text = "COURSE OFFICIELLE",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = CockpitPalette.accent,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Text(
-                        text = race?.name?.takeIf { it.isNotBlank() } ?: "Aucune course enregistrée",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = CockpitPalette.textPrimary,
-                        fontWeight = FontWeight.SemiBold
-                    )
-
-                    val detailsLine = race?.let {
-                        listOfNotNull(
-                            it.dateLabel.takeIf { s -> s.isNotBlank() },
-                            it.distanceLabel.takeIf { s -> s.isNotBlank() },
-                            it.location.takeIf { s -> s.isNotBlank() }
-                        ).joinToString(" • ")
-                    }.orEmpty()
-
-                    Text(
-                        text = detailsLine.ifBlank {
-                            "Toucher pour ajouter dossard, infos et photos"
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = CockpitPalette.textSecondary
-                    )
-                }
-
-                if (race != null && race.bibNumber.isNotBlank()) {
-                    Surface(
-                        color = CockpitPalette.accent.copy(alpha = 0.16f),
-                        shape = RoundedCornerShape(12.dp)
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            Text(
-                                text = "DOSSARD",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = CockpitPalette.accent
-                            )
-                            Text(
-                                text = "#${race.bibNumber}",
-                                style = MaterialTheme.typography.titleLarge,
-                                color = CockpitPalette.textPrimary,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                    }
-                }
-            }
-
-            val hasBibPhoto = !race?.bibPhotoPath.isNullOrBlank()
-            val hasMedalPhoto = !race?.medalPhotoPath.isNullOrBlank()
-            if (race != null && (hasBibPhoto || hasMedalPhoto)) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    if (hasBibPhoto) {
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(4.dp),
-                            modifier = Modifier.clickable { onOpenRacePage() }
-                        ) {
-                            AsyncImage(
-                                model = File(race.bibPhotoPath!!),
-                                contentDescription = "Photo du dossard",
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier
-                                    .size(68.dp)
-                                    .clip(RoundedCornerShape(10.dp))
-                            )
-                            Text(
-                                text = "Dossard",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = CockpitPalette.textSecondary
-                            )
-                        }
-                    }
-
-                    if (hasMedalPhoto) {
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(4.dp),
-                            modifier = Modifier.clickable { onOpenRacePage() }
-                        ) {
-                            AsyncImage(
-                                model = File(race.medalPhotoPath!!),
-                                contentDescription = "Photo de la médaille",
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier
-                                    .size(68.dp)
-                                    .clip(RoundedCornerShape(10.dp))
-                            )
-                            Text(
-                                text = "Médaille",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = CockpitPalette.textSecondary
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-fun OfficialRaceDetailScreen(
-    race: OfficialRace?,
-    onBack: () -> Unit,
-    onSaveRace: (OfficialRace) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val baseRace = remember(race?.id) {
-        race ?: OfficialRace(
-            id = UUID.randomUUID().toString(),
-            name = "",
-            dateLabel = "",
-            bibNumber = ""
-        )
-    }
-
-    var name by remember(baseRace.id) { mutableStateOf(baseRace.name) }
-    var dateLabel by remember(baseRace.id) { mutableStateOf(baseRace.dateLabel) }
-    var bibNumber by remember(baseRace.id) { mutableStateOf(baseRace.bibNumber) }
-    var distanceLabel by remember(baseRace.id) { mutableStateOf(baseRace.distanceLabel) }
-    var location by remember(baseRace.id) { mutableStateOf(baseRace.location) }
-    var targetTime by remember(baseRace.id) { mutableStateOf(baseRace.targetTime) }
-    var notes by remember(baseRace.id) { mutableStateOf(baseRace.notes) }
-    var bibPhotoPath by remember(baseRace.id) { mutableStateOf(baseRace.bibPhotoPath) }
-    var medalPhotoPath by remember(baseRace.id) { mutableStateOf(baseRace.medalPhotoPath) }
-
-    fun currentSnapshot(): OfficialRace = baseRace.copy(
-        name = name.trim(),
-        dateLabel = dateLabel.trim(),
-        bibNumber = bibNumber.trim(),
-        distanceLabel = distanceLabel.trim(),
-        location = location.trim(),
-        targetTime = targetTime.trim(),
-        notes = notes.trim(),
-        bibPhotoPath = bibPhotoPath,
-        medalPhotoPath = medalPhotoPath
-    )
-
-    val fieldColors = OutlinedTextFieldDefaults.colors(
-        focusedTextColor = CockpitPalette.textPrimary,
-        unfocusedTextColor = CockpitPalette.textPrimary,
-        focusedLabelColor = CockpitPalette.accent,
-        unfocusedLabelColor = CockpitPalette.textSecondary,
-        focusedBorderColor = CockpitPalette.accent,
-        unfocusedBorderColor = CockpitPalette.border,
-        cursorColor = CockpitPalette.accent
-    )
-
-    Surface(
-        color = CockpitPalette.background,
-        modifier = modifier.fillMaxSize()
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                TextButton(onClick = onBack) {
-                    Text(
-                        text = "← Retour",
-                        color = CockpitPalette.accent,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
-
-                Text(
-                    text = "Course officielle",
-                    style = MaterialTheme.typography.titleLarge,
-                    color = CockpitPalette.textPrimary,
-                    fontWeight = FontWeight.Bold
-                )
-
-                Button(
-                    onClick = {
-                        onSaveRace(currentSnapshot())
-                        onBack()
-                    },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = CockpitPalette.accent,
-                        contentColor = CockpitPalette.background
-                    )
-                ) {
-                    Text("Valider", fontWeight = FontWeight.SemiBold)
-                }
-            }
-
-            Card(
-                colors = CardDefaults.cardColors(containerColor = CockpitPalette.card),
-                shape = RoundedCornerShape(16.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(
-                    modifier = Modifier.padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Text(
-                        text = "INFORMATIONS & DOSSARD",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = CockpitPalette.accent
-                    )
-
-                    OutlinedTextField(
-                        value = name,
-                        onValueChange = { name = it },
-                        label = { Text("Nom de la course") },
-                        singleLine = true,
-                        colors = fieldColors,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        OutlinedTextField(
-                            value = bibNumber,
-                            onValueChange = { bibNumber = it },
-                            label = { Text("N° dossard") },
-                            singleLine = true,
-                            colors = fieldColors,
-                            modifier = Modifier.weight(1f)
-                        )
-                        OutlinedTextField(
-                            value = dateLabel,
-                            onValueChange = { dateLabel = it },
-                            label = { Text("Date") },
-                            singleLine = true,
-                            colors = fieldColors,
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        OutlinedTextField(
-                            value = distanceLabel,
-                            onValueChange = { distanceLabel = it },
-                            label = { Text("Distance") },
-                            singleLine = true,
-                            colors = fieldColors,
-                            modifier = Modifier.weight(1f)
-                        )
-                        OutlinedTextField(
-                            value = targetTime,
-                            onValueChange = { targetTime = it },
-                            label = { Text("Objectif / Temps") },
-                            singleLine = true,
-                            colors = fieldColors,
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-
-                    OutlinedTextField(
-                        value = location,
-                        onValueChange = { location = it },
-                        label = { Text("Lieu") },
-                        singleLine = true,
-                        colors = fieldColors,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-
-                    OutlinedTextField(
-                        value = notes,
-                        onValueChange = { notes = it },
-                        label = { Text("Notes (SAS, retrait dossard, ravitaillement...)") },
-                        colors = fieldColors,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-            }
-
-            RacePhotoSelectorCard(
-                title = "Photo du dossard",
-                photoPath = bibPhotoPath,
-                filePrefix = "dossard_${baseRace.id}",
-                onPhotoSelected = { savedPath ->
-                    bibPhotoPath = savedPath
-                    onSaveRace(currentSnapshot().copy(bibPhotoPath = savedPath))
-                },
-                onRemovePhoto = {
-                    bibPhotoPath = null
-                    onSaveRace(currentSnapshot().copy(bibPhotoPath = null))
-                }
-            )
-
-            RacePhotoSelectorCard(
-                title = "Photo de la médaille",
-                photoPath = medalPhotoPath,
-                filePrefix = "medaille_${baseRace.id}",
-                onPhotoSelected = { savedPath ->
-                    medalPhotoPath = savedPath
-                    onSaveRace(currentSnapshot().copy(medalPhotoPath = savedPath))
-                },
-                onRemovePhoto = {
-                    medalPhotoPath = null
-                    onSaveRace(currentSnapshot().copy(medalPhotoPath = null))
-                }
-            )
-
-            Spacer(modifier = Modifier.height(16.dp))
-        }
-    }
-}
-
-@Composable
-fun RacePhotoSelectorCard(
-    title: String,
-    photoPath: String?,
-    filePrefix: String,
-    onPhotoSelected: (String) -> Unit,
-    onRemovePhoto: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val context = LocalContext.current
-    var showSourceDialog by remember { mutableStateOf(false) }
-    var pendingCameraUri by remember { mutableStateOf<Uri?>(null) }
-
-    val pickFileLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickVisualMedia()
-    ) { uri: Uri? ->
-        if (uri != null) {
-            saveRacePhotoToInternalStorage(context, uri, filePrefix)?.let(onPhotoSelected)
-        }
-    }
-
-    val takePhotoLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.TakePicture()
-    ) { success: Boolean ->
-        val uriToRead = pendingCameraUri
-        if (success && uriToRead != null) {
-            saveRacePhotoToInternalStorage(context, uriToRead, filePrefix)?.let(onPhotoSelected)
-        }
-        pendingCameraUri = null
-    }
-
-    fun launchCamera() {
-        val tempFile = File.createTempFile("${filePrefix}_cam_", ".jpg", context.cacheDir)
-        val uri = FileProvider.getUriForFile(
-            context,
-            "${context.packageName}.fileprovider",
-            tempFile
-        )
-        pendingCameraUri = uri
-        takePhotoLauncher.launch(uri)
-    }
-
-    fun launchFilePicker() {
-        pickFileLauncher.launch(
-            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-        )
-    }
-
-    if (showSourceDialog) {
-        AlertDialog(
-            onDismissRequest = { showSourceDialog = false },
-            containerColor = CockpitPalette.cardElevated,
-            titleContentColor = CockpitPalette.textPrimary,
-            textContentColor = CockpitPalette.textSecondary,
-            title = { Text(text = title) },
-            text = { Text(text = "Prendre une photo avec l'appareil photo ou choisir un fichier existant :") },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        showSourceDialog = false
-                        launchCamera()
-                    }
-                ) {
-                    Text("Appareil photo", color = CockpitPalette.accent)
-                }
-            },
-            dismissButton = {
-                TextButton(
-                    onClick = {
-                        showSourceDialog = false
-                        launchFilePicker()
-                    }
-                ) {
-                    Text("Choisir un fichier", color = CockpitPalette.accent)
-                }
-            }
-        )
-    }
-
-    Card(
-        onClick = { showSourceDialog = true },
-        colors = CardDefaults.cardColors(containerColor = CockpitPalette.card),
-        shape = RoundedCornerShape(16.dp),
-        modifier = modifier.fillMaxWidth()
-    ) {
-        Column(
-            modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = title.uppercase(),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = CockpitPalette.accent,
-                    fontWeight = FontWeight.Bold
-                )
-                if (!photoPath.isNullOrBlank()) {
-                    TextButton(onClick = onRemovePhoto) {
-                        Text("Retirer", color = CockpitPalette.textSecondary)
-                    }
-                }
-            }
-
-            if (!photoPath.isNullOrBlank()) {
-                AsyncImage(
-                    model = File(photoPath),
-                    contentDescription = title,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(200.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .clickable { showSourceDialog = true }
-                )
-            } else {
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(104.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(CockpitPalette.cardElevated)
-                ) {
-                    Text(
-                        text = "Aucune photo enregistrée",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = CockpitPalette.textSecondary
-                    )
-                }
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                OutlinedButton(
-                    onClick = { launchCamera() },
-                    colors = ButtonDefaults.outlinedButtonColors(
-                        contentColor = CockpitPalette.accent
-                    ),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Text("Appareil photo")
-                }
-
-                OutlinedButton(
-                    onClick = { launchFilePicker() },
-                    colors = ButtonDefaults.outlinedButtonColors(
-                        contentColor = CockpitPalette.accent
-                    ),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Text("Choisir un fichier")
-                }
-            }
-        }
-    }
-}
+private data class MoonPhaseInfo(
+    val emoji: String,
+    val label: String,
+    val illuminationPct: Int
+)
 
 private fun officialRaceStorageFile(context: Context): File =
     File(context.filesDir, "official_race.json")
@@ -804,3 +212,2953 @@ private fun loadOfficialRaceFromStorage(context: Context): OfficialRace? {
         )
     }.getOrNull()
 }
+
+private fun computeMoonPhaseForDate(date: LocalDate = LocalDate.now()): MoonPhaseInfo {
+    val synodicMonth = 29.53058867
+    val julianDay = date.toEpochDay() + 2440587.5 + 0.5
+    val daysSinceNew = julianDay - 2451550.26
+    val cyclePos = (((daysSinceNew % synodicMonth) + synodicMonth) % synodicMonth)
+    val phaseFraction = cyclePos / synodicMonth
+    val illumination = (((1.0 - cos(2.0 * Math.PI * phaseFraction)) / 2.0) * 100.0)
+        .roundToInt()
+        .coerceIn(0, 100)
+
+    val (emoji, label) = when {
+        cyclePos < 1.85 -> "🌑" to "Nouvelle lune"
+        cyclePos < 5.54 -> "🌒" to "Premier croissant"
+        cyclePos < 9.23 -> "🌓" to "Premier quartier"
+        cyclePos < 12.92 -> "🌔" to "Gibbeuse croissante"
+        cyclePos < 16.61 -> "🌕" to "Pleine lune"
+        cyclePos < 20.30 -> "🌖" to "Gibbeuse décroissante"
+        cyclePos < 23.99 -> "🌗" to "Dernier quartier"
+        cyclePos < 27.68 -> "🌘" to "Dernier croissant"
+        else -> "🌑" to "Nouvelle lune"
+    }
+
+    return MoonPhaseInfo(
+        emoji = emoji,
+        label = label,
+        illuminationPct = illumination
+    )
+}
+
+@FontRes
+private fun resolveTitleFontRes(context: Context): Int {
+    val candidates = listOf(
+        "ma_police",
+        "leander",
+        "title_font"
+    )
+    for (name in candidates) {
+        val id = context.resources.getIdentifier(name, "font", context.packageName)
+        if (id != 0) return id
+    }
+    return 0
+}
+
+@FontRes
+private fun resolveBodyFontRes(context: Context): Int {
+    val candidates = listOf(
+        "ma_police",
+        "leander",
+        "body_font"
+    )
+    for (name in candidates) {
+        val id = context.resources.getIdentifier(name, "font", context.packageName)
+        if (id != 0) return id
+    }
+    return 0
+}
+
+@Composable
+private fun rememberTitleFontFamily(): FontFamily {
+    val context = LocalContext.current
+    return remember {
+        val resId = resolveTitleFontRes(context)
+        if (resId != 0) {
+            FontFamily(Font(resId))
+        } else {
+            FontFamily.SansSerif
+        }
+    }
+}
+
+@Composable
+private fun rememberBodyFontFamily(): FontFamily {
+    val context = LocalContext.current
+    return remember {
+        val resId = resolveBodyFontRes(context)
+        if (resId != 0) {
+            FontFamily(Font(resId))
+        } else {
+            FontFamily.SansSerif
+        }
+    }
+}
+
+private data class CockpitPalette(
+    val isDark: Boolean,
+    val screenBg: Color,
+    val screenGradient: Brush,
+    val cardBg: Color,
+    val cardGradient: Brush?,
+    val subCardBg: Color,
+    val subCardGradient: Brush?,
+    val deepSubCardBg: Color,
+    val deepSubCardGradient: Brush?,
+    val borderColor: Color,
+    val dividerColor: Color,
+    val textPrimary: Color,
+    val textSecondary: Color,
+    val textMuted: Color,
+    val accentBlue: Color,
+    val accentGreen: Color,
+    val accentPurple: Color,
+    val accentAmber: Color,
+    val accentRed: Color
+)
+
+private fun cockpitPalette(isDark: Boolean): CockpitPalette = if (isDark) {
+    CockpitPalette(
+        isDark = true,
+        screenBg = Color(0xFF0A111A),
+        screenGradient = Brush.linearGradient(
+            colors = listOf(
+                Color(0xFF0B1520),
+                Color(0xFF0D1D1B),
+                Color(0xFF1A1410)
+            )
+        ),
+        cardBg = Color(0xFF13222B),
+        cardGradient = Brush.linearGradient(
+            colors = listOf(
+                Color(0xFF132430),
+                Color(0xFF132923),
+                Color(0xFF231B14)
+            )
+        ),
+        subCardBg = Color(0xFF1A2D36),
+        subCardGradient = Brush.horizontalGradient(
+            colors = listOf(
+                Color(0xFF182C38),
+                Color(0xFF183129),
+                Color(0xFF292017)
+            )
+        ),
+        deepSubCardBg = Color(0xFF101D24),
+        deepSubCardGradient = Brush.verticalGradient(
+            colors = listOf(
+                Color(0xFF13242E),
+                Color(0xFF122620)
+            )
+        ),
+        borderColor = Color(0xFF2F5258),
+        dividerColor = Color(0xFF254147),
+        textPrimary = Color(0xFFF8FAFC),
+        textSecondary = Color(0xFFCBD5E1),
+        textMuted = Color(0xFF94A3B8),
+        accentBlue = Color(0xFF38BDF8),
+        accentGreen = Color(0xFF34D399),
+        accentPurple = Color(0xFFC084FC),
+        accentAmber = Color(0xFFFB923C),
+        accentRed = Color(0xFFF87171)
+    )
+} else {
+    CockpitPalette(
+        isDark = false,
+        screenBg = Color(0xFFDCEEE5),
+        screenGradient = Brush.linearGradient(
+            colors = listOf(
+                Color(0xFFD6EFE3),
+                Color(0xFFDCECF8),
+                Color(0xFFFBE6D4)
+            )
+        ),
+        cardBg = Color(0xFFE7F6EE),
+        cardGradient = Brush.linearGradient(
+            colors = listOf(
+                Color(0xFFDDF3E8),
+                Color(0xFFE2F0FC),
+                Color(0xFFFDE9D7)
+            )
+        ),
+        subCardBg = Color(0xFFF2FBF6),
+        subCardGradient = Brush.horizontalGradient(
+            colors = listOf(
+                Color(0xFFE5F6ED),
+                Color(0xFFE8F3FC),
+                Color(0xFFFFEFE0)
+            )
+        ),
+        deepSubCardBg = Color(0xFFD8EFE4),
+        deepSubCardGradient = Brush.verticalGradient(
+            colors = listOf(
+                Color(0xFFDDF2E8),
+                Color(0xFFDCECF8),
+                Color(0xFFFBE7D5)
+            )
+        ),
+        borderColor = Color(0xFF7FB39E),
+        dividerColor = Color(0xFFB7D8C8),
+        textPrimary = Color(0xFF0F172A),
+        textSecondary = Color(0xFF1E293B),
+        textMuted = Color(0xFF475569),
+        accentBlue = Color(0xFF0284C7),
+        accentGreen = Color(0xFF15803D),
+        accentPurple = Color(0xFF7E22CE),
+        accentAmber = Color(0xFFC2410C),
+        accentRed = Color(0xFFB91C1C)
+    )
+}
+
+@Composable
+private fun StyledSurfaceCard(
+    modifier: Modifier = Modifier,
+    shape: Shape = RoundedCornerShape(12.dp),
+    border: BorderStroke? = null,
+    solidColor: Color,
+    gradient: Brush?,
+    content: @Composable () -> Unit
+) {
+    Card(
+        modifier = modifier,
+        shape = shape,
+        border = border,
+        colors = CardDefaults.cardColors(
+            containerColor = if (gradient != null) Color.Transparent else solidColor
+        )
+    ) {
+        if (gradient != null) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(gradient)
+            ) {
+                content()
+            }
+        } else {
+            content()
+        }
+    }
+}
+
+private data class HealthMetricEntry(
+    val label: String,
+    val value: String,
+    val dateLabel: String = "",
+    val isMealRow: Boolean = false
+)
+
+private data class HealthBlockGroup(
+    val id: String,
+    val title: String,
+    val accentColor: Color,
+    val icon: ImageVector,
+    val items: List<HealthMetricEntry>
+)
+
+private data class WeeklyDayWeather(
+    val dayShort: String,
+    val dateShort: String,
+    val icon: String,
+    val minTemp: String,
+    val maxTemp: String,
+    val rainPct: String
+)
+
+private fun formatFrenchDayMonthYear(date: LocalDate = LocalDate.now()): String {
+    val dayName = date.format(DateTimeFormatter.ofPattern("EEEE", Locale.FRANCE))
+        .lowercase(Locale.FRANCE)
+    val shortMonthRaw = date.format(DateTimeFormatter.ofPattern("MMM", Locale.FRANCE))
+        .replace(".", "")
+        .trim()
+    val shortMonth = shortMonthRaw.replaceFirstChar { it.uppercase(Locale.FRANCE) }
+    return "$dayName ${date.dayOfMonth} $shortMonth ${date.year}"
+}
+
+private fun formatSleepHoursMinutes(rawSleep: String): String {
+    val trimmed = rawSleep.trim()
+    if (trimmed.isBlank()) return ""
+    val dec = trimmed.replace(",", ".").toDoubleOrNull()
+    if (dec != null && dec > 0.0) {
+        val totalMinutes = (dec * 60.0).roundToInt()
+        val h = totalMinutes / 60
+        val m = totalMinutes % 60
+        return String.format(Locale.FRANCE, "%dh%02d", h, m)
+    }
+    return "${trimmed}h"
+}
+
+private fun parseFlexibleLocalDate(raw: String): LocalDate? {
+    if (raw.isBlank()) return null
+    val cleanPart = raw.substringBefore("•").trim()
+    val prefix = cleanPart.take(10)
+    val numericPatterns = listOf(
+        DateTimeFormatter.ISO_LOCAL_DATE,
+        DateTimeFormatter.ofPattern("yyyy.MM.dd"),
+        DateTimeFormatter.ofPattern("dd.MM.yyyy"),
+        DateTimeFormatter.ofPattern("d.M.yyyy"),
+        DateTimeFormatter.ofPattern("dd/MM/yyyy"),
+        DateTimeFormatter.ofPattern("d/M/yyyy"),
+        DateTimeFormatter.ofPattern("dd-MM-yyyy"),
+        DateTimeFormatter.ofPattern("d-M-yyyy")
+    )
+    for (formatter in numericPatterns) {
+        try {
+            return LocalDate.parse(prefix, formatter)
+        } catch (_: DateTimeParseException) {
+        }
+    }
+
+    val normalizedFr = Normalizer.normalize(cleanPart.lowercase(Locale.FRANCE), Normalizer.Form.NFD)
+        .replace("\\p{Mn}+".toRegex(), "")
+        .replace(".", "")
+        .replace(",", " ")
+        .replace("\\s+".toRegex(), " ")
+        .trim()
+
+    val monthAliases = mapOf(
+        "janv" to "janvier",
+        "fevr" to "fevrier",
+        "mars" to "mars",
+        "avr" to "avril",
+        "mai" to "mai",
+        "juin" to "juin",
+        "juil" to "juillet",
+        "aout" to "aout",
+        "sept" to "septembre",
+        "oct" to "octobre",
+        "nov" to "novembre",
+        "dec" to "decembre"
+    )
+
+    val withoutDay = normalizedFr.replace(
+        "^(lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche)\\s+".toRegex(),
+        ""
+    )
+    val parts = withoutDay.split(" ")
+    if (parts.size >= 3) {
+        val day = parts[0].toIntOrNull()
+        val rawMonth = parts[1]
+        val year = parts[2].toIntOrNull()
+        val fullMonth = monthAliases[rawMonth] ?: rawMonth
+        val monthNum = when (fullMonth) {
+            "janvier" -> 1
+            "fevrier" -> 2
+            "mars" -> 3
+            "avril" -> 4
+            "mai" -> 5
+            "juin" -> 6
+            "juillet" -> 7
+            "aout" -> 8
+            "septembre" -> 9
+            "octobre" -> 10
+            "novembre" -> 11
+            "decembre" -> 12
+            else -> null
+        }
+        if (day != null && monthNum != null && year != null) {
+            runCatching { return LocalDate.of(year, monthNum, day) }
+        }
+    }
+    return null
+}
+
+private fun parseNumberFrench(raw: String): Double? =
+    raw.replace(",", ".").replace("[^0-9.-]".toRegex(), "").toDoubleOrNull()
+
+private fun computeCalorieTargetAndDiff(
+    health: HealthSnapshot,
+    activities: List<ActivityItem>
+): Pair<String, String> {
+    val today = LocalDate.now()
+
+    val activeKcalToday = activities
+        .filter { parseFlexibleLocalDate(it.date) == today }
+        .sumOf { parseNumberFrench(it.caloriesKcal) ?: 0.0 }
+        .roundToInt()
+
+    val targetKcal = GARMIN_BASE_CALORIES_KCAL + activeKcalToday
+    val yazioKcal = parseNumberFrench(health.nutritionCaloriesKcal)?.roundToInt() ?: 0
+
+    val diff = yazioKcal - targetKcal
+    val signText = if (diff > 0) "+$diff kcal" else "$diff kcal"
+    val valueText = "$signText (cible $targetKcal)"
+
+    val shortDate = String.format(
+        Locale.FRANCE,
+        "%02d/%02d",
+        today.dayOfMonth,
+        today.monthValue
+    )
+
+    return valueText to shortDate
+}
+
+private fun formatMealsBreakdownEntries(rawMealsSummary: String): List<HealthMetricEntry> {
+    val labelsOrder = listOf("Petit-déjeuner", "Déjeuner", "Encas", "Dîner")
+    val valuesByLabel = mutableMapOf<String, String>()
+
+    if (rawMealsSummary.isNotBlank()) {
+        val tokens = rawMealsSummary.split("•", "|", ";", "\n")
+        for (token in tokens) {
+            val clean = token.trim()
+            if (clean.isBlank()) continue
+            val lower = Normalizer.normalize(clean.lowercase(Locale.FRANCE), Normalizer.Form.NFD)
+                .replace("\\p{Mn}+".toRegex(), "")
+            val numMatch = Regex("(-?\\d+(?:[.,]\\d+)?)").find(clean)?.value
+            val formattedNum = numMatch?.replace(",", ".")?.toDoubleOrNull()?.roundToInt()?.toString()
+                ?: clean.substringAfterLast(" ").trim()
+
+            when {
+                lower.contains("p.dej") || lower.contains("pdej") || lower.contains("petit") ->
+                    valuesByLabel["Petit-déjeuner"] = formattedNum
+                lower.contains("encas") || lower.contains("coll") || lower.contains("gouter") || lower.contains("goûter") ->
+                    valuesByLabel["Encas"] = formattedNum
+                lower.contains("din") || lower.contains("diner") || lower.contains("dîner") || lower.contains("soir") ->
+                    valuesByLabel["Dîner"] = formattedNum
+                lower.contains("dej") ->
+                    valuesByLabel["Déjeuner"] = formattedNum
+            }
+        }
+    }
+
+    return labelsOrder.map { lbl ->
+        val v = valuesByLabel[lbl].orEmpty().ifBlank { "0" }
+        HealthMetricEntry(
+            label = lbl,
+            value = v,
+            dateLabel = "",
+            isMealRow = true
+        )
+    }
+}
+
+private fun wmoCodeToEmoji(code: Int): String = when (code) {
+    0 -> "☀️"
+    1, 2 -> "🌤️"
+    3 -> "☁️"
+    45, 48 -> "🌫️"
+    51, 53, 55, 56, 57 -> "🌦️"
+    61, 63, 65, 66, 67, 80, 81, 82 -> "🌧️"
+    71, 73, 75, 77, 85, 86 -> "❄️"
+    95, 96, 99 -> "⛈️"
+    else -> "🌤️"
+}
+
+private fun getCurrentLocationOrFallback(context: Context): Pair<Double, Double> {
+    val hasFine = ContextCompat.checkSelfPermission(
+        context,
+        Manifest.permission.ACCESS_FINE_LOCATION
+    ) == PackageManager.PERMISSION_GRANTED
+    val hasCoarse = ContextCompat.checkSelfPermission(
+        context,
+        Manifest.permission.ACCESS_COARSE_LOCATION
+    ) == PackageManager.PERMISSION_GRANTED
+    if (!hasFine && !hasCoarse) return 48.8178 to 2.4356
+
+    val lm = context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
+        ?: return 48.8178 to 2.4356
+    val providers = listOf(
+        LocationManager.GPS_PROVIDER,
+        LocationManager.NETWORK_PROVIDER,
+        LocationManager.PASSIVE_PROVIDER
+    )
+    var best: Location? = null
+    for (p in providers) {
+        val l = runCatching { lm.getLastKnownLocation(p) }.getOrNull() ?: continue
+        if (best == null || l.time > best.time) {
+            best = l
+        }
+    }
+    return if (best != null) best.latitude to best.longitude else 48.8178 to 2.4356
+}
+
+private suspend fun fetchWeeklyWeatherForDevice(context: Context): List<WeeklyDayWeather> =
+    withContext(Dispatchers.IO) {
+        runCatching {
+            val (lat, lon) = getCurrentLocationOrFallback(context)
+            val url =
+                "https://api.open-meteo.com/v1/forecast?latitude=$lat&longitude=$lon" +
+                    "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max" +
+                    "&timezone=Europe%2FParis&forecast_days=7"
+            val conn = (URL(url).openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = 8000
+                readTimeout = 10000
+                instanceFollowRedirects = true
+            }
+            val text = conn.inputStream.bufferedReader().use { it.readText() }
+            conn.disconnect()
+
+            val root = JSONObject(text)
+            val daily = root.optJSONObject("daily") ?: return@runCatching emptyList()
+            val times = daily.optJSONArray("time") ?: return@runCatching emptyList()
+            val codes = daily.optJSONArray("weather_code")
+            val maxTemps = daily.optJSONArray("temperature_2m_max")
+            val minTemps = daily.optJSONArray("temperature_2m_min")
+            val rains = daily.optJSONArray("precipitation_probability_max")
+
+            val out = mutableListOf<WeeklyDayWeather>()
+            for (i in 0 until times.length()) {
+                val dateStr = times.optString(i, "")
+                val parsed = runCatching {
+                    LocalDate.parse(dateStr.take(10), DateTimeFormatter.ISO_LOCAL_DATE)
+                }.getOrNull()
+                val dayShort = parsed?.format(DateTimeFormatter.ofPattern("EEE", Locale.FRANCE))
+                    ?.replace(".", "")
+                    ?.replaceFirstChar { it.uppercase(Locale.FRANCE) }
+                    ?: dateStr.takeLast(5)
+                val dateShort = parsed?.let {
+                    String.format(Locale.FRANCE, "%02d/%02d", it.dayOfMonth, it.monthValue)
+                } ?: ""
+
+                val code = codes?.optInt(i, -1) ?: -1
+                val maxVal = maxTemps?.optDouble(i, Double.NaN)?.takeIf { !it.isNaN() }
+                    ?.let { "${it.roundToInt()}°" } ?: ""
+                val minVal = minTemps?.optDouble(i, Double.NaN)?.takeIf { !it.isNaN() }
+                    ?.let { "${it.roundToInt()}°" } ?: ""
+                val rainVal = rains?.optDouble(i, Double.NaN)?.takeIf { !it.isNaN() }
+                    ?.let { "${it.roundToInt()}%" } ?: ""
+
+                out.add(
+                    WeeklyDayWeather(
+                        dayShort = dayShort,
+                        dateShort = dateShort,
+                        icon = wmoCodeToEmoji(code),
+                        minTemp = minVal,
+                        maxTemp = maxVal,
+                        rainPct = rainVal
+                    )
+                )
+            }
+            out
+        }.getOrDefault(emptyList())
+    }
+
+private fun disciplineGroupKey(key: String, title: String): String? {
+    val norm = "${key.lowercase(Locale.FRANCE)} ${title.lowercase(Locale.FRANCE)}"
+    return when {
+        norm.contains("run") || norm.contains("course") -> "course"
+        norm.contains("bike") || norm.contains("velo") || norm.contains("vélo") -> "velo"
+        norm.contains("hike") || norm.contains("rando") -> "randonnee"
+        else -> null
+    }
+}
+
+private suspend fun fetchGarminTracesFromGitHub(): Map<String, DisciplineTraceData> =
+    withContext(Dispatchers.IO) {
+        runCatching {
+            val cacheBuster = if (GARMIN_TRACES_RAW_URL.contains("?")) {
+                "&t=${System.currentTimeMillis()}"
+            } else {
+                "?t=${System.currentTimeMillis()}"
+            }
+            val conn = (URL(GARMIN_TRACES_RAW_URL + cacheBuster).openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = 8000
+                readTimeout = 12000
+                instanceFollowRedirects = true
+                setRequestProperty("User-Agent", "CockpitGarminApp/1.0")
+            }
+            val body = conn.inputStream.bufferedReader().use { it.readText() }
+            conn.disconnect()
+
+            val root = JSONObject(body)
+            val tracesObj = root.optJSONObject("traces") ?: return@runCatching emptyMap()
+            val out = mutableMapOf<String, DisciplineTraceData>()
+
+            for (groupKey in listOf("course", "velo", "randonnee")) {
+                val item = tracesObj.optJSONObject(groupKey) ?: continue
+                val ptsArr = item.optJSONArray("points") ?: continue
+                val points = mutableListOf<TracePoint>()
+                for (i in 0 until ptsArr.length()) {
+                    val pObj = ptsArr.optJSONObject(i) ?: continue
+                    val lat = pObj.optDouble("lat", Double.NaN)
+                    val lon = pObj.optDouble("lon", Double.NaN)
+                    if (!lat.isNaN() && !lon.isNaN() && lat in -90.0..90.0 && lon in -180.0..180.0) {
+                        points.add(TracePoint(lat = lat, lon = lon))
+                    }
+                }
+                if (points.size >= 2) {
+                    out[groupKey] = DisciplineTraceData(
+                        activityId = item.opt("activityId")?.toString().orEmpty(),
+                        name = item.optString("name", ""),
+                        startTimeLocal = item.optString("startTimeLocal", ""),
+                        distanceKm = item.optDouble("distanceKm", 0.0),
+                        elevationGainM = item.optInt("elevationGainM", 0),
+                        points = points
+                    )
+                }
+            }
+            out
+        }.getOrDefault(emptyMap())
+    }
+
+private fun lonToWorldX(lon: Double, zoom: Int): Double {
+    val n = 2.0.pow(zoom)
+    return ((lon + 180.0) / 360.0) * n * 256.0
+}
+
+private fun latToWorldY(lat: Double, zoom: Int): Double {
+    val clampedLat = lat.coerceIn(-85.05112878, 85.05112878)
+    val latRad = Math.toRadians(clampedLat)
+    val n = 2.0.pow(zoom)
+    return ((1.0 - ln(tan(latRad) + (1.0 / cos(latRad))) / Math.PI) / 2.0) * n * 256.0
+}
+
+private suspend fun fetchMapOverlayForTrace(
+    points: List<TracePoint>,
+    viewWidthPx: Float = 900f,
+    viewHeightPx: Float = 520f
+): MapOverlayBundle? =
+    withContext(Dispatchers.IO) {
+        if (points.size < 2) return@withContext null
+
+        val minLat = points.minOf { it.lat }
+        val maxLat = points.maxOf { it.lat }
+        val minLon = points.minOf { it.lon }
+        val maxLon = points.maxOf { it.lon }
+
+        var chosenZoom = 13
+        for (z in 15 downTo 9) {
+            val x1 = lonToWorldX(minLon, z)
+            val x2 = lonToWorldX(maxLon, z)
+            val y1 = latToWorldY(maxLat, z)
+            val y2 = latToWorldY(minLat, z)
+            val spanX = max(x2 - x1, 64.0)
+            val spanY = max(y2 - y1, 64.0)
+            if (spanX <= 520.0 && spanY <= 340.0) {
+                chosenZoom = z
+                break
+            }
+        }
+
+        val rawMinX = lonToWorldX(minLon, chosenZoom)
+        val rawMaxX = lonToWorldX(maxLon, chosenZoom)
+        val rawMinY = latToWorldY(maxLat, chosenZoom)
+        val rawMaxY = latToWorldY(minLat, chosenZoom)
+
+        val centerX = (rawMinX + rawMaxX) * 0.5
+        val centerY = (rawMinY + rawMaxY) * 0.5
+        val traceSpanX = max(rawMaxX - rawMinX, 32.0)
+        val traceSpanY = max(rawMaxY - rawMinY, 32.0)
+
+        val safeW = max(viewWidthPx, 200f).toDouble()
+        val safeH = max(viewHeightPx, 160f).toDouble()
+        val fitScale = min((safeW * 0.80) / traceSpanX, (safeH * 0.80) / traceSpanY)
+            .coerceAtLeast(0.05)
+
+        val visibleWorldW = safeW / fitScale
+        val visibleWorldH = safeH / fitScale
+
+        val originX = centerX - visibleWorldW * 0.5
+        val originY = centerY - visibleWorldH * 0.5
+
+        val maxTileIdx = (2.0.pow(chosenZoom).toInt() - 1).coerceAtLeast(0)
+        val txStart = ((originX / 256.0).toInt() - 1).coerceIn(0, maxTileIdx)
+        val txEnd = (((originX + visibleWorldW) / 256.0).toInt() + 1).coerceIn(0, maxTileIdx)
+        val tyStart = ((originY / 256.0).toInt() - 1).coerceIn(0, maxTileIdx)
+        val tyEnd = (((originY + visibleWorldH) / 256.0).toInt() + 1).coerceIn(0, maxTileIdx)
+
+        if ((txEnd - txStart + 1) * (tyEnd - tyStart + 1) > 25) {
+            return@withContext null
+        }
+
+        val tiles = mutableListOf<LoadedMapTile>()
+        for (ty in tyStart..tyEnd) {
+            for (tx in txStart..txEnd) {
+                runCatching {
+                    val tileUrl = "https://tile.openstreetmap.org/$chosenZoom/$tx/$ty.png"
+                    val conn = (URL(tileUrl).openConnection() as HttpURLConnection).apply {
+                        requestMethod = "GET"
+                        connectTimeout = 6000
+                        readTimeout = 8000
+                        instanceFollowRedirects = true
+                        setRequestProperty("User-Agent", "CockpitGarminApp/1.0 (Android)")
+                    }
+                    val bytes = conn.inputStream.use { it.readBytes() }
+                    conn.disconnect()
+                    val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                    if (bmp != null) {
+                        tiles.add(
+                            LoadedMapTile(
+                                tx = tx,
+                                ty = ty,
+                                bitmap = bmp.asImageBitmap()
+                            )
+                        )
+                    }
+                }
+            }
+        }
+
+        MapOverlayBundle(
+            zoom = chosenZoom,
+            originWorldX = originX,
+            originWorldY = originY,
+            spanWorldX = visibleWorldW,
+            spanWorldY = visibleWorldH,
+            tiles = tiles
+        )
+    }
+
+@Composable
+private fun TraceMapCard(
+    trace: DisciplineTraceData,
+    routeColor: Color,
+    palette: CockpitPalette,
+    bodyFontFamily: FontFamily,
+    mapHeight: Dp = 215.dp,
+    modifier: Modifier = Modifier
+) {
+    var mapBundle by remember(trace.activityId, trace.points.size) {
+        mutableStateOf<MapOverlayBundle?>(null)
+    }
+    var boxSizePx by remember { mutableStateOf(IntSize(900, 520)) }
+
+    LaunchedEffect(trace.activityId, trace.points, boxSizePx) {
+        mapBundle = fetchMapOverlayForTrace(
+            points = trace.points,
+            viewWidthPx = boxSizePx.width.toFloat(),
+            viewHeightPx = boxSizePx.height.toFloat()
+        )
+    }
+
+    StyledSurfaceCard(
+        modifier = modifier.fillMaxWidth(),
+        border = BorderStroke(1.dp, palette.borderColor),
+        solidColor = palette.deepSubCardBg,
+        gradient = palette.deepSubCardGradient
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = trace.name.ifBlank { "Trace du parcours" },
+                    style = MaterialTheme.typography.labelSmall,
+                    fontFamily = bodyFontFamily,
+                    fontWeight = FontWeight.SemiBold,
+                    color = palette.textSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = "${trace.points.size} pts",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontFamily = bodyFontFamily,
+                    color = palette.textMuted,
+                    maxLines = 1,
+                    softWrap = false
+                )
+            }
+
+            BoxWithConstraints(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(mapHeight)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(Color(0xFF18262E))
+            ) {
+                val density = LocalDensity.current
+                val wPx = with(density) { maxWidth.roundToPx() }
+                val hPx = with(density) { maxHeight.roundToPx() }
+                LaunchedEffect(wPx, hPx) {
+                    if (wPx > 0 && hPx > 0) {
+                        boxSizePx = IntSize(wPx, hPx)
+                    }
+                }
+
+                val bundle = mapBundle
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val canvasW = size.width
+                    val canvasH = size.height
+                    if (canvasW <= 1f || canvasH <= 1f) return@Canvas
+
+                    if (bundle != null && bundle.tiles.isNotEmpty()) {
+                        val traceWorldPts = trace.points.map { pt ->
+                            lonToWorldX(pt.lon, bundle.zoom) to latToWorldY(pt.lat, bundle.zoom)
+                        }
+                        val traceMinX = traceWorldPts.minOf { it.first }
+                        val traceMaxX = traceWorldPts.maxOf { it.first }
+                        val traceMinY = traceWorldPts.minOf { it.second }
+                        val traceMaxY = traceWorldPts.maxOf { it.second }
+
+                        val traceMidX = ((traceMinX + traceMaxX) * 0.5).toFloat()
+                        val traceMidY = ((traceMinY + traceMaxY) * 0.5).toFloat()
+                        val traceSpanX = max((traceMaxX - traceMinX).toFloat(), 32f)
+                        val traceSpanY = max((traceMaxY - traceMinY).toFloat(), 32f)
+
+                        val fitScale = min(
+                            (canvasW * 0.80f) / traceSpanX,
+                            (canvasH * 0.80f) / traceSpanY
+                        ).coerceAtLeast(0.05f)
+
+                        val canvasMidX = canvasW * 0.5f
+                        val canvasMidY = canvasH * 0.5f
+
+                        fun worldToCanvas(wx: Double, wy: Double): Offset = Offset(
+                            x = canvasMidX + (wx.toFloat() - traceMidX) * fitScale,
+                            y = canvasMidY + (wy.toFloat() - traceMidY) * fitScale
+                        )
+
+                        for (tile in bundle.tiles) {
+                            val topLeft = worldToCanvas(tile.tx * 256.0, tile.ty * 256.0)
+                            val bottomRight = worldToCanvas((tile.tx + 1) * 256.0, (tile.ty + 1) * 256.0)
+
+                            drawImage(
+                                image = tile.bitmap,
+                                dstOffset = IntOffset(
+                                    topLeft.x.roundToInt(),
+                                    topLeft.y.roundToInt()
+                                ),
+                                dstSize = IntSize(
+                                    width = max(1, (bottomRight.x - topLeft.x).roundToInt()),
+                                    height = max(1, (bottomRight.y - topLeft.y).roundToInt())
+                                )
+                            )
+                        }
+
+                        val screenPts = traceWorldPts.map { (wx, wy) -> worldToCanvas(wx, wy) }
+                        if (screenPts.size >= 2) {
+                            val haloPath = Path().apply {
+                                moveTo(screenPts.first().x, screenPts.first().y)
+                                for (i in 1 until screenPts.size) {
+                                    lineTo(screenPts[i].x, screenPts[i].y)
+                                }
+                            }
+                            drawPath(
+                                path = haloPath,
+                                color = Color.White.copy(alpha = 0.85f),
+                                style = Stroke(
+                                    width = 11f,
+                                    cap = StrokeCap.Round,
+                                    join = StrokeJoin.Round
+                                )
+                            )
+                            drawPath(
+                                path = haloPath,
+                                color = routeColor,
+                                style = Stroke(
+                                    width = 6.5f,
+                                    cap = StrokeCap.Round,
+                                    join = StrokeJoin.Round
+                                )
+                            )
+                            drawCircle(color = Color(0xFF16A34A), radius = 9f, center = screenPts.first())
+                            drawCircle(color = Color.White, radius = 4f, center = screenPts.first())
+                            drawCircle(color = Color(0xFFDC2626), radius = 9f, center = screenPts.last())
+                            drawCircle(color = Color.White, radius = 4f, center = screenPts.last())
+                        }
+                    } else {
+                        val minLat = trace.points.minOf { it.lat }
+                        val maxLat = trace.points.maxOf { it.lat }
+                        val minLon = trace.points.minOf { it.lon }
+                        val maxLon = trace.points.maxOf { it.lon }
+                        val spanLat = max(maxLat - minLat, 0.0005)
+                        val spanLon = max(maxLon - minLon, 0.0005)
+                        val pad = 24f
+                        val usableW = max(canvasW - pad * 2f, 10f)
+                        val usableH = max(canvasH - pad * 2f, 10f)
+                        val geoScale = min(usableW / spanLon.toFloat(), usableH / spanLat.toFloat())
+                        val traceW = spanLon.toFloat() * geoScale
+                        val traceH = spanLat.toFloat() * geoScale
+                        val startX = (canvasW - traceW) * 0.5f
+                        val startY = (canvasH - traceH) * 0.5f
+
+                        val pts = trace.points.map { pt ->
+                            val nx = ((pt.lon - minLon) * geoScale).toFloat()
+                            val ny = ((maxLat - pt.lat) * geoScale).toFloat()
+                            Offset(
+                                x = startX + nx,
+                                y = startY + ny
+                            )
+                        }
+                        if (pts.size >= 2) {
+                            val path = Path().apply {
+                                moveTo(pts.first().x, pts.first().y)
+                                for (i in 1 until pts.size) {
+                                    lineTo(pts[i].x, pts[i].y)
+                                }
+                            }
+                            drawPath(
+                                path = path,
+                                color = routeColor,
+                                style = Stroke(
+                                    width = 6f,
+                                    cap = StrokeCap.Round,
+                                    join = StrokeJoin.Round
+                                )
+                            )
+                            drawCircle(color = Color(0xFF16A34A), radius = 8f, center = pts.first())
+                            drawCircle(color = Color(0xFFDC2626), radius = 8f, center = pts.last())
+                        }
+                    }
+                }
+
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .padding(horizontal = 8.dp, vertical = 5.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "● Départ",
+                        fontSize = 10.sp,
+                        fontFamily = bodyFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        color = Color(0xFF15803D)
+                    )
+                    Text(
+                        text = "● Arrivée",
+                        fontSize = 10.sp,
+                        fontFamily = bodyFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        color = Color(0xFFB91C1C)
+                    )
+                }
+
+                Text(
+                    text = "© OpenStreetMap",
+                    fontSize = 9.sp,
+                    fontFamily = bodyFontFamily,
+                    color = Color.White.copy(alpha = 0.85f),
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .background(Color.Black.copy(alpha = 0.45f), RoundedCornerShape(4.dp))
+                        .padding(horizontal = 5.dp, vertical = 2.dp)
+                )
+            }
+        }
+    }
+}
+
+private fun disciplineIcon(key: String, title: String): ImageVector {
+    val norm = "${key.lowercase(Locale.FRANCE)} ${title.lowercase(Locale.FRANCE)}"
+    return when {
+        norm.contains("run") || norm.contains("course") -> Icons.Rounded.PlayArrow
+        norm.contains("bike") || norm.contains("velo") || norm.contains("vélo") -> Icons.Rounded.Refresh
+        norm.contains("yoga") -> Icons.Rounded.Favorite
+        norm.contains("strength") || norm.contains("muscu") -> Icons.Rounded.Star
+        norm.contains("hike") || norm.contains("rando") -> Icons.Rounded.CheckCircle
+        else -> Icons.Rounded.PlayArrow
+    }
+}
+
+@DrawableRes
+private fun resolveHeaderLogoRes(context: Context): Int {
+    val candidates = listOf(
+        "ic_cockpit_logo",
+        "cockpit_logo",
+        "illu_course",
+        "illu_rando"
+    )
+    for (name in candidates) {
+        val id = context.resources.getIdentifier(name, "drawable", context.packageName)
+        if (id != 0) return id
+    }
+    return 0
+}
+
+@DrawableRes
+private fun resolveDisciplineIllustrationRes(context: Context, key: String, title: String): Int {
+    val norm = "${key.lowercase(Locale.FRANCE)} ${title.lowercase(Locale.FRANCE)}"
+    val candidates = when {
+        norm.contains("run") || norm.contains("course") ->
+            listOf("illu_course", "illu_run", "course", "ic_course")
+        norm.contains("bike") || norm.contains("velo") || norm.contains("vélo") ->
+            listOf("illu_velo", "illu_bike", "velo", "ic_velo")
+        norm.contains("yoga") ->
+            listOf("illu_yoga", "yoga", "ic_yoga")
+        norm.contains("strength") || norm.contains("muscu") ->
+            listOf("illu_muscu", "illu_strength", "muscu", "ic_muscu")
+        norm.contains("hike") || norm.contains("rando") ->
+            listOf("illu_rando", "illu_hike", "rando", "ic_rando")
+        else ->
+            listOf("illu_course", "illu_velo", "illu_yoga", "illu_muscu", "illu_rando")
+    }
+
+    for (name in candidates) {
+        val id = context.resources.getIdentifier(name, "drawable", context.packageName)
+        if (id != 0) return id
+    }
+    return 0
+}
+
+private fun orderedDisciplines(disciplines: List<DisciplineSummary>): List<DisciplineSummary> {
+    val orderRank: (DisciplineSummary) -> Int = { d ->
+        val norm = "${d.key.lowercase(Locale.FRANCE)} ${d.title.lowercase(Locale.FRANCE)}"
+        when {
+            norm.contains("run") || norm.contains("course") -> 0
+            norm.contains("bike") || norm.contains("velo") || norm.contains("vélo") -> 1
+            norm.contains("yoga") -> 2
+            norm.contains("strength") || norm.contains("muscu") -> 3
+            norm.contains("hike") || norm.contains("rando") -> 4
+            else -> 5
+        }
+    }
+    return disciplines.sortedBy(orderRank)
+}
+
+@Composable
+private fun HeaderAppAvatar(
+    palette: CockpitPalette,
+    onClick: (() -> Unit)? = null,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val resId = remember { resolveHeaderLogoRes(context) }
+    val clickModifier = if (onClick != null) {
+        modifier.clickable(onClick = onClick)
+    } else {
+        modifier
+    }
+
+    if (resId != 0) {
+        Image(
+            painter = painterResource(id = resId),
+            contentDescription = "Menu Cockpit Santé Garmin",
+            contentScale = ContentScale.Crop,
+            modifier = clickModifier
+                .size(46.dp)
+                .clip(CircleShape)
+        )
+    } else {
+        StyledSurfaceCard(
+            modifier = clickModifier.size(46.dp),
+            shape = CircleShape,
+            border = BorderStroke(1.dp, palette.borderColor),
+            solidColor = palette.cardBg,
+            gradient = palette.cardGradient
+        ) {
+            Row(
+                modifier = Modifier.fillMaxSize(),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Favorite,
+                    contentDescription = null,
+                    tint = palette.accentBlue,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun DisciplineCircleBadge(
+    key: String,
+    title: String,
+    palette: CockpitPalette,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val resId = remember(key, title) {
+        resolveDisciplineIllustrationRes(context, key, title)
+    }
+    if (resId != 0) {
+        Image(
+            painter = painterResource(id = resId),
+            contentDescription = title,
+            contentScale = ContentScale.Crop,
+            modifier = modifier
+                .size(54.dp)
+                .clip(CircleShape)
+        )
+    } else {
+        StyledSurfaceCard(
+            modifier = modifier.size(54.dp),
+            shape = CircleShape,
+            border = BorderStroke(1.dp, palette.borderColor),
+            solidColor = palette.subCardBg,
+            gradient = palette.subCardGradient
+        ) {
+            Row(
+                modifier = Modifier.fillMaxSize(),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    imageVector = disciplineIcon(key, title),
+                    contentDescription = null,
+                    tint = palette.accentBlue,
+                    modifier = Modifier.size(22.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun OfficialRaceCard(
+    race: OfficialRace?,
+    palette: CockpitPalette,
+    titleFontFamily: FontFamily,
+    bodyFontFamily: FontFamily,
+    onOpenRacePage: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    StyledSurfaceCard(
+        modifier = modifier
+            .fillMaxWidth()
+            .clickable(onClick = onOpenRacePage),
+        border = BorderStroke(1.5.dp, palette.borderColor),
+        solidColor = palette.cardBg,
+        gradient = palette.cardGradient
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                ) {
+                    Text(
+                        text = "COURSE OFFICIELLE",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontFamily = titleFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        color = palette.accentBlue,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                    Text(
+                        text = race?.name?.takeIf { it.isNotBlank() } ?: "Aucune course enregistrée",
+                        style = MaterialTheme.typography.bodyLarge,
+                        fontFamily = bodyFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        color = palette.textPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+
+                    val metaLine = race?.let {
+                        listOfNotNull(
+                            it.dateLabel.takeIf { s -> s.isNotBlank() },
+                            it.distanceLabel.takeIf { s -> s.isNotBlank() },
+                            it.location.takeIf { s -> s.isNotBlank() },
+                            it.targetTime.takeIf { s -> s.isNotBlank() }
+                        ).joinToString(" • ")
+                    }.orEmpty()
+
+                    Text(
+                        text = metaLine.ifBlank {
+                            "Toucher pour renseigner le dossard et les photos"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        fontFamily = bodyFontFamily,
+                        color = palette.textSecondary,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                if (race != null && race.bibNumber.isNotBlank()) {
+                    Spacer(Modifier.width(10.dp))
+                    StyledSurfaceCard(
+                        border = BorderStroke(1.dp, palette.borderColor),
+                        solidColor = palette.subCardBg,
+                        gradient = palette.subCardGradient
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Text(
+                                text = "DOSSARD",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontFamily = bodyFontFamily,
+                                fontWeight = FontWeight.Bold,
+                                color = palette.accentBlue,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                            Text(
+                                text = "#${race.bibNumber}",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontFamily = titleFontFamily,
+                                fontWeight = FontWeight.Bold,
+                                color = palette.textPrimary,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                    }
+                }
+            }
+
+            val hasBib = !race?.bibPhotoPath.isNullOrBlank()
+            val hasMedal = !race?.medalPhotoPath.isNullOrBlank()
+            if (race != null && (hasBib || hasMedal)) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (hasBib) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            AsyncImage(
+                                model = File(race.bibPhotoPath!!),
+                                contentDescription = "Photo du dossard",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .size(64.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                            )
+                            Text(
+                                text = "Dossard",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontFamily = bodyFontFamily,
+                                color = palette.textMuted,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                    }
+
+                    if (hasMedal) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            AsyncImage(
+                                model = File(race.medalPhotoPath!!),
+                                contentDescription = "Photo de la médaille",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .size(64.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                            )
+                            Text(
+                                text = "Médaille",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontFamily = bodyFontFamily,
+                                color = palette.textMuted,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RacePhotoSelectorCard(
+    title: String,
+    photoPath: String?,
+    filePrefix: String,
+    palette: CockpitPalette,
+    titleFontFamily: FontFamily,
+    bodyFontFamily: FontFamily,
+    onPhotoSelected: (String) -> Unit,
+    onRemovePhoto: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    var showSourceDialog by remember { mutableStateOf(false) }
+    var pendingCameraUri by remember { mutableStateOf<Uri?>(null) }
+
+    val pickFileLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            saveRacePhotoToInternalStorage(context, uri, filePrefix)?.let(onPhotoSelected)
+        }
+    }
+
+    val takePhotoLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.TakePicture()
+    ) { success: Boolean ->
+        val cameraUri = pendingCameraUri
+        if (success && cameraUri != null) {
+            saveRacePhotoToInternalStorage(context, cameraUri, filePrefix)?.let(onPhotoSelected)
+        }
+        pendingCameraUri = null
+    }
+
+    fun launchCamera() {
+        val tempFile = File.createTempFile("${filePrefix}_cam_", ".jpg", context.cacheDir)
+        val uri = FileProvider.getUriForFile(
+            context,
+            "${context.packageName}.fileprovider",
+            tempFile
+        )
+        pendingCameraUri = uri
+        takePhotoLauncher.launch(uri)
+    }
+
+    fun launchFilePicker() {
+        pickFileLauncher.launch(
+            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+        )
+    }
+
+    if (showSourceDialog) {
+        AlertDialog(
+            onDismissRequest = { showSourceDialog = false },
+            title = { Text(text = title, fontFamily = bodyFontFamily) },
+            text = {
+                Text(
+                    text = "Prendre une photo avec l'appareil photo ou choisir un fichier existant :",
+                    fontFamily = bodyFontFamily
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showSourceDialog = false
+                        launchCamera()
+                    }
+                ) {
+                    Text("Appareil photo", fontFamily = bodyFontFamily)
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        showSourceDialog = false
+                        launchFilePicker()
+                    }
+                ) {
+                    Text("Choisir un fichier", fontFamily = bodyFontFamily)
+                }
+            }
+        )
+    }
+
+    StyledSurfaceCard(
+        modifier = modifier.fillMaxWidth(),
+        border = BorderStroke(1.dp, palette.borderColor),
+        solidColor = palette.subCardBg,
+        gradient = palette.subCardGradient
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = title.uppercase(Locale.FRANCE),
+                    style = MaterialTheme.typography.labelLarge,
+                    fontFamily = titleFontFamily,
+                    fontWeight = FontWeight.Bold,
+                    color = palette.accentBlue,
+                    maxLines = 1,
+                    softWrap = false
+                )
+                if (!photoPath.isNullOrBlank()) {
+                    TextButton(onClick = onRemovePhoto) {
+                        Text(
+                            text = "Retirer",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontFamily = bodyFontFamily,
+                            color = palette.textMuted,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                }
+            }
+
+            if (!photoPath.isNullOrBlank()) {
+                AsyncImage(
+                    model = File(photoPath),
+                    contentDescription = title,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(200.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable { showSourceDialog = true }
+                )
+            } else {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(104.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(palette.deepSubCardBg)
+                        .clickable { showSourceDialog = true }
+                ) {
+                    Text(
+                        text = "Aucune photo enregistrée",
+                        style = MaterialTheme.typography.bodySmall,
+                        fontFamily = bodyFontFamily,
+                        color = palette.textMuted
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                OutlinedButton(
+                    onClick = { launchCamera() },
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text(
+                        text = "Appareil photo",
+                        fontFamily = bodyFontFamily,
+                        color = palette.textPrimary,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+                OutlinedButton(
+                    onClick = { launchFilePicker() },
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text(
+                        text = "Choisir un fichier",
+                        fontFamily = bodyFontFamily,
+                        color = palette.textPrimary,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun OfficialRaceDetailScreen(
+    race: OfficialRace?,
+    palette: CockpitPalette,
+    titleFontFamily: FontFamily,
+    bodyFontFamily: FontFamily,
+    onBack: () -> Unit,
+    onSaveRace: (OfficialRace) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val baseRace = remember(race?.id) {
+        race ?: OfficialRace(
+            id = UUID.randomUUID().toString(),
+            name = "",
+            dateLabel = "",
+            bibNumber = ""
+        )
+    }
+
+    var name by remember(baseRace.id) { mutableStateOf(baseRace.name) }
+    var dateLabel by remember(baseRace.id) { mutableStateOf(baseRace.dateLabel) }
+    var bibNumber by remember(baseRace.id) { mutableStateOf(baseRace.bibNumber) }
+    var distanceLabel by remember(baseRace.id) { mutableStateOf(baseRace.distanceLabel) }
+    var location by remember(baseRace.id) { mutableStateOf(baseRace.location) }
+    var targetTime by remember(baseRace.id) { mutableStateOf(baseRace.targetTime) }
+    var notes by remember(baseRace.id) { mutableStateOf(baseRace.notes) }
+    var bibPhotoPath by remember(baseRace.id) { mutableStateOf(baseRace.bibPhotoPath) }
+    var medalPhotoPath by remember(baseRace.id) { mutableStateOf(baseRace.medalPhotoPath) }
+
+    fun currentSnapshot(): OfficialRace = baseRace.copy(
+        name = name.trim(),
+        dateLabel = dateLabel.trim(),
+        bibNumber = bibNumber.trim(),
+        distanceLabel = distanceLabel.trim(),
+        location = location.trim(),
+        targetTime = targetTime.trim(),
+        notes = notes.trim(),
+        bibPhotoPath = bibPhotoPath,
+        medalPhotoPath = medalPhotoPath
+    )
+
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(palette.screenGradient)
+            .statusBarsPadding()
+            .navigationBarsPadding()
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                TextButton(onClick = onBack) {
+                    Text(
+                        text = "← Retour",
+                        fontFamily = bodyFontFamily,
+                        fontWeight = FontWeight.SemiBold,
+                        color = palette.accentBlue,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+
+                Text(
+                    text = "Course officielle",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontFamily = titleFontFamily,
+                    color = palette.textPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+
+                Button(
+                    onClick = {
+                        onSaveRace(currentSnapshot())
+                        onBack()
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = palette.accentBlue,
+                        contentColor = Color.White
+                    )
+                ) {
+                    Text(
+                        text = "Enregistrer",
+                        fontFamily = bodyFontFamily,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+            }
+
+            StyledSurfaceCard(
+                modifier = Modifier.fillMaxWidth(),
+                border = BorderStroke(1.5.dp, palette.borderColor),
+                solidColor = palette.cardBg,
+                gradient = palette.cardGradient
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        text = "INFORMATIONS & DOSSARD",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontFamily = titleFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        color = palette.accentBlue
+                    )
+
+                    OutlinedTextField(
+                        value = name,
+                        onValueChange = { name = it },
+                        singleLine = true,
+                        label = { Text("Nom de la course", fontFamily = bodyFontFamily) },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        OutlinedTextField(
+                            value = bibNumber,
+                            onValueChange = { bibNumber = it },
+                            singleLine = true,
+                            label = { Text("N° dossard", fontFamily = bodyFontFamily) },
+                            modifier = Modifier.weight(1f)
+                        )
+                        OutlinedTextField(
+                            value = dateLabel,
+                            onValueChange = { dateLabel = it },
+                            singleLine = true,
+                            label = { Text("Date", fontFamily = bodyFontFamily) },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        OutlinedTextField(
+                            value = distanceLabel,
+                            onValueChange = { distanceLabel = it },
+                            singleLine = true,
+                            label = { Text("Distance", fontFamily = bodyFontFamily) },
+                            modifier = Modifier.weight(1f)
+                        )
+                        OutlinedTextField(
+                            value = targetTime,
+                            onValueChange = { targetTime = it },
+                            singleLine = true,
+                            label = { Text("Objectif / Temps", fontFamily = bodyFontFamily) },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+
+                    OutlinedTextField(
+                        value = location,
+                        onValueChange = { location = it },
+                        singleLine = true,
+                        label = { Text("Lieu", fontFamily = bodyFontFamily) },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    OutlinedTextField(
+                        value = notes,
+                        onValueChange = { notes = it },
+                        label = { Text("Notes (SAS, retrait dossard, ravitaillement...)", fontFamily = bodyFontFamily) },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
+
+            RacePhotoSelectorCard(
+                title = "Photo du dossard",
+                photoPath = bibPhotoPath,
+                filePrefix = "dossard_${baseRace.id}",
+                palette = palette,
+                titleFontFamily = titleFontFamily,
+                bodyFontFamily = bodyFontFamily,
+                onPhotoSelected = { savedPath ->
+                    bibPhotoPath = savedPath
+                    onSaveRace(currentSnapshot().copy(bibPhotoPath = savedPath))
+                },
+                onRemovePhoto = {
+                    bibPhotoPath = null
+                    onSaveRace(currentSnapshot().copy(bibPhotoPath = null))
+                }
+            )
+
+            RacePhotoSelectorCard(
+                title = "Photo de la médaille",
+                photoPath = medalPhotoPath,
+                filePrefix = "medaille_${baseRace.id}",
+                palette = palette,
+                titleFontFamily = titleFontFamily,
+                bodyFontFamily = bodyFontFamily,
+                onPhotoSelected = { savedPath ->
+                    medalPhotoPath = savedPath
+                    onSaveRace(currentSnapshot().copy(medalPhotoPath = savedPath))
+                },
+                onRemovePhoto = {
+                    medalPhotoPath = null
+                    onSaveRace(currentSnapshot().copy(medalPhotoPath = null))
+                }
+            )
+
+            Spacer(Modifier.height(24.dp))
+        }
+    }
+}
+
+@Composable
+fun CockpitScreen(
+    viewModel: CockpitViewModel,
+    endpointUrl: String,
+    autoRefreshMinutes: Long = 15L,
+    modifier: Modifier = Modifier
+) {
+    val state by viewModel.uiState.collectAsState()
+    var showRawJson by remember { mutableStateOf(false) }
+    var headerMenuExpanded by remember { mutableStateOf(false) }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val context = LocalContext.current
+    val prefs = remember { context.getSharedPreferences("cockpit_prefs", Context.MODE_PRIVATE) }
+    var isDarkMode by remember {
+        mutableStateOf(prefs.getBoolean("cockpit_dark_mode", true))
+    }
+    val palette = remember(isDarkMode) { cockpitPalette(isDarkMode) }
+    val titleFontFamily = rememberTitleFontFamily()
+    val bodyFontFamily = rememberBodyFontFamily()
+    var weeklyDays by remember { mutableStateOf<List<WeeklyDayWeather>>(emptyList()) }
+    var tracesByDiscipline by remember { mutableStateOf(emptyMap<String, DisciplineTraceData>()) }
+    var officialRace by remember(context) {
+        mutableStateOf(loadOfficialRaceFromStorage(context))
+    }
+    var showOfficialRacePage by remember { mutableStateOf(false) }
+
+    LaunchedEffect(officialRace) {
+        saveOfficialRaceToStorage(context, officialRace)
+    }
+
+    suspend fun refreshWeekly() {
+        val fetched = fetchWeeklyWeatherForDevice(context)
+        if (fetched.isNotEmpty()) {
+            weeklyDays = fetched
+        }
+    }
+
+    suspend fun refreshTraces() {
+        val fetchedTraces = fetchGarminTracesFromGitHub()
+        if (fetchedTraces.isNotEmpty()) {
+            tracesByDiscipline = fetchedTraces
+        }
+    }
+
+    DisposableEffect(lifecycleOwner, endpointUrl) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME && endpointUrl.isNotBlank()) {
+                viewModel.refresh(endpointUrl)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
+
+    LaunchedEffect(endpointUrl, autoRefreshMinutes, state.isLoading) {
+        refreshWeekly()
+        refreshTraces()
+        if (endpointUrl.isBlank() || autoRefreshMinutes <= 0L) return@LaunchedEffect
+        while (true) {
+            delay(autoRefreshMinutes * 60_000L)
+            viewModel.refresh(endpointUrl)
+            refreshWeekly()
+            refreshTraces()
+        }
+    }
+
+    if (showOfficialRacePage) {
+        BackHandler(enabled = true) {
+            showOfficialRacePage = false
+        }
+
+        OfficialRaceDetailScreen(
+            race = officialRace,
+            palette = palette,
+            titleFontFamily = titleFontFamily,
+            bodyFontFamily = bodyFontFamily,
+            onBack = { showOfficialRacePage = false },
+            onSaveRace = { updatedRace ->
+                officialRace = updatedRace
+                saveOfficialRaceToStorage(context, updatedRace)
+            },
+            modifier = modifier
+        )
+        return
+    }
+
+    val payload = state.payload
+    val health = payload.health
+    val activities = payload.activities
+    val sortedDisciplines = remember(payload.disciplines) {
+        orderedDisciplines(payload.disciplines)
+    }
+    val hasAnyData = payload.rawJson.isNotBlank() ||
+        health.date.isNotBlank() ||
+        health.sleepHours.isNotBlank() ||
+        health.nutritionCaloriesKcal.isNotBlank() ||
+        activities.isNotEmpty() ||
+        sortedDisciplines.isNotEmpty()
+
+    val todayFormatted = remember { formatFrenchDayMonthYear() }
+    val dateLabelText = payload.agenda.dateLabel.ifBlank { todayFormatted }
+
+    BoxWithConstraints(
+        modifier = modifier
+            .fillMaxSize()
+            .background(palette.screenGradient)
+            .statusBarsPadding()
+            .navigationBarsPadding()
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box {
+                    HeaderAppAvatar(
+                        palette = palette,
+                        onClick = { headerMenuExpanded = true }
+                    )
+
+                    DropdownMenu(
+                        expanded = headerMenuExpanded,
+                        onDismissRequest = { headerMenuExpanded = false }
+                    ) {
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    text = if (isDarkMode) "Mode Clair" else "Mode Sombre",
+                                    fontFamily = bodyFontFamily,
+                                    color = palette.textPrimary
+                                )
+                            },
+                            onClick = {
+                                val next = !isDarkMode
+                                isDarkMode = next
+                                prefs.edit().putBoolean("cockpit_dark_mode", next).apply()
+                                headerMenuExpanded = false
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    text = if (state.isLoading) "Actualisation en cours..." else "Actualiser",
+                                    fontFamily = bodyFontFamily,
+                                    color = palette.textPrimary
+                                )
+                            },
+                            enabled = !state.isLoading,
+                            onClick = {
+                                headerMenuExpanded = false
+                                viewModel.refresh(endpointUrl)
+                            }
+                        )
+                        HorizontalDivider(color = palette.dividerColor)
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    text = "Auto ${autoRefreshMinutes} min",
+                                    fontFamily = bodyFontFamily,
+                                    color = palette.textMuted
+                                )
+                            },
+                            enabled = false,
+                            onClick = {}
+                        )
+                    }
+                }
+
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Text(
+                        text = "Cockpit Santé Garmin",
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontFamily = titleFontFamily,
+                        color = palette.textPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    if (state.isLoading) {
+                        Text(
+                            text = "Synchronisation en cours...",
+                            style = MaterialTheme.typography.bodySmall,
+                            fontFamily = bodyFontFamily,
+                            color = palette.textMuted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+
+            if (state.isLoading && !hasAnyData) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    CircularProgressIndicator(color = palette.accentBlue)
+                    Text(
+                        text = "Récupération des données...",
+                        fontFamily = bodyFontFamily,
+                        color = palette.textSecondary
+                    )
+                }
+            }
+
+            OfficialRaceCard(
+                race = officialRace,
+                palette = palette,
+                titleFontFamily = titleFontFamily,
+                bodyFontFamily = bodyFontFamily,
+                onOpenRacePage = { showOfficialRacePage = true }
+            )
+
+            if (!hasAnyData) {
+                StyledSurfaceCard(
+                    modifier = Modifier.fillMaxWidth(),
+                    border = BorderStroke(1.dp, palette.borderColor),
+                    solidColor = palette.cardBg,
+                    gradient = palette.cardGradient
+                ) {
+                    Text(
+                        text = "En attente de données",
+                        modifier = Modifier.padding(14.dp),
+                        fontFamily = bodyFontFamily,
+                        color = palette.textPrimary
+                    )
+                }
+            } else {
+                TopFeteVacancesObjectifRow(
+                    agenda = payload.agenda,
+                    dateDisplay = dateLabelText,
+                    palette = palette,
+                    titleFontFamily = titleFontFamily,
+                    bodyFontFamily = bodyFontFamily
+                )
+
+                WeatherSplitRow(
+                    weatherLeft = payload.weatherSaintMaurice,
+                    weatherRight = payload.weatherGrasse,
+                    weeklyDays = weeklyDays,
+                    palette = palette,
+                    titleFontFamily = titleFontFamily,
+                    bodyFontFamily = bodyFontFamily,
+                    onCitySelected = {
+                        if (endpointUrl.isNotBlank()) {
+                            viewModel.refresh(endpointUrl)
+                        }
+                    }
+                )
+
+                HealthHorizontalStrip(
+                    health = health,
+                    activities = activities,
+                    palette = palette,
+                    titleFontFamily = titleFontFamily,
+                    bodyFontFamily = bodyFontFamily,
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                ActivitiesStackColumn(
+                    disciplines = sortedDisciplines,
+                    tracesByDiscipline = tracesByDiscipline,
+                    palette = palette,
+                    titleFontFamily = titleFontFamily,
+                    bodyFontFamily = bodyFontFamily,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+
+            if (payload.summaryText.startsWith("Erreur")) {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(containerColor = Color(0xFF3B1A22))
+                ) {
+                    Text(
+                        text = payload.summaryText,
+                        modifier = Modifier.padding(12.dp),
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontFamily = bodyFontFamily,
+                        color = Color(0xFFFECACA)
+                    )
+                }
+            }
+
+            if (payload.rawJson.isNotBlank()) {
+                OutlinedButton(
+                    onClick = { showRawJson = !showRawJson },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = if (showRawJson) "Masquer le JSON brut" else "Afficher le JSON brut",
+                        fontFamily = bodyFontFamily,
+                        color = palette.textPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                if (showRawJson) {
+                    StyledSurfaceCard(
+                        modifier = Modifier.fillMaxWidth(),
+                        solidColor = palette.deepSubCardBg,
+                        gradient = palette.deepSubCardGradient
+                    ) {
+                        Text(
+                            text = payload.rawJson,
+                            modifier = Modifier.padding(12.dp),
+                            style = MaterialTheme.typography.bodySmall,
+                            fontFamily = bodyFontFamily,
+                            color = palette.textSecondary
+                        )
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(24.dp))
+        }
+    }
+}
+
+@Composable
+private fun TopFeteVacancesObjectifRow(
+    agenda: AgendaContext,
+    dateDisplay: String,
+    palette: CockpitPalette,
+    titleFontFamily: FontFamily,
+    bodyFontFamily: FontFamily,
+    modifier: Modifier = Modifier
+) {
+    var goalIndex by remember { mutableIntStateOf(0) }
+    val safeGoal = agenda.goals.getOrNull(goalIndex.coerceIn(0, (agenda.goals.size - 1).coerceAtLeast(0)))
+
+    StyledSurfaceCard(
+        modifier = modifier.fillMaxWidth(),
+        border = BorderStroke(1.5.dp, palette.borderColor),
+        solidColor = palette.cardBg,
+        gradient = palette.cardGradient
+    ) {
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(10.dp)
+        ) {
+            val stackVertically = maxWidth < 560.dp
+
+            if (stackVertically) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    FeteEtVacancesGroupBox(
+                        dateDisplay = dateDisplay,
+                        nameDay = agenda.nameDay.ifBlank { "Non renseignée" },
+                        holidays = agenda.schoolHolidays.ifBlank { "Hors période" },
+                        stackVertically = true,
+                        palette = palette,
+                        titleFontFamily = titleFontFamily,
+                        bodyFontFamily = bodyFontFamily,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    ObjectifDetailBox(
+                        goal = safeGoal,
+                        totalGoals = agenda.goals.size,
+                        goalIndex = goalIndex,
+                        onNextGoal = {
+                            if (agenda.goals.isNotEmpty()) {
+                                goalIndex = (goalIndex + 1) % agenda.goals.size
+                            }
+                        },
+                        palette = palette,
+                        titleFontFamily = titleFontFamily,
+                        bodyFontFamily = bodyFontFamily,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            } else {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(IntrinsicSize.Max),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.Top
+                ) {
+                    FeteEtVacancesGroupBox(
+                        dateDisplay = dateDisplay,
+                        nameDay = agenda.nameDay.ifBlank { "Non renseignée" },
+                        holidays = agenda.schoolHolidays.ifBlank { "Hors période" },
+                        stackVertically = false,
+                        palette = palette,
+                        titleFontFamily = titleFontFamily,
+                        bodyFontFamily = bodyFontFamily,
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                    )
+                    ObjectifDetailBox(
+                        goal = safeGoal,
+                        totalGoals = agenda.goals.size,
+                        goalIndex = goalIndex,
+                        onNextGoal = {
+                            if (agenda.goals.isNotEmpty()) {
+                                goalIndex = (goalIndex + 1) % agenda.goals.size
+                            }
+                        },
+                        palette = palette,
+                        titleFontFamily = titleFontFamily,
+                        bodyFontFamily = bodyFontFamily,
+                        modifier = Modifier
+                            .weight(1.25f)
+                            .fillMaxHeight()
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FeteEtVacancesGroupBox(
+    dateDisplay: String,
+    nameDay: String,
+    holidays: String,
+    stackVertically: Boolean,
+    palette: CockpitPalette,
+    titleFontFamily: FontFamily,
+    bodyFontFamily: FontFamily,
+    modifier: Modifier = Modifier
+) {
+    val fallbackDate = remember { formatFrenchDayMonthYear() }
+    val safeDateText = dateDisplay.ifBlank { fallbackDate }
+    val targetDate = remember(safeDateText) {
+        parseFlexibleLocalDate(safeDateText) ?: LocalDate.now()
+    }
+    val moonPhase = remember(targetDate) {
+        computeMoonPhaseForDate(targetDate)
+    }
+
+    StyledSurfaceCard(
+        modifier = modifier,
+        border = BorderStroke(1.dp, palette.borderColor),
+        solidColor = palette.subCardBg,
+        gradient = palette.subCardGradient
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(if (!stackVertically) Modifier.weight(1f) else Modifier),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Star,
+                            contentDescription = null,
+                            tint = palette.accentPurple,
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Text(
+                            text = "FÊTE",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontFamily = titleFontFamily,
+                            fontWeight = FontWeight.Bold,
+                            color = palette.accentPurple,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+
+                    Text(
+                        text = safeDateText,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontFamily = bodyFontFamily,
+                        color = palette.textMuted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = nameDay,
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontFamily = bodyFontFamily,
+                        fontWeight = FontWeight.SemiBold,
+                        color = palette.textPrimary,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                StyledSurfaceCard(
+                    modifier = Modifier.width(88.dp),
+                    shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(1.dp, palette.borderColor),
+                    solidColor = palette.deepSubCardBg,
+                    gradient = palette.deepSubCardGradient
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 6.dp, vertical = 6.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text(
+                            text = moonPhase.emoji,
+                            fontSize = 30.sp,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                        Text(
+                            text = moonPhase.label,
+                            fontSize = 10.sp,
+                            fontFamily = bodyFontFamily,
+                            fontWeight = FontWeight.SemiBold,
+                            color = palette.textPrimary,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = "${moonPhase.illuminationPct}%",
+                            fontSize = 9.sp,
+                            fontFamily = bodyFontFamily,
+                            color = palette.textMuted,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                }
+            }
+
+            HorizontalDivider(color = palette.dividerColor)
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(if (!stackVertically) Modifier.weight(1f) else Modifier),
+                verticalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.DateRange,
+                        contentDescription = null,
+                        tint = palette.accentAmber,
+                        modifier = Modifier.size(15.dp)
+                    )
+                    Text(
+                        text = "VACANCES",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontFamily = titleFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        color = palette.accentAmber,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+                Text(
+                    text = holidays,
+                    style = MaterialTheme.typography.bodySmall,
+                    fontFamily = bodyFontFamily,
+                    fontWeight = FontWeight.SemiBold,
+                    color = palette.textPrimary
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ObjectifDetailBox(
+    goal: RaceGoal?,
+    totalGoals: Int,
+    goalIndex: Int,
+    onNextGoal: () -> Unit,
+    palette: CockpitPalette,
+    titleFontFamily: FontFamily,
+    bodyFontFamily: FontFamily,
+    modifier: Modifier = Modifier
+) {
+    StyledSurfaceCard(
+        modifier = modifier,
+        border = BorderStroke(1.dp, palette.borderColor),
+        solidColor = palette.subCardBg,
+        gradient = palette.subCardGradient
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.CheckCircle,
+                        contentDescription = null,
+                        tint = palette.accentBlue,
+                        modifier = Modifier.size(15.dp)
+                    )
+                    Text(
+                        text = "OBJECTIF",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontFamily = titleFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        color = palette.accentBlue,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+                if (totalGoals > 1) {
+                    TextButton(onClick = onNextGoal) {
+                        Text(
+                            text = "${goalIndex + 1}/$totalGoals →",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontFamily = bodyFontFamily,
+                            color = palette.accentBlue,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                }
+            }
+
+            if (goal != null) {
+                Text(
+                    text = goal.title,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontFamily = bodyFontFamily,
+                    fontWeight = FontWeight.Bold,
+                    color = palette.textPrimary
+                )
+                val meta = listOfNotNull(
+                    goal.countdown.takeIf { it.isNotBlank() },
+                    goal.dateTime.takeIf { it.isNotBlank() },
+                    goal.location.takeIf { it.isNotBlank() }
+                ).joinToString(" • ")
+                if (meta.isNotBlank()) {
+                    Text(
+                        text = meta,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontFamily = bodyFontFamily,
+                        fontWeight = FontWeight.SemiBold,
+                        color = palette.textSecondary
+                    )
+                }
+                if (goal.description.isNotBlank()) {
+                    Text(
+                        text = goal.description,
+                        style = MaterialTheme.typography.bodySmall,
+                        fontFamily = bodyFontFamily,
+                        color = palette.textMuted
+                    )
+                }
+            } else {
+                Text(
+                    text = "Aucun objectif planifié",
+                    style = MaterialTheme.typography.bodySmall,
+                    fontFamily = bodyFontFamily,
+                    color = palette.textMuted
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun WeatherSplitRow(
+    weatherLeft: WeatherLocationBlock,
+    weatherRight: WeatherLocationBlock,
+    weeklyDays: List<WeeklyDayWeather>,
+    palette: CockpitPalette,
+    titleFontFamily: FontFamily,
+    bodyFontFamily: FontFamily,
+    onCitySelected: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val prefs = remember { context.getSharedPreferences("cockpit_prefs", Context.MODE_PRIVATE) }
+    var showCityDialog by remember { mutableStateOf(false) }
+    var cityInput by remember {
+        mutableStateOf(prefs.getString("selected_weather_city", "Grasse") ?: "Grasse")
+    }
+
+    if (showCityDialog) {
+        val quickCities = listOf("Grasse", "Nice", "Chamonix", "Annecy", "Le Havre", "Paris")
+        AlertDialog(
+            onDismissRequest = { showCityDialog = false },
+            title = { Text("Ville du 2e bloc météo", fontFamily = bodyFontFamily) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = cityInput,
+                        onValueChange = { cityInput = it },
+                        singleLine = true,
+                        label = { Text("Nom de la ville", fontFamily = bodyFontFamily) },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        quickCities.take(3).forEach { c ->
+                            TextButton(onClick = { cityInput = c }) {
+                                Text(c, fontFamily = bodyFontFamily, maxLines = 1, softWrap = false)
+                            }
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        quickCities.drop(3).forEach { c ->
+                            TextButton(onClick = { cityInput = c }) {
+                                Text(c, fontFamily = bodyFontFamily, maxLines = 1, softWrap = false)
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val clean = cityInput.trim().ifBlank { "Grasse" }
+                        prefs.edit().putString("selected_weather_city", clean).apply()
+                        showCityDialog = false
+                        onCitySelected()
+                    }
+                ) {
+                    Text("Valider", fontFamily = bodyFontFamily)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showCityDialog = false }) {
+                    Text("Annuler", fontFamily = bodyFontFamily)
+                }
+            }
+        )
+    }
+
+    StyledSurfaceCard(
+        modifier = modifier.fillMaxWidth(),
+        border = BorderStroke(1.5.dp, palette.borderColor),
+        solidColor = palette.cardBg,
+        gradient = palette.cardGradient
+    ) {
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(10.dp)
+        ) {
+            val stackVertically = maxWidth < 620.dp
+
+            if (stackVertically) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    TwoMeteoCard(
+                        weatherLeft = weatherLeft,
+                        weatherRight = weatherRight,
+                        palette = palette,
+                        titleFontFamily = titleFontFamily,
+                        bodyFontFamily = bodyFontFamily,
+                        onEditCity2 = {
+                            cityInput = prefs.getString("selected_weather_city", "Grasse") ?: "Grasse"
+                            showCityDialog = true
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    MeteoSemaineCard(
+                        locationLabel = weatherLeft.city.ifBlank { "POSITION" },
+                        days = weeklyDays,
+                        palette = palette,
+                        titleFontFamily = titleFontFamily,
+                        bodyFontFamily = bodyFontFamily,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            } else {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(IntrinsicSize.Max),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.Top
+                ) {
+                    TwoMeteoCard(
+                        weatherLeft = weatherLeft,
+                        weatherRight = weatherRight,
+                        palette = palette,
+                        titleFontFamily = titleFontFamily,
+                        bodyFontFamily = bodyFontFamily,
+                        onEditCity2 = {
+                            cityInput = prefs.getString("selected_weather_city", "Grasse") ?: "Grasse"
+                            showCityDialog = true
+                        },
+                        modifier = Modifier
+                            .weight(1.05f)
+                            .fillMaxHeight()
+                    )
+                    MeteoSemaineCard(
+                        locationLabel = weatherLeft.city.ifBlank { "POSITION" },
+                        days = weeklyDays,
+                        palette = palette,
+                        titleFontFamily = titleFontFamily,
+                        bodyFontFamily = bodyFontFamily,
+                        modifier = Modifier
+                            .weight(1.25f)
+                            .fillMaxHeight()
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TwoMeteoCard(
+    weatherLeft: WeatherLocationBlock,
+    weatherRight: WeatherLocationBlock,
+    palette: CockpitPalette,
+    titleFontFamily: FontFamily,
+    bodyFontFamily: FontFamily,
+    onEditCity2: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    StyledSurfaceCard(
+        modifier = modifier,
+        border = BorderStroke(1.dp, palette.borderColor),
+        solidColor = palette.subCardBg,
+        gradient = palette.subCardGradient
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Info,
+                        contentDescription = null,
+                        tint = palette.accentBlue,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Text(
+                        text = "2 MÉTÉO",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontFamily = titleFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        color = palette.accentBlue,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+                TextButton(onClick = onEditCity2) {
+                    Text(
+                        text = "Ville 2",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontFamily = bodyFontFamily,
+                        color = palette.textMuted,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.Top
+            ) {
+                WeatherMiniColumn(
+                    block = weatherLeft,
+                    titleColor = palette.accentBlue,
+                    palette = palette,
+                    bodyFontFamily = bodyFontFamily,
+                    modifier = Modifier.weight(1f)
+                )
+                WeatherMiniColumn(
+                    block = weatherRight,
+                    titleColor = palette.accentGreen,
+                    palette = palette,
+                    bodyFontFamily = bodyFontFamily,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun WeatherMiniColumn(
+    block: WeatherLocationBlock,
+    titleColor: Color,
+    palette: CockpitPalette,
+    bodyFontFamily: FontFamily,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier,
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Text(
+            text = block.city,
+            style = MaterialTheme.typography.labelSmall,
+            fontFamily = bodyFontFamily,
+            fontWeight = FontWeight.Bold,
+            color = titleColor,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+
+        if (block.slots.isEmpty()) {
+            Text(
+                text = "En attente",
+                style = MaterialTheme.typography.labelSmall,
+                fontFamily = bodyFontFamily,
+                color = palette.textMuted
+            )
+        } else {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(IntrinsicSize.Max),
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                for (slot in block.slots.take(2)) {
+                    StyledSurfaceCard(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight(),
+                        solidColor = palette.deepSubCardBg,
+                        gradient = palette.deepSubCardGradient
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 6.dp, horizontal = 3.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                text = slot.hour,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontFamily = bodyFontFamily,
+                                color = palette.textSecondary,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                            Text(
+                                text = slot.condition.ifBlank { "🌤️" },
+                                fontSize = 18.sp,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                            Text(
+                                text = slot.tempC,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontFamily = bodyFontFamily,
+                                fontWeight = FontWeight.Bold,
+                                color = palette.accentBlue,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                            if (slot.rainPct.isNotBlank()) {
+                                Text(
+                                    text = slot.rainPct,
+                                    fontSize = 10.sp,
+                                    fontFamily = bodyFontFamily,
+                                    color = palette.textSecondary,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MeteoSemaineCard(
+    locationLabel: String,
+    days: List<WeeklyDayWeather>,
+    palette: CockpitPalette,
+    titleFontFamily: FontFamily,
+    bodyFontFamily: FontFamily,
+    modifier: Modifier = Modifier
+) {
+    StyledSurfaceCard(
+        modifier = modifier,
+        border = BorderStroke(1.dp, palette.borderColor),
+        solidColor = palette.subCardBg,
+        gradient = palette.subCardGradient
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "MÉTÉO SEMAINE • $locationLabel",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontFamily = titleFontFamily,
+                    fontWeight = FontWeight.Bold,
+                    color = palette.accentBlue,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                Text(
+                    text = "7 j",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontFamily = bodyFontFamily,
+                    color = palette.textMuted,
+                    maxLines = 1,
+                    softWrap = false
+                )
+            }
+
+            if (days.isEmpty()) {
+                Text(
+                    text = "Chargement des prévisions sur 7 jours...",
+                    style = MaterialTheme.typography.bodySmall,
+                    fontFamily = bodyFontFamily,
+                    color = palette.textMuted
+                )
+            } else {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(IntrinsicSize.Max),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    for (day in days.take(7)) {
+                        StyledSurfaceCard(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight(),
+                            solidColor = palette.deepSubCardBg,
+                            gradient = palette.deepSubCardGradient
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 6.dp, horizontal = 2.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Text(
+                                    text = day.dayShort,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontFamily = bodyFontFamily,
+                                    fontWeight = FontWeight.Bold,
+                                    color = palette.textPrimary,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                                if (day.dateShort.isNotBlank()) {
+                                    Text(
+                                        text = day.dateShort,
+                                        fontSize = 10.sp,
+                                        fontFamily = bodyFontFamily,
+                                        color = palette.textMuted,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                }
+                                Text(
+                                    text = day.icon,
+                                    fontSize = 16.sp,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                                Text(
+                                    text = "${day.maxTemp}/${day.minTemp}",
+                                    fontSize = 10.sp,
+                                    fontFamily = bodyFontFamily,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = palette.accentBlue,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                                if (day.rainPct.isNotBlank()) {
+                                    Text(
+                                        text = day.rainPct,
+                                        fontSize = 10.sp,
+                                        fontFamily = bodyFontFamily,
+                                        color = palette.textSecondary,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HealthHorizontalStrip(
+    health: HealthSnapshot,
+    activities: List<ActivityItem>,
+    palette: CockpitPalette,
+    titleFontFamily: FontFamily,
+    bodyFontFamily: FontFamily,
+    modifier: Modifier = Modifier
+) {
+    val sleepMetrics = buildList {
+        if (health.sleepHours.isNotBlank()) {
+            val formattedSleep = formatSleepHoursMinutes(health.sleepHours)
+            val sleepText = if (health.sleepScore.isNotBlank()) {
+                "$formattedSleep (score ${health.sleepScore})"
+            } else {
+                formattedSleep
+            }
+            add(HealthMetricEntry("Sommeil", sleepText, health.sleepDate))
+        }
+        if (health.hrvMs.isNotBlank()) {
+            val vfcText = if (health.hrvStatus.isNotBlank()) {
+                "${health.hrvMs} ms (${health.hrvStatus})"
+            } else {
+                "${health.hrvMs} ms"
+            }
+            add(HealthMetricEntry("VFC", vfcText, health.hrvDate))
+        }
+        if (health.bodyBattery.isNotBlank()) {
+            add(HealthMetricEntry("Body Battery", health.bodyBattery, health.bodyBatteryDate))
+        }
+        if (health.stress.isNotBlank()) {
+            add(HealthMetricEntry("Stress", health.stress, health.stressDate))
+        }
+    }
+
+    val cardioMetrics = buildList {
+        if (health.restingHrBpm.isNotBlank()) {
+            add(HealthMetricEntry("FC repos", "${health.restingHrBpm} bpm", health.restingHrDate))
+        }
+        if (health.bloodPressure.isNotBlank()) {
+            add(HealthMetricEntry("Tension", health.bloodPressure, health.bloodPressureDate))
+        }
+        val spo2Value = health.spo2Pct.trim()
+        if (spo2Value.isNotBlank()) {
+            val formattedSpo2 = if (spo2Value.endsWith("%")) spo2Value else "$spo2Value %"
+            add(HealthMetricEntry("SpO2", formattedSpo2, health.spo2Date))
+        }
+    }
+
+    val performanceMetrics = buildList {
+        if (health.vo2Max.isNotBlank()) {
+            add(HealthMetricEntry("VO2 max", health.vo2Max, health.vo2MaxDate))
+        }
+        if (health.enduranceScore.isNotBlank()) {
+            add(HealthMetricEntry("Score endurance", health.enduranceScore, health.enduranceScoreDate))
+        }
+        if (health.hillScore.isNotBlank()) {
+            add(HealthMetricEntry("Score montée", health.hillScore, health.hillScoreDate))
+        }
+        if (health.fitnessAge.isNotBlank()) {
+            add(HealthMetricEntry("Âge physique", "${health.fitnessAge} ans", health.fitnessAgeDate))
+        }
+    }
+
+    val dailyActivityMetrics = buildList {
+        if (health.steps.isNotBlank()) {
+            add(HealthMetricEntry("Pas", health.steps, health.stepsDate))
+        }
+        if (health.floorsClimbed.isNotBlank()) {
+            add(HealthMetricEntry("Étages montés", health.floorsClimbed, health.floorsDate))
+        }
+        if (health.caloriesKcal.isNotBlank()) {
+            add(HealthMetricEntry("Dépense kcal", "${health.caloriesKcal} kcal", health.caloriesDate))
+        }
+        if (health.hydrationL.isNotBlank()) {
+            add(HealthMetricEntry("Hydratation", "${health.hydrationL} L", health.hydrationDate))
+        }
+    }
+
+    val bodyAndNutritionMetrics = buildList {
+        if (health.weightKg.isNotBlank()) {
+            add(HealthMetricEntry("Poids", "${health.weightKg} kg", health.weightDate))
+        }
+        if (health.bodyFatPct.isNotBlank()) {
+            add(HealthMetricEntry("Masse grasse", "${health.bodyFatPct} %", health.bodyFatDate))
+        }
+        if (health.nutritionCaloriesKcal.isNotBlank()) {
+            add(
+                HealthMetricEntry(
+                    label = "Apports Yazio",
+                    value = "${health.nutritionCaloriesKcal} kcal",
+                    dateLabel = health.nutritionDate
+                )
+            )
+        }
+        val (targetDiffText, targetDateLabel) = computeCalorieTargetAndDiff(health, activities)
+        add(
+            HealthMetricEntry(
+                label = "Besoin",
+                value = targetDiffText,
+                dateLabel = health.nutritionDate.ifBlank { targetDateLabel }
+            )
+        )
+        val macroParts = listOfNotNull(
+            health.nutritionCarbsG.takeIf { it.isNotBlank() }?.let { "G ${it}g" },
+            health.nutritionProteinG.takeIf { it.isNotBlank() }?.let { "P ${it}g" },
+            health.nutritionFatG.takeIf { it.isNotBlank() }?.let { "L ${it}g" }
+        )
+        if (macroParts.isNotEmpty()) {
+            add(HealthMetricEntry("Macros", macroParts.joinToString(" • "), health.nutritionDate))
+        }
+        addAll(formatMealsBreakdownEntries(health.nutritionMealsSummary))
+    }
+
+    val sleepGroup = HealthBlockGroup("sleep", "SOMMEIL", palette.accentPurple, Icons.Rounded.Refresh, sleepMetrics)
+    val cardioGroup = HealthBlockGroup("cardio", "CARDIO", palette.accentRed, Icons.Rounded.Favorite, cardioMetrics)
+    val activityGroup = HealthBlockGroup("activities", "ACTIVITÉS", palette.accentAmber, Icons.Rounded.PlayArrow, dailyActivityMetrics)
+    val perfGroup = HealthBlockGroup("performance", "PERFORMANCE", palette.accentBlue, Icons.Rounded.Star, performanceMetrics)
+    val nutritionGroup = HealthBlockGroup("nutrition", "COMPOSITION ET NUTRITION", palette.accentGreen, Icons.Rounded.CheckCircle, bodyAndNutritionMetrics)
+
+    val leftGroups = listOf(sleepGroup, cardioGroup, activityGroup, perfGroup).filter { it.items.isNotEmpty() }
+    val hasRightNutrition = nutritionGroup.items.isNotEmpty()
+    val hasAnyHealthBlock = leftGroups.isNotEmpty() || hasRightNutrition
+
+    StyledSurfaceCard(
+        modifier = modifier,
+        border = BorderStroke(1.5.dp, palette.borderColor),
+        solidColor = palette.cardBg,
+        gradient = palette.cardGradient
+    ) {
+        
