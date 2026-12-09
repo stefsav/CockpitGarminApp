@@ -59,7 +59,10 @@ data class HealthSnapshot(
     val nutritionCarbsG: String = "",
     val nutritionProteinG: String = "",
     val nutritionFatG: String = "",
-    val nutritionMealsSummary: String = ""
+    val nutritionMealsSummary: String = "",
+    val spo2Pct: String = "",
+    val spo2Date: String = ""
+
 )
 
 data class ActivityItem(
