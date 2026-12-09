@@ -2,12 +2,10 @@ package com.cockpit.garmin
 
 import android.content.Context
 import android.net.Uri
-import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -27,6 +25,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -49,11 +48,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
-import coil.ImageLoader
 import coil.compose.AsyncImage
-import coil.compose.rememberAsyncImagePainter
-import coil.decode.GifDecoder
-import coil.decode.ImageDecoderDecoder
 import org.json.JSONObject
 import java.io.File
 import java.util.UUID
@@ -165,7 +160,10 @@ fun CockpitScreen(
                             horizontalArrangement = Arrangement.spacedBy(14.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            RunnerSyncGif()
+                            CircularProgressIndicator(
+                                color = CockpitPalette.accent,
+                                modifier = Modifier.size(32.dp)
+                            )
                             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Text(
                                     text = "Synchronisation en cours...",
@@ -244,36 +242,6 @@ fun CockpitScreen(
             }
         }
     }
-}
-
-@Composable
-fun RunnerSyncGif(
-    modifier: Modifier = Modifier
-) {
-    val context = LocalContext.current
-    val gifImageLoader = remember(context) {
-        ImageLoader.Builder(context)
-            .components {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                    add(ImageDecoderDecoder.Factory())
-                } else {
-                    add(GifDecoder.Factory())
-                }
-            }
-            .build()
-    }
-
-    Image(
-        painter = rememberAsyncImagePainter(
-            model = R.drawable.runner_sync,
-            imageLoader = gifImageLoader
-        ),
-        contentDescription = "Synchronisation en cours",
-        contentScale = ContentScale.Crop,
-        modifier = modifier
-            .size(52.dp)
-            .clip(RoundedCornerShape(12.dp))
-    )
 }
 
 @Composable
