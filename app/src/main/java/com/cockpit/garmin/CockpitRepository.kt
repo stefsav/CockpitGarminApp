@@ -668,8 +668,9 @@ class CockpitRepository(private val context: Context) {
         }
 
         val durationFormatted = formatDurationLabel(duration)
+        val eventType = obj.optCleanString("Type_evenement")
 
-                return ActivityItem(
+        return ActivityItem(
             date = formattedDate,
             title = title.ifBlank { type.ifBlank { "Séance" } },
             type = type,
@@ -684,9 +685,9 @@ class CockpitRepository(private val context: Context) {
             tonnageKg = tonnage,
             caloriesKcal = obj.optCleanString("Calories_kcal"),
             primaryMuscles = obj.optCleanString("Muscles_principaux"),
-            secondaryMuscles = obj.optCleanString("Muscles_secondaires")
+            secondaryMuscles = obj.optCleanString("Muscles_secondaires"),
+            eventType = eventType
         )
-
     }
 
     private data class DatedMetricValue(
@@ -772,9 +773,8 @@ class CockpitRepository(private val context: Context) {
         val enduranceMetric = findLatestValueWithDate(santeObjects, "Score_endurance")
         val hillMetric = findLatestValueWithDate(santeObjects, "Score_montee")
         val spo2Metric = findLatestValueWithDate(santeObjects, "SpO2").takeIf { it.value.isNotBlank() }
-        ?: findLatestValueWithDate(santeObjects, "SpO2_pct").takeIf { it.value.isNotBlank() }
-        ?: findLatestValueWithDate(santeObjects, "Saturation_O2")
-
+            ?: findLatestValueWithDate(santeObjects, "SpO2_pct").takeIf { it.value.isNotBlank() }
+            ?: findLatestValueWithDate(santeObjects, "Saturation_O2")
 
         val today = LocalDate.now()
         val todayShort = String.format(Locale.FRANCE, "%02d/%02d", today.dayOfMonth, today.monthValue)
@@ -834,7 +834,6 @@ class CockpitRepository(private val context: Context) {
             nutritionMealsSummary = mealsSummary,
             spo2Pct = spo2Metric.value,
             spo2Date = spo2Metric.shortDate
-
         )
     }
 
