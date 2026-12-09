@@ -1,5 +1,12 @@
 package com.cockpit.garmin
 
+import android.content.Context
+import android.net.Uri
+import java.io.File
+import java.io.FileOutputStream
+import java.util.UUID
+
+
 data class CockpitUiState(
     val isLoading: Boolean = false,
     val payload: CockpitPayload = CockpitPayload()
@@ -132,3 +139,31 @@ data class WeatherSlot(
     val windKmh: String = "",
     val condition: String = ""
 )
+data class OfficialRace(
+    val id: String,
+    val name: String,
+    val dateLabel: String,
+    val bibNumber: String,
+    val distanceLabel: String = "",
+    val location: String = "",
+    val targetTime: String = "",
+    val notes: String = "",
+    val bibPhotoPath: String? = null,
+    val medalPhotoPath: String? = null
+)
+fun saveRacePhotoToInternalStorage(
+    context: Context,
+    sourceUri: Uri,
+    prefix: String
+): String? {
+    return runCatching {
+        val photosDir = File(context.filesDir, "race_photos").apply { mkdirs() }
+        val targetFile = File(photosDir, "${prefix}_${UUID.randomUUID()}.jpg")
+        context.contentResolver.openInputStream(sourceUri)?.use { input ->
+            FileOutputStream(targetFile).use { output ->
+                input.copyTo(output)
+            }
+        } ?: return null
+        targetFile.absolutePath
+    }.getOrNull()
+}
