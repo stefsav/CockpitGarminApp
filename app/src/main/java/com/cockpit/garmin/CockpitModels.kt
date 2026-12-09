@@ -6,7 +6,6 @@ import java.io.File
 import java.io.FileOutputStream
 import java.util.UUID
 
-
 data class CockpitUiState(
     val isLoading: Boolean = false,
     val payload: CockpitPayload = CockpitPayload()
@@ -69,7 +68,6 @@ data class HealthSnapshot(
     val nutritionMealsSummary: String = "",
     val spo2Pct: String = "",
     val spo2Date: String = ""
-
 )
 
 data class ActivityItem(
@@ -87,9 +85,9 @@ data class ActivityItem(
     val tonnageKg: String = "",
     val caloriesKcal: String = "",
     val primaryMuscles: String = "",
-    val secondaryMuscles: String = ""
+    val secondaryMuscles: String = "",
+    val eventType: String = ""
 )
-
 
 data class DisciplineSummary(
     val key: String = "",
@@ -139,6 +137,7 @@ data class WeatherSlot(
     val windKmh: String = "",
     val condition: String = ""
 )
+
 data class OfficialRace(
     val id: String,
     val name: String,
@@ -151,6 +150,7 @@ data class OfficialRace(
     val bibPhotoPath: String? = null,
     val medalPhotoPath: String? = null
 )
+
 fun saveRacePhotoToInternalStorage(
     context: Context,
     sourceUri: Uri,
