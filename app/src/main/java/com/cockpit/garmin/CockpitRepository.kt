@@ -831,7 +831,7 @@ class CockpitRepository(private val context: Context) {
             nutritionCarbsG = nutriCarbs,
             nutritionProteinG = nutriProtein,
             nutritionFatG = nutriFat,
-            nutritionMealsSummary = mealsSummary
+            nutritionMealsSummary = mealsSummary,
             spo2Pct = spo2Metric.value,
             spo2Date = spo2Metric.shortDate
 
