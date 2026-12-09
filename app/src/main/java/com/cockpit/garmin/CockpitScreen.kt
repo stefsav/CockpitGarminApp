@@ -2402,6 +2402,11 @@ private fun HealthHorizontalStrip(
         if (health.bloodPressure.isNotBlank()) {
             add(HealthMetricEntry("Tension", health.bloodPressure, health.bloodPressureDate))
         }
+        val spo2Value = health.spo2Pct.trim()
+        if (spo2Value.isNotBlank()) {
+            val formattedSpo2 = if (spo2Value.endsWith("%")) spo2Value else "$spo2Value %"
+            add(HealthMetricEntry("SpO2", formattedSpo2, health.spo2Date))
+        }
     }
 
     val performanceMetrics = buildList {
