@@ -7,6 +7,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -336,7 +337,8 @@ fun OfficialRaceCard(
                     if (hasBibPhoto) {
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                            modifier = Modifier.clickable { onOpenRacePage() }
                         ) {
                             AsyncImage(
                                 model = File(race.bibPhotoPath!!),
@@ -357,7 +359,8 @@ fun OfficialRaceCard(
                     if (hasMedalPhoto) {
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                            modifier = Modifier.clickable { onOpenRacePage() }
                         ) {
                             AsyncImage(
                                 model = File(race.medalPhotoPath!!),
@@ -709,6 +712,7 @@ fun RacePhotoSelectorCard(
                         .fillMaxWidth()
                         .height(200.dp)
                         .clip(RoundedCornerShape(12.dp))
+                        .clickable { showSourceDialog = true }
                 )
             } else {
                 Box(
