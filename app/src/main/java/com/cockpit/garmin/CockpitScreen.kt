@@ -59,7 +59,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -110,6 +109,7 @@ import coil.compose.AsyncImage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.net.HttpURLConnection
@@ -167,50 +167,131 @@ private data class MoonPhaseInfo(
     val illuminationPct: Int
 )
 
-private fun officialRaceStorageFile(context: Context): File =
+private fun isOfficialRaceActivity(item: ActivityItem): Boolean {
+    val normEvent = Normalizer.normalize(item.eventType.lowercase(Locale.FRANCE).trim(), Normalizer.Form.NFD)
+        .replace("\\p{Mn}+".toRegex(), "")
+    return normEvent == "course"
+}
+
+private fun officialRacesStorageFile(context: Context): File =
+    File(context.filesDir, "official_races.json")
+
+private fun legacyOfficialRaceStorageFile(context: Context): File =
     File(context.filesDir, "official_race.json")
 
-private fun saveOfficialRaceToStorage(context: Context, race: OfficialRace?) {
+private fun officialRaceToJson(race: OfficialRace): JSONObject = JSONObject().apply {
+    put("id", race.id)
+    put("name", race.name)
+    put("dateLabel", race.dateLabel)
+    put("bibNumber", race.bibNumber)
+    put("distanceLabel", race.distanceLabel)
+    put("location", race.location)
+    put("targetTime", race.targetTime)
+    put("notes", race.notes)
+    put("bibPhotoPath", race.bibPhotoPath ?: JSONObject.NULL)
+    put("medalPhotoPath", race.medalPhotoPath ?: JSONObject.NULL)
+}
+
+private fun jsonToOfficialRace(json: JSONObject): OfficialRace = OfficialRace(
+    id = json.optString("id").ifBlank { UUID.randomUUID().toString() },
+    name = json.optString("name"),
+    dateLabel = json.optString("dateLabel"),
+    bibNumber = json.optString("bibNumber"),
+    distanceLabel = json.optString("distanceLabel"),
+    location = json.optString("location"),
+    targetTime = json.optString("targetTime"),
+    notes = json.optString("notes"),
+    bibPhotoPath = json.optString("bibPhotoPath").takeIf { it.isNotBlank() && it != "null" },
+    medalPhotoPath = json.optString("medalPhotoPath").takeIf { it.isNotBlank() && it != "null" }
+)
+
+private fun saveOfficialRacesToStorage(context: Context, races: List<OfficialRace>) {
     runCatching {
-        val file = officialRaceStorageFile(context)
-        if (race == null) {
-            if (file.exists()) file.delete()
-            return
+        val arr = JSONArray()
+        for (r in races) {
+            arr.put(officialRaceToJson(r))
         }
-        val json = JSONObject().apply {
-            put("id", race.id)
-            put("name", race.name)
-            put("dateLabel", race.dateLabel)
-            put("bibNumber", race.bibNumber)
-            put("distanceLabel", race.distanceLabel)
-            put("location", race.location)
-            put("targetTime", race.targetTime)
-            put("notes", race.notes)
-            put("bibPhotoPath", race.bibPhotoPath ?: JSONObject.NULL)
-            put("medalPhotoPath", race.medalPhotoPath ?: JSONObject.NULL)
-        }
-        file.writeText(json.toString())
+        officialRacesStorageFile(context).writeText(arr.toString())
     }
 }
 
-private fun loadOfficialRaceFromStorage(context: Context): OfficialRace? {
+private fun loadOfficialRacesFromStorage(context: Context): List<OfficialRace> {
     return runCatching {
-        val file = officialRaceStorageFile(context)
-        if (!file.exists()) return null
-        val json = JSONObject(file.readText())
-        OfficialRace(
-            id = json.optString("id").ifBlank { UUID.randomUUID().toString() },
-            name = json.optString("name"),
-            dateLabel = json.optString("dateLabel"),
-            bibNumber = json.optString("bibNumber"),
-            distanceLabel = json.optString("distanceLabel"),
-            location = json.optString("location"),
-            targetTime = json.optString("targetTime"),
-            notes = json.optString("notes"),
-            bibPhotoPath = json.optString("bibPhotoPath").takeIf { it.isNotBlank() && it != "null" },
-            medalPhotoPath = json.optString("medalPhotoPath").takeIf { it.isNotBlank() && it != "null" }
-        )
-    }.getOrNull()
+        val listFile = officialRacesStorageFile(context)
+        if (listFile.exists()) {
+            val arr = JSONArray(listFile.readText())
+            buildList {
+                for (i in 0 until arr.length()) {
+                    arr.optJSONObject(i)?.let { add(jsonToOfficialRace(it)) }
+                }
+            }
+        } else {
+            val legacyFile = legacyOfficialRaceStorageFile(context)
+            if (legacyFile.exists()) {
+                val single = jsonToOfficialRace(JSONObject(legacyFile.readText()))
+                saveOfficialRacesToStorage(context, listOf(single))
+                listOf(single)
+            } else {
+                emptyList()
+            }
+        }
+    }.getOrDefault(emptyList())
+}
+
+private fun buildOfficialRaceKey(item: ActivityItem): String {
+    val cleanDate = item.date.trim().lowercase(Locale.FRANCE)
+    val cleanTitle = item.title.trim().lowercase(Locale.FRANCE)
+    return "race_${cleanDate}_${cleanTitle}".hashCode().toString()
+}
+
+private fun mergeGarminOfficialRaces(
+    existingRaces: List<OfficialRace>,
+    garminRaces: List<ActivityItem>
+): List<OfficialRace> {
+    val byId = existingRaces.associateBy { it.id }.toMutableMap()
+    val byTitleDate = existingRaces.associateBy {
+        "${it.name.trim().lowercase(Locale.FRANCE)}|${it.dateLabel.trim().lowercase(Locale.FRANCE)}"
+    }.toMutableMap()
+
+    for (act in garminRaces) {
+        val titleDateKey = "${act.title.trim().lowercase(Locale.FRANCE)}|${act.date.trim().lowercase(Locale.FRANCE)}"
+        val matched = byTitleDate[titleDateKey]
+        val distanceFormatted = act.distanceKm
+            .takeIf { it.isNotBlank() && it != "0,00" }
+            ?.let { "$it km" }
+            .orEmpty()
+        val timeInfo = listOfNotNull(
+            act.durationSec.takeIf { it.isNotBlank() },
+            act.pace.takeIf { it.isNotBlank() }?.let { "$it/km" }
+        ).joinToString(" • ")
+
+        if (matched != null) {
+            val updated = matched.copy(
+                name = matched.name.ifBlank { act.title },
+                dateLabel = matched.dateLabel.ifBlank { act.date },
+                distanceLabel = matched.distanceLabel.ifBlank { distanceFormatted },
+                targetTime = matched.targetTime.ifBlank { timeInfo }
+            )
+            byId[updated.id] = updated
+            byTitleDate[titleDateKey] = updated
+        } else {
+            val newId = buildOfficialRaceKey(act)
+            val created = OfficialRace(
+                id = newId,
+                name = act.title,
+                dateLabel = act.date,
+                bibNumber = "",
+                distanceLabel = distanceFormatted,
+                location = "",
+                targetTime = timeInfo,
+                notes = ""
+            )
+            byId[newId] = created
+            byTitleDate[titleDateKey] = created
+        }
+    }
+
+    return byId.values.toList()
 }
 
 private fun computeMoonPhaseForDate(date: LocalDate = LocalDate.now()): MoonPhaseInfo {
@@ -1304,13 +1385,22 @@ private fun DisciplineCircleBadge(
 
 @Composable
 private fun OfficialRaceCard(
-    race: OfficialRace?,
+    officialActivities: List<ActivityItem>,
+    savedRaces: List<OfficialRace>,
     palette: CockpitPalette,
     titleFontFamily: FontFamily,
     bodyFontFamily: FontFamily,
     onOpenRacePage: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val latestOfficial = officialActivities.firstOrNull()
+    val matchedSaved = latestOfficial?.let { act ->
+        savedRaces.firstOrNull { r ->
+            r.name.trim().equals(act.title.trim(), ignoreCase = true) &&
+                r.dateLabel.trim().equals(act.date.trim(), ignoreCase = true)
+        }
+    } ?: savedRaces.firstOrNull()
+
     StyledSurfaceCard(
         modifier = modifier
             .fillMaxWidth()
@@ -1323,7 +1413,7 @@ private fun OfficialRaceCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -1335,7 +1425,7 @@ private fun OfficialRaceCard(
                     verticalArrangement = Arrangement.spacedBy(3.dp)
                 ) {
                     Text(
-                        text = "COURSE OFFICIELLE",
+                        text = "COURSES OFFICIELLES (${officialActivities.size})",
                         style = MaterialTheme.typography.labelMedium,
                         fontFamily = titleFontFamily,
                         fontWeight = FontWeight.Bold,
@@ -1344,7 +1434,9 @@ private fun OfficialRaceCard(
                         softWrap = false
                     )
                     Text(
-                        text = race?.name?.takeIf { it.isNotBlank() } ?: "Aucune course enregistrée",
+                        text = latestOfficial?.title
+                            ?: matchedSaved?.name?.takeIf { it.isNotBlank() }
+                            ?: "Voir toutes les courses officielles",
                         style = MaterialTheme.typography.bodyLarge,
                         fontFamily = bodyFontFamily,
                         fontWeight = FontWeight.Bold,
@@ -1353,19 +1445,17 @@ private fun OfficialRaceCard(
                         overflow = TextOverflow.Ellipsis
                     )
 
-                    val metaLine = race?.let {
+                    val metaLine = latestOfficial?.let { act ->
                         listOfNotNull(
-                            it.dateLabel.takeIf { s -> s.isNotBlank() },
-                            it.distanceLabel.takeIf { s -> s.isNotBlank() },
-                            it.location.takeIf { s -> s.isNotBlank() },
-                            it.targetTime.takeIf { s -> s.isNotBlank() }
+                            act.date.takeIf { s -> s.isNotBlank() },
+                            act.distanceKm.takeIf { s -> s.isNotBlank() && s != "0,00" }?.let { "$it km" },
+                            act.durationSec.takeIf { s -> s.isNotBlank() },
+                            act.pace.takeIf { s -> s.isNotBlank() }?.let { "$it/km" }
                         ).joinToString(" • ")
-                    }.orEmpty()
+                    } ?: "Toucher pour ouvrir la page dédiée aux courses officielles"
 
                     Text(
-                        text = metaLine.ifBlank {
-                            "Toucher pour renseigner le dossard et les photos"
-                        },
+                        text = metaLine,
                         style = MaterialTheme.typography.bodySmall,
                         fontFamily = bodyFontFamily,
                         color = palette.textSecondary,
@@ -1374,7 +1464,7 @@ private fun OfficialRaceCard(
                     )
                 }
 
-                if (race != null && race.bibNumber.isNotBlank()) {
+                if (matchedSaved != null && matchedSaved.bibNumber.isNotBlank()) {
                     Spacer(Modifier.width(10.dp))
                     StyledSurfaceCard(
                         border = BorderStroke(1.dp, palette.borderColor),
@@ -1395,68 +1485,11 @@ private fun OfficialRaceCard(
                                 softWrap = false
                             )
                             Text(
-                                text = "#${race.bibNumber}",
+                                text = "#${matchedSaved.bibNumber}",
                                 style = MaterialTheme.typography.titleMedium,
                                 fontFamily = titleFontFamily,
                                 fontWeight = FontWeight.Bold,
                                 color = palette.textPrimary,
-                                maxLines = 1,
-                                softWrap = false
-                            )
-                        }
-                    }
-                }
-            }
-
-            val hasBib = !race?.bibPhotoPath.isNullOrBlank()
-            val hasMedal = !race?.medalPhotoPath.isNullOrBlank()
-            if (race != null && (hasBib || hasMedal)) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    if (hasBib) {
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(3.dp)
-                        ) {
-                            AsyncImage(
-                                model = File(race.bibPhotoPath!!),
-                                contentDescription = "Photo du dossard",
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier
-                                    .size(64.dp)
-                                    .clip(RoundedCornerShape(10.dp))
-                            )
-                            Text(
-                                text = "Dossard",
-                                style = MaterialTheme.typography.labelSmall,
-                                fontFamily = bodyFontFamily,
-                                color = palette.textMuted,
-                                maxLines = 1,
-                                softWrap = false
-                            )
-                        }
-                    }
-
-                    if (hasMedal) {
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(3.dp)
-                        ) {
-                            AsyncImage(
-                                model = File(race.medalPhotoPath!!),
-                                contentDescription = "Photo de la médaille",
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier
-                                    .size(64.dp)
-                                    .clip(RoundedCornerShape(10.dp))
-                            )
-                            Text(
-                                text = "Médaille",
-                                style = MaterialTheme.typography.labelSmall,
-                                fontFamily = bodyFontFamily,
-                                color = palette.textMuted,
                                 maxLines = 1,
                                 softWrap = false
                             )
@@ -1656,35 +1689,25 @@ private fun RacePhotoSelectorCard(
 }
 
 @Composable
-private fun OfficialRaceDetailScreen(
-    race: OfficialRace?,
+private fun OfficialRaceDetailEditor(
+    race: OfficialRace,
     palette: CockpitPalette,
     titleFontFamily: FontFamily,
     bodyFontFamily: FontFamily,
-    onBack: () -> Unit,
     onSaveRace: (OfficialRace) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val baseRace = remember(race?.id) {
-        race ?: OfficialRace(
-            id = UUID.randomUUID().toString(),
-            name = "",
-            dateLabel = "",
-            bibNumber = ""
-        )
-    }
+    var name by remember(race.id) { mutableStateOf(race.name) }
+    var dateLabel by remember(race.id) { mutableStateOf(race.dateLabel) }
+    var bibNumber by remember(race.id) { mutableStateOf(race.bibNumber) }
+    var distanceLabel by remember(race.id) { mutableStateOf(race.distanceLabel) }
+    var location by remember(race.id) { mutableStateOf(race.location) }
+    var targetTime by remember(race.id) { mutableStateOf(race.targetTime) }
+    var notes by remember(race.id) { mutableStateOf(race.notes) }
+    var bibPhotoPath by remember(race.id) { mutableStateOf(race.bibPhotoPath) }
+    var medalPhotoPath by remember(race.id) { mutableStateOf(race.medalPhotoPath) }
 
-    var name by remember(baseRace.id) { mutableStateOf(baseRace.name) }
-    var dateLabel by remember(baseRace.id) { mutableStateOf(baseRace.dateLabel) }
-    var bibNumber by remember(baseRace.id) { mutableStateOf(baseRace.bibNumber) }
-    var distanceLabel by remember(baseRace.id) { mutableStateOf(baseRace.distanceLabel) }
-    var location by remember(baseRace.id) { mutableStateOf(baseRace.location) }
-    var targetTime by remember(baseRace.id) { mutableStateOf(baseRace.targetTime) }
-    var notes by remember(baseRace.id) { mutableStateOf(baseRace.notes) }
-    var bibPhotoPath by remember(baseRace.id) { mutableStateOf(baseRace.bibPhotoPath) }
-    var medalPhotoPath by remember(baseRace.id) { mutableStateOf(baseRace.medalPhotoPath) }
-
-    fun currentSnapshot(): OfficialRace = baseRace.copy(
+    fun currentSnapshot(): OfficialRace = race.copy(
         name = name.trim(),
         dateLabel = dateLabel.trim(),
         bibNumber = bibNumber.trim(),
@@ -1695,6 +1718,177 @@ private fun OfficialRaceDetailScreen(
         bibPhotoPath = bibPhotoPath,
         medalPhotoPath = medalPhotoPath
     )
+
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        StyledSurfaceCard(
+            modifier = Modifier.fillMaxWidth(),
+            border = BorderStroke(1.5.dp, palette.borderColor),
+            solidColor = palette.cardBg,
+            gradient = palette.cardGradient
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "DOSSARD & INFOS DE COURSE",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontFamily = titleFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        color = palette.accentBlue
+                    )
+                    Button(
+                        onClick = { onSaveRace(currentSnapshot()) },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = palette.accentBlue,
+                            contentColor = Color.White
+                        )
+                    ) {
+                        Text(
+                            text = "Enregistrer",
+                            fontFamily = bodyFontFamily,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                }
+
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    singleLine = true,
+                    label = { Text("Nom de la course", fontFamily = bodyFontFamily) },
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    OutlinedTextField(
+                        value = bibNumber,
+                        onValueChange = { bibNumber = it },
+                        singleLine = true,
+                        label = { Text("N° dossard", fontFamily = bodyFontFamily) },
+                        modifier = Modifier.weight(1f)
+                    )
+                    OutlinedTextField(
+                        value = dateLabel,
+                        onValueChange = { dateLabel = it },
+                        singleLine = true,
+                        label = { Text("Date", fontFamily = bodyFontFamily) },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    OutlinedTextField(
+                        value = distanceLabel,
+                        onValueChange = { distanceLabel = it },
+                        singleLine = true,
+                        label = { Text("Distance", fontFamily = bodyFontFamily) },
+                        modifier = Modifier.weight(1f)
+                    )
+                    OutlinedTextField(
+                        value = targetTime,
+                        onValueChange = { targetTime = it },
+                        singleLine = true,
+                        label = { Text("Temps / Allure", fontFamily = bodyFontFamily) },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+
+                OutlinedTextField(
+                    value = location,
+                    onValueChange = { location = it },
+                    singleLine = true,
+                    label = { Text("Lieu", fontFamily = bodyFontFamily) },
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                OutlinedTextField(
+                    value = notes,
+                    onValueChange = { notes = it },
+                    label = { Text("Notes (SAS, ravitaillement, ressenti...)", fontFamily = bodyFontFamily) },
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        }
+
+        RacePhotoSelectorCard(
+            title = "Photo du dossard",
+            photoPath = bibPhotoPath,
+            filePrefix = "dossard_${race.id}",
+            palette = palette,
+            titleFontFamily = titleFontFamily,
+            bodyFontFamily = bodyFontFamily,
+            onPhotoSelected = { savedPath ->
+                bibPhotoPath = savedPath
+                onSaveRace(currentSnapshot().copy(bibPhotoPath = savedPath))
+            },
+            onRemovePhoto = {
+                bibPhotoPath = null
+                onSaveRace(currentSnapshot().copy(bibPhotoPath = null))
+            }
+        )
+
+        RacePhotoSelectorCard(
+            title = "Photo de la médaille",
+            photoPath = medalPhotoPath,
+            filePrefix = "medaille_${race.id}",
+            palette = palette,
+            titleFontFamily = titleFontFamily,
+            bodyFontFamily = bodyFontFamily,
+            onPhotoSelected = { savedPath ->
+                medalPhotoPath = savedPath
+                onSaveRace(currentSnapshot().copy(medalPhotoPath = savedPath))
+            },
+            onRemovePhoto = {
+                medalPhotoPath = null
+                onSaveRace(currentSnapshot().copy(medalPhotoPath = null))
+            }
+        )
+    }
+}
+
+@Composable
+private fun OfficialRacesPage(
+    officialActivities: List<ActivityItem>,
+    savedRaces: List<OfficialRace>,
+    palette: CockpitPalette,
+    titleFontFamily: FontFamily,
+    bodyFontFamily: FontFamily,
+    onBack: () -> Unit,
+    onSaveRace: (OfficialRace) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var selectedRaceId by remember(savedRaces) {
+        mutableStateOf(savedRaces.firstOrNull()?.id)
+    }
+    val activeRace = remember(savedRaces, selectedRaceId) {
+        savedRaces.firstOrNull { it.id == selectedRaceId } ?: savedRaces.firstOrNull()
+    }
+
+    val totalKm = remember(officialActivities) {
+        officialActivities.sumOf { parseNumberFrench(it.distanceKm) ?: 0.0 }
+    }
+    val totalElevation = remember(officialActivities) {
+        officialActivities.sumOf { parseNumberFrench(it.elevationGainM)?.toInt() ?: 0 }
+    }
 
     Box(
         modifier = modifier
@@ -1717,7 +1911,7 @@ private fun OfficialRaceDetailScreen(
             ) {
                 TextButton(onClick = onBack) {
                     Text(
-                        text = "← Retour",
+                        text = "← Cockpit",
                         fontFamily = bodyFontFamily,
                         fontWeight = FontWeight.SemiBold,
                         color = palette.accentBlue,
@@ -1727,7 +1921,7 @@ private fun OfficialRaceDetailScreen(
                 }
 
                 Text(
-                    text = "Course officielle",
+                    text = "Courses officielles",
                     style = MaterialTheme.typography.titleLarge,
                     fontFamily = titleFontFamily,
                     color = palette.textPrimary,
@@ -1735,24 +1929,15 @@ private fun OfficialRaceDetailScreen(
                     overflow = TextOverflow.Ellipsis
                 )
 
-                Button(
-                    onClick = {
-                        onSaveRace(currentSnapshot())
-                        onBack()
-                    },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = palette.accentBlue,
-                        contentColor = Color.White
-                    )
-                ) {
-                    Text(
-                        text = "Enregistrer",
-                        fontFamily = bodyFontFamily,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        softWrap = false
-                    )
-                }
+                Text(
+                    text = "${officialActivities.size}",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontFamily = titleFontFamily,
+                    fontWeight = FontWeight.Bold,
+                    color = palette.accentBlue,
+                    maxLines = 1,
+                    softWrap = false
+                )
             }
 
             StyledSurfaceCard(
@@ -1761,118 +1946,135 @@ private fun OfficialRaceDetailScreen(
                 solidColor = palette.cardBg,
                 gradient = palette.cardGradient
             ) {
-                Column(
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = "INFORMATIONS & DOSSARD",
-                        style = MaterialTheme.typography.labelLarge,
-                        fontFamily = titleFontFamily,
-                        fontWeight = FontWeight.Bold,
-                        color = palette.accentBlue
-                    )
-
-                    OutlinedTextField(
-                        value = name,
-                        onValueChange = { name = it },
-                        singleLine = true,
-                        label = { Text("Nom de la course", fontFamily = bodyFontFamily) },
-                        modifier = Modifier.fillMaxWidth()
-                    )
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        OutlinedTextField(
-                            value = bibNumber,
-                            onValueChange = { bibNumber = it },
-                            singleLine = true,
-                            label = { Text("N° dossard", fontFamily = bodyFontFamily) },
-                            modifier = Modifier.weight(1f)
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "COURSES (Type_evenement = Course)",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontFamily = bodyFontFamily,
+                            fontWeight = FontWeight.Bold,
+                            color = palette.accentBlue
                         )
-                        OutlinedTextField(
-                            value = dateLabel,
-                            onValueChange = { dateLabel = it },
-                            singleLine = true,
-                            label = { Text("Date", fontFamily = bodyFontFamily) },
-                            modifier = Modifier.weight(1f)
+                        Text(
+                            text = "${officialActivities.size} courses • ${String.format(Locale.FRANCE, "%.1f km", totalKm)}" +
+                                if (totalElevation > 0) " • D+ ${totalElevation}m" else "",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontFamily = bodyFontFamily,
+                            fontWeight = FontWeight.SemiBold,
+                            color = palette.textPrimary
                         )
                     }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        OutlinedTextField(
-                            value = distanceLabel,
-                            onValueChange = { distanceLabel = it },
-                            singleLine = true,
-                            label = { Text("Distance", fontFamily = bodyFontFamily) },
-                            modifier = Modifier.weight(1f)
-                        )
-                        OutlinedTextField(
-                            value = targetTime,
-                            onValueChange = { targetTime = it },
-                            singleLine = true,
-                            label = { Text("Objectif / Temps", fontFamily = bodyFontFamily) },
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-
-                    OutlinedTextField(
-                        value = location,
-                        onValueChange = { location = it },
-                        singleLine = true,
-                        label = { Text("Lieu", fontFamily = bodyFontFamily) },
-                        modifier = Modifier.fillMaxWidth()
-                    )
-
-                    OutlinedTextField(
-                        value = notes,
-                        onValueChange = { notes = it },
-                        label = { Text("Notes (SAS, retrait dossard, ravitaillement...)", fontFamily = bodyFontFamily) },
-                        modifier = Modifier.fillMaxWidth()
-                    )
                 }
             }
 
-            RacePhotoSelectorCard(
-                title = "Photo du dossard",
-                photoPath = bibPhotoPath,
-                filePrefix = "dossard_${baseRace.id}",
-                palette = palette,
-                titleFontFamily = titleFontFamily,
-                bodyFontFamily = bodyFontFamily,
-                onPhotoSelected = { savedPath ->
-                    bibPhotoPath = savedPath
-                    onSaveRace(currentSnapshot().copy(bibPhotoPath = savedPath))
-                },
-                onRemovePhoto = {
-                    bibPhotoPath = null
-                    onSaveRace(currentSnapshot().copy(bibPhotoPath = null))
+            if (officialActivities.isEmpty()) {
+                StyledSurfaceCard(
+                    modifier = Modifier.fillMaxWidth(),
+                    border = BorderStroke(1.dp, palette.borderColor),
+                    solidColor = palette.subCardBg,
+                    gradient = palette.subCardGradient
+                ) {
+                    Text(
+                        text = "Aucune activité avec Type_evenement = \"Course\" trouvée pour l'instant.",
+                        modifier = Modifier.padding(14.dp),
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontFamily = bodyFontFamily,
+                        color = palette.textMuted
+                    )
                 }
-            )
+            } else {
+                for (act in officialActivities) {
+                    val linkedRace = savedRaces.firstOrNull { r ->
+                        r.name.trim().equals(act.title.trim(), ignoreCase = true) &&
+                            r.dateLabel.trim().equals(act.date.trim(), ignoreCase = true)
+                    }
+                    val isSelected = linkedRace != null && activeRace?.id == linkedRace.id
 
-            RacePhotoSelectorCard(
-                title = "Photo de la médaille",
-                photoPath = medalPhotoPath,
-                filePrefix = "medaille_${baseRace.id}",
-                palette = palette,
-                titleFontFamily = titleFontFamily,
-                bodyFontFamily = bodyFontFamily,
-                onPhotoSelected = { savedPath ->
-                    medalPhotoPath = savedPath
-                    onSaveRace(currentSnapshot().copy(medalPhotoPath = savedPath))
-                },
-                onRemovePhoto = {
-                    medalPhotoPath = null
-                    onSaveRace(currentSnapshot().copy(medalPhotoPath = null))
+                    StyledSurfaceCard(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                if (linkedRace != null) {
+                                    selectedRaceId = linkedRace.id
+                                }
+                            },
+                        border = BorderStroke(
+                            width = if (isSelected) 2.dp else 1.dp,
+                            color = if (isSelected) palette.accentBlue else palette.borderColor
+                        ),
+                        solidColor = palette.subCardBg,
+                        gradient = palette.subCardGradient
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(12.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(3.dp)
+                            ) {
+                                Text(
+                                    text = act.title,
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    fontFamily = bodyFontFamily,
+                                    fontWeight = FontWeight.Bold,
+                                    color = palette.textPrimary,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                val details = listOfNotNull(
+                                    act.date.takeIf { it.isNotBlank() },
+                                    act.distanceKm.takeIf { it.isNotBlank() && it != "0,00" }?.let { "$it km" },
+                                    act.durationSec.takeIf { it.isNotBlank() },
+                                    act.pace.takeIf { it.isNotBlank() }?.let { "$it/km" },
+                                    act.elevationGainM.takeIf { it.isNotBlank() && it != "0" }?.let { "D+ ${it}m" },
+                                    act.avgHrBpm.takeIf { it.isNotBlank() }?.let { "${it} bpm" }
+                                ).joinToString(" • ")
+                                if (details.isNotBlank()) {
+                                    Text(
+                                        text = details,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        fontFamily = bodyFontFamily,
+                                        color = palette.textSecondary
+                                    )
+                                }
+                            }
+
+                            if (!linkedRace?.bibNumber.isNullOrBlank()) {
+                                Spacer(Modifier.width(10.dp))
+                                Text(
+                                    text = "#${linkedRace!!.bibNumber}",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontFamily = titleFontFamily,
+                                    fontWeight = FontWeight.Bold,
+                                    color = palette.accentBlue,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
+                        }
+                    }
                 }
-            )
+            }
+
+            if (activeRace != null) {
+                OfficialRaceDetailEditor(
+                    race = activeRace,
+                    palette = palette,
+                    titleFontFamily = titleFontFamily,
+                    bodyFontFamily = bodyFontFamily,
+                    onSaveRace = onSaveRace
+                )
+            }
 
             Spacer(Modifier.height(24.dp))
         }
@@ -1900,13 +2102,23 @@ fun CockpitScreen(
     val bodyFontFamily = rememberBodyFontFamily()
     var weeklyDays by remember { mutableStateOf<List<WeeklyDayWeather>>(emptyList()) }
     var tracesByDiscipline by remember { mutableStateOf(emptyMap<String, DisciplineTraceData>()) }
-    var officialRace by remember(context) {
-        mutableStateOf(loadOfficialRaceFromStorage(context))
+    var officialRaces by remember(context) {
+        mutableStateOf(loadOfficialRacesFromStorage(context))
     }
     var showOfficialRacePage by remember { mutableStateOf(false) }
 
-    LaunchedEffect(officialRace) {
-        saveOfficialRaceToStorage(context, officialRace)
+    val officialActivities = remember(state.payload.activities) {
+        state.payload.activities.filter(::isOfficialRaceActivity)
+    }
+
+    LaunchedEffect(officialActivities) {
+        if (officialActivities.isNotEmpty()) {
+            val merged = mergeGarminOfficialRaces(officialRaces, officialActivities)
+            if (merged != officialRaces) {
+                officialRaces = merged
+                saveOfficialRacesToStorage(context, merged)
+            }
+        }
     }
 
     suspend fun refreshWeekly() {
@@ -1952,15 +2164,21 @@ fun CockpitScreen(
             showOfficialRacePage = false
         }
 
-        OfficialRaceDetailScreen(
-            race = officialRace,
+        OfficialRacesPage(
+            officialActivities = officialActivities,
+            savedRaces = officialRaces,
             palette = palette,
             titleFontFamily = titleFontFamily,
             bodyFontFamily = bodyFontFamily,
             onBack = { showOfficialRacePage = false },
             onSaveRace = { updatedRace ->
-                officialRace = updatedRace
-                saveOfficialRaceToStorage(context, updatedRace)
+                val updatedList = if (officialRaces.any { it.id == updatedRace.id }) {
+                    officialRaces.map { if (it.id == updatedRace.id) updatedRace else it }
+                } else {
+                    listOf(updatedRace) + officialRaces
+                }
+                officialRaces = updatedList
+                saveOfficialRacesToStorage(context, updatedList)
             },
             modifier = modifier
         )
@@ -2012,6 +2230,19 @@ fun CockpitScreen(
                         expanded = headerMenuExpanded,
                         onDismissRequest = { headerMenuExpanded = false }
                     ) {
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    text = "Courses officielles (${officialActivities.size})",
+                                    fontFamily = bodyFontFamily,
+                                    color = palette.accentBlue
+                                )
+                            },
+                            onClick = {
+                                headerMenuExpanded = false
+                                showOfficialRacePage = true
+                            }
+                        )
                         DropdownMenuItem(
                             text = {
                                 Text(
@@ -2096,7 +2327,8 @@ fun CockpitScreen(
             }
 
             OfficialRaceCard(
-                race = officialRace,
+                officialActivities = officialActivities,
+                savedRaces = officialRaces,
                 palette = palette,
                 titleFontFamily = titleFontFamily,
                 bodyFontFamily = bodyFontFamily,
