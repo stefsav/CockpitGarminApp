@@ -771,6 +771,10 @@ class CockpitRepository(private val context: Context) {
         val vo2MaxMetric = findLatestValueWithDate(santeObjects, "VO2max")
         val enduranceMetric = findLatestValueWithDate(santeObjects, "Score_endurance")
         val hillMetric = findLatestValueWithDate(santeObjects, "Score_montee")
+        val spo2Metric = findLatestValueWithDate(santeObjects, "SpO2").takeIf { it.value.isNotBlank() }
+        ?: findLatestValueWithDate(santeObjects, "SpO2_pct").takeIf { it.value.isNotBlank() }
+        ?: findLatestValueWithDate(santeObjects, "Saturation_O2")
+
 
         val today = LocalDate.now()
         val todayShort = String.format(Locale.FRANCE, "%02d/%02d", today.dayOfMonth, today.monthValue)
