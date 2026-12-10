@@ -14,7 +14,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.DrawableRes
 import androidx.annotation.FontRes
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -73,19 +72,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -1099,7 +1090,7 @@ private fun TraceMapCard(
                 }
 
                 val bundle = mapBundle
-                Canvas(modifier = Modifier.fillMaxSize()) {
+                androidx.compose.foundation.Canvas(modifier = Modifier.fillMaxSize()) {
                     val canvasW = size.width
                     val canvasH = size.height
                     if (canvasW <= 1f || canvasH <= 1f) return@Canvas
@@ -1126,10 +1117,11 @@ private fun TraceMapCard(
                         val canvasMidX = canvasW * 0.5f
                         val canvasMidY = canvasH * 0.5f
 
-                        fun worldToCanvas(wx: Double, wy: Double): Offset = Offset(
-                            x = canvasMidX + (wx.toFloat() - traceMidX) * fitScale,
-                            y = canvasMidY + (wy.toFloat() - traceMidY) * fitScale
-                        )
+                        fun worldToCanvas(wx: Double, wy: Double): androidx.compose.ui.geometry.Offset =
+                            androidx.compose.ui.geometry.Offset(
+                                x = canvasMidX + (wx.toFloat() - traceMidX) * fitScale,
+                                y = canvasMidY + (wy.toFloat() - traceMidY) * fitScale
+                            )
 
                         for (tile in bundle.tiles) {
                             val topLeft = worldToCanvas(tile.tx * 256.0, tile.ty * 256.0)
@@ -1150,7 +1142,7 @@ private fun TraceMapCard(
 
                         val screenPts = traceWorldPts.map { (wx, wy) -> worldToCanvas(wx, wy) }
                         if (screenPts.size >= 2) {
-                            val haloPath = Path().apply {
+                            val haloPath = androidx.compose.ui.graphics.Path().apply {
                                 moveTo(screenPts.first().x, screenPts.first().y)
                                 for (i in 1 until screenPts.size) {
                                     lineTo(screenPts[i].x, screenPts[i].y)
@@ -1159,19 +1151,19 @@ private fun TraceMapCard(
                             drawPath(
                                 path = haloPath,
                                 color = Color.White.copy(alpha = 0.85f),
-                                style = Stroke(
+                                style = androidx.compose.ui.graphics.drawscope.Stroke(
                                     width = 11f,
-                                    cap = StrokeCap.Round,
-                                    join = StrokeJoin.Round
+                                    cap = androidx.compose.ui.graphics.StrokeCap.Round,
+                                    join = androidx.compose.ui.graphics.StrokeJoin.Round
                                 )
                             )
                             drawPath(
                                 path = haloPath,
                                 color = routeColor,
-                                style = Stroke(
+                                style = androidx.compose.ui.graphics.drawscope.Stroke(
                                     width = 6.5f,
-                                    cap = StrokeCap.Round,
-                                    join = StrokeJoin.Round
+                                    cap = androidx.compose.ui.graphics.StrokeCap.Round,
+                                    join = androidx.compose.ui.graphics.StrokeJoin.Round
                                 )
                             )
                             drawCircle(color = Color(0xFF16A34A), radius = 9f, center = screenPts.first())
@@ -1198,13 +1190,13 @@ private fun TraceMapCard(
                         val pts = trace.points.map { pt ->
                             val nx = ((pt.lon - minLon) * geoScale).toFloat()
                             val ny = ((maxLat - pt.lat) * geoScale).toFloat()
-                            Offset(
+                            androidx.compose.ui.geometry.Offset(
                                 x = startX + nx,
                                 y = startY + ny
                             )
                         }
                         if (pts.size >= 2) {
-                            val path = Path().apply {
+                            val path = androidx.compose.ui.graphics.Path().apply {
                                 moveTo(pts.first().x, pts.first().y)
                                 for (i in 1 until pts.size) {
                                     lineTo(pts[i].x, pts[i].y)
@@ -1213,10 +1205,10 @@ private fun TraceMapCard(
                             drawPath(
                                 path = path,
                                 color = routeColor,
-                                style = Stroke(
+                                style = androidx.compose.ui.graphics.drawscope.Stroke(
                                     width = 6f,
-                                    cap = StrokeCap.Round,
-                                    join = StrokeJoin.Round
+                                    cap = androidx.compose.ui.graphics.StrokeCap.Round,
+                                    join = androidx.compose.ui.graphics.StrokeJoin.Round
                                 )
                             )
                             drawCircle(color = Color(0xFF16A34A), radius = 8f, center = pts.first())
@@ -4372,12 +4364,12 @@ private fun resolveMuscleMapRes(
         Normalizer.Form.NFD
     ).replace("\\p{Mn}+".toRegex(), "")
 
-    val familyKeywords = mapOf(
-        "abdos" to listOf("abdo", "oblique", "gainage", "core", "transverse"),
+    val familyKeywords = listOf(
         "pecs" to listOf("pector", "pec", "poitrine", "developpe"),
         "dos" to listOf("dorsal", "dos", "trapez", "rhomboid", "tirage", "lombair"),
         "bras" to listOf("bicep", "tricep", "delto", "epaule", "bras", "avant-bras"),
-        "jambes" to listOf("quadri", "ischio", "fessier", "mollet", "cuisse", "jambe", "adduct", "squat")
+        "jambes" to listOf("quadri", "ischio", "fessier", "mollet", "cuisse", "jambe", "adduct", "squat"),
+        "abdos" to listOf("abdo", "oblique", "gainage", "core", "ceinture", "transverse")
     )
 
     var bestFamily = ""
@@ -4466,301 +4458,22 @@ private fun MuscleMapCard(
                         .clip(RoundedCornerShape(10.dp))
                 )
             } else {
-                CarteMusculaireCanvas(
-                    musclesPrincipaux = primaryMuscles,
-                    musclesSecondaires = secondaryMuscles,
-                    isDark = palette.isDark,
+                Box(
+                    contentAlignment = Alignment.Center,
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(mapHeight)
-                )
-            }
-
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(palette.subCardBg)
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(
-                            modifier = Modifier
-                                .size(9.dp)
-                                .background(Color(0xFFE32528), CircleShape)
-                        )
-                        Spacer(Modifier.width(5.dp))
-                        Text(
-                            text = "Muscles principaux",
-                            fontSize = 10.sp,
-                            fontFamily = bodyFontFamily,
-                            color = palette.textPrimary,
-                            maxLines = 1,
-                            softWrap = false
-                        )
-                    }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(
-                            modifier = Modifier
-                                .size(9.dp)
-                                .background(Color(0xFFF7C308), CircleShape)
-                        )
-                        Spacer(Modifier.width(5.dp))
-                        Text(
-                            text = "Muscles secondaires",
-                            fontSize = 10.sp,
-                            fontFamily = bodyFontFamily,
-                            color = palette.textPrimary,
-                            maxLines = 1,
-                            softWrap = false
-                        )
-                    }
-                }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        modifier = Modifier
-                            .size(9.dp)
-                            .background(Color(0xFF3B3B3E), CircleShape)
-                    )
-                    Spacer(Modifier.width(5.dp))
                     Text(
-                        text = "Muscles non ciblés",
-                        fontSize = 10.sp,
+                        text = "Carte musculaire indisponible",
+                        style = MaterialTheme.typography.bodySmall,
                         fontFamily = bodyFontFamily,
-                        color = palette.textMuted,
-                        maxLines = 1,
-                        softWrap = false
+                        color = palette.textMuted
                     )
                 }
             }
         }
-    }
-}
-
-private typealias Pts = List<Pair<Float, Float>>
-
-private fun smoothClosedPath(pts: List<Offset>): Path {
-    val n = pts.size
-    val path = Path()
-    if (n < 3) return path
-    fun mid(a: Offset, b: Offset) = Offset((a.x + b.x) / 2f, (a.y + b.y) / 2f)
-    val start = mid(pts[n - 1], pts[0])
-    path.moveTo(start.x, start.y)
-    for (i in 0 until n) {
-        val p = pts[i]
-        val m = mid(p, pts[(i + 1) % n])
-        path.quadraticBezierTo(p.x, p.y, m.x, m.y)
-    }
-    path.close()
-    return path
-}
-
-private val muscularBodyRight: Pts = listOf(
-    0f to 0.004f,
-    0.032f to 0.012f, 0.048f to 0.044f, 0.042f to 0.088f, 0.030f to 0.110f, 0.025f to 0.126f,
-    0.028f to 0.148f,
-    0.086f to 0.168f, 0.142f to 0.182f, 0.168f to 0.204f, 0.174f to 0.252f,
-    0.180f to 0.305f, 0.204f to 0.382f, 0.232f to 0.452f, 0.258f to 0.502f,
-    0.276f to 0.518f, 0.282f to 0.548f, 0.264f to 0.558f, 0.252f to 0.542f, 0.244f to 0.526f,
-    0.218f to 0.490f, 0.192f to 0.430f, 0.164f to 0.370f, 0.142f to 0.310f, 0.122f to 0.274f,
-    0.110f to 0.320f, 0.104f to 0.372f, 0.112f to 0.432f, 0.120f to 0.484f,
-    0.124f to 0.544f, 0.120f to 0.624f, 0.114f to 0.704f, 0.106f to 0.774f, 0.112f to 0.834f,
-    0.100f to 0.902f, 0.092f to 0.950f, 0.108f to 0.985f, 0.102f to 1.000f, 0.064f to 1.000f,
-    0.062f to 0.970f, 0.054f to 0.930f, 0.048f to 0.850f, 0.044f to 0.780f, 0.038f to 0.700f,
-    0.032f to 0.620f, 0.024f to 0.530f, 0.010f to 0.500f,
-    0f to 0.495f
-)
-
-private fun muscularBodyPoints(cx: Float, topY: Float, u: Float): List<Offset> {
-    val right = muscularBodyRight.map { Offset(cx + it.first * u, topY + it.second * u) }
-    val left = muscularBodyRight.drop(1).dropLast(1).reversed()
-        .map { Offset(cx - it.first * u, topY + it.second * u) }
-    return right + left
-}
-
-private val muscFrontDelt: Pts = listOf(
-    0.078f to 0.174f, 0.134f to 0.182f, 0.166f to 0.204f, 0.172f to 0.248f,
-    0.158f to 0.268f, 0.136f to 0.234f, 0.102f to 0.204f
-)
-private val muscFrontPec: Pts = listOf(
-    0.004f to 0.202f, 0.058f to 0.196f, 0.114f to 0.212f, 0.134f to 0.238f,
-    0.118f to 0.276f, 0.070f to 0.292f, 0.004f to 0.282f
-)
-private val muscFrontUpperArm: Pts = listOf(
-    0.136f to 0.272f, 0.164f to 0.262f, 0.178f to 0.312f, 0.194f to 0.378f,
-    0.168f to 0.382f, 0.148f to 0.322f
-)
-private val muscFrontForearm: Pts = listOf(
-    0.168f to 0.390f, 0.194f to 0.390f, 0.224f to 0.452f, 0.246f to 0.502f,
-    0.226f to 0.502f, 0.202f to 0.460f, 0.176f to 0.416f
-)
-private val muscFrontOblique: Pts = listOf(
-    0.052f to 0.298f, 0.100f to 0.294f, 0.112f to 0.362f, 0.110f to 0.432f,
-    0.072f to 0.460f, 0.052f to 0.400f
-)
-private val muscFrontGroin: Pts = listOf(
-    0.054f to 0.466f, 0.114f to 0.466f, 0.118f to 0.504f, 0.088f to 0.540f,
-    0.044f to 0.544f, 0.008f to 0.506f, 0.032f to 0.486f
-)
-private val muscFrontQuad: Pts = listOf(
-    0.068f to 0.548f, 0.104f to 0.562f, 0.114f to 0.624f, 0.104f to 0.684f,
-    0.078f to 0.704f, 0.052f to 0.672f, 0.044f to 0.602f
-)
-private val muscFrontShin: Pts = listOf(
-    0.068f to 0.762f, 0.098f to 0.776f, 0.100f to 0.842f, 0.086f to 0.902f,
-    0.066f to 0.902f, 0.058f to 0.842f
-)
-
-private val muscBackLat: Pts = listOf(
-    0.046f to 0.268f, 0.090f to 0.220f, 0.128f to 0.262f, 0.116f to 0.332f,
-    0.070f to 0.362f, 0.046f to 0.340f
-)
-private val muscBackTrap: Pts = listOf(
-    0.004f to 0.146f, 0.034f to 0.156f, 0.096f to 0.176f, 0.152f to 0.194f,
-    0.172f to 0.222f, 0.140f to 0.214f, 0.116f to 0.252f, 0.082f to 0.214f,
-    0.046f to 0.276f, 0.004f to 0.322f
-)
-private val muscBackRearDelt: Pts = listOf(
-    0.124f to 0.188f, 0.166f to 0.204f, 0.174f to 0.250f, 0.160f to 0.270f,
-    0.138f to 0.240f
-)
-private val muscBackLowerBack: Pts = listOf(
-    0.004f to 0.330f, 0.048f to 0.350f, 0.072f to 0.402f, 0.072f to 0.472f,
-    0.004f to 0.482f
-)
-private val muscBackGlute: Pts = listOf(
-    0.004f to 0.492f, 0.072f to 0.480f, 0.110f to 0.512f, 0.106f to 0.554f,
-    0.058f to 0.574f, 0.004f to 0.548f
-)
-private val muscBackHamstring: Pts = listOf(
-    0.056f to 0.588f, 0.108f to 0.582f, 0.114f to 0.642f, 0.102f to 0.702f,
-    0.070f to 0.702f, 0.048f to 0.642f
-)
-private val muscBackCalf: Pts = listOf(
-    0.064f to 0.746f, 0.104f to 0.756f, 0.108f to 0.822f, 0.090f to 0.882f,
-    0.066f to 0.882f, 0.054f to 0.812f
-)
-
-@Composable
-fun CarteMusculaireCanvas(
-    musclesPrincipaux: String,
-    musclesSecondaires: String,
-    isDark: Boolean = true,
-    modifier: Modifier = Modifier
-) {
-    val principauxNorm = remember(musclesPrincipaux) {
-        Normalizer.normalize(musclesPrincipaux.lowercase(Locale.FRANCE), Normalizer.Form.NFD)
-            .replace("\\p{Mn}+".toRegex(), "")
-    }
-    val secondairesNorm = remember(musclesSecondaires) {
-        Normalizer.normalize(musclesSecondaires.lowercase(Locale.FRANCE), Normalizer.Form.NFD)
-            .replace("\\p{Mn}+".toRegex(), "")
-    }
-
-    val cPrimary = Color(0xFFE32528)
-    val cSecondary = Color(0xFFF7C308)
-    val cUntargeted = if (isDark) Color(0xFF3B3B3E) else Color(0xFF94A3B8)
-    val cBodyFill = if (isDark) Color(0xFF121214) else Color(0xFFF1F5F9)
-    val cBodyOutline = if (isDark) Color(0xFF9A9CA2) else Color(0xFF334155)
-    val cSeam = if (isDark) Color(0xFF0A0A0B) else Color(0xFFCBD5E1)
-
-    fun muscleColor(vararg keywords: String): Color {
-        val isMain = keywords.any { principauxNorm.contains(it) }
-        val isSec = keywords.any { secondairesNorm.contains(it) }
-        return when {
-            isMain -> cPrimary
-            isSec -> cSecondary
-            else -> cUntargeted
-        }
-    }
-
-    Canvas(modifier = modifier) {
-        val w = size.width
-        val h = size.height
-        if (w <= 1f || h <= 1f) return@Canvas
-
-        val u = min(h * 0.97f, w * 0.68f)
-        val topY = (h - u) * 0.5f
-        val frontCx = w * 0.255f
-        val backCx = w * 0.745f
-        val seamW = max(1.2f, u * 0.006f)
-        val outlineW = max(1.2f, u * 0.0045f)
-
-        fun DrawScope.part(cx: Float, color: Color, pts: Pts) {
-            listOf(-1f, 1f).forEach { dir ->
-                val path = smoothClosedPath(pts.map { Offset(cx + dir * it.first * u, topY + it.second * u) })
-                drawPath(path, color)
-                drawPath(path, cSeam, style = Stroke(width = seamW, join = StrokeJoin.Round))
-            }
-        }
-
-        val frontBody = smoothClosedPath(muscularBodyPoints(frontCx, topY, u))
-        val backBody = smoothClosedPath(muscularBodyPoints(backCx, topY, u))
-        drawPath(frontBody, cBodyFill)
-        drawPath(backBody, cBodyFill)
-
-        val colShoulder = muscleColor("epaule", "delto")
-        val colPec = muscleColor("pector", "pec")
-        val colArm = muscleColor("bicep", "bras")
-        val colForearm = muscleColor("avant-bras", "bras")
-        val colAbs = muscleColor("abdo", "gainage", "core", "ceinture")
-        val colOblique = muscleColor("oblique", "abdo", "gainage", "core")
-        val colGroin = muscleColor("flechisseur", "hanche", "psoas", "adduct")
-        val colQuad = muscleColor("quadri", "cuisse", "jambe")
-        val colShin = muscleColor("tibia", "mollet", "jambe")
-
-        part(frontCx, colArm, muscFrontUpperArm)
-        part(frontCx, colForearm, muscFrontForearm)
-        part(frontCx, colPec, muscFrontPec)
-        part(frontCx, colShoulder, muscFrontDelt)
-        part(frontCx, colOblique, muscFrontOblique)
-        part(frontCx, colGroin, muscFrontGroin)
-        part(frontCx, colQuad, muscFrontQuad)
-        part(frontCx, colShin, muscFrontShin)
-
-        val rowH = 0.036f
-        val rowGap = 0.007f
-        for (row in 0 until 4) {
-            val y1 = 0.290f + row * (rowH + rowGap)
-            val y2 = y1 + rowH
-            listOf(-1f, 1f).forEach { dir ->
-                val xa = frontCx + dir * 0.005f * u
-                val xb = frontCx + dir * 0.048f * u
-                val rect = RoundRect(
-                    left = min(xa, xb),
-                    top = topY + y1 * u,
-                    right = max(xa, xb),
-                    bottom = topY + y2 * u,
-                    cornerRadius = CornerRadius(u * 0.008f, u * 0.008f)
-                )
-                val p = Path().apply { addRoundRect(rect) }
-                drawPath(p, colAbs)
-                drawPath(p, cSeam, style = Stroke(width = seamW, join = StrokeJoin.Round))
-            }
-        }
-
-        val colTrap = muscleColor("trapez", "dos", "epaule", "delto")
-        val colLat = muscleColor("dorsal", "dos")
-        val colLower = muscleColor("lombair", "dos", "gainage", "core")
-        val colGlute = muscleColor("fessier", "glute", "hanche")
-        val colHam = muscleColor("ischio", "cuisse", "jambe")
-        val colCalf = muscleColor("mollet", "jambe")
-        val colTriceps = muscleColor("tricep", "bras")
-        val colForearmBack = muscleColor("avant-bras", "bras")
-
-        part(backCx, colTriceps, muscFrontUpperArm)
-        part(backCx, colForearmBack, muscFrontForearm)
-        part(backCx, colLat, muscBackLat)
-        part(backCx, colTrap, muscBackRearDelt)
-        part(backCx, colTrap, muscBackTrap)
-        part(backCx, colLower, muscBackLowerBack)
-        part(backCx, colGlute, muscBackGlute)
-        part(backCx, colHam, muscBackHamstring)
-        part(backCx, colCalf, muscBackCalf)
-
-        drawPath(frontBody, cBodyOutline, style = Stroke(width = outlineW, cap = StrokeCap.Round, join = StrokeJoin.Round))
-        drawPath(backBody, cBodyOutline, style = Stroke(width = outlineW, cap = StrokeCap.Round, join = StrokeJoin.Round))
     }
 }
