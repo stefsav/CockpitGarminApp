@@ -143,6 +143,7 @@ data class OfficialRace(
     val name: String,
     val dateLabel: String,
     val bibNumber: String,
+    val categoryRank: String = "",
     val distanceLabel: String = "",
     val location: String = "",
     val targetTime: String = "",
