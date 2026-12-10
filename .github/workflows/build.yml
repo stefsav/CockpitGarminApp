@@ -1,4 +1,4 @@
-name: Build Debug APK
+Name: Build Debug APK
 
 on:
   push:
@@ -20,6 +20,35 @@ jobs:
           distribution: "temurin"
           cache: "gradle"
 
+      - name: Prepare signing keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          STORE_PASS="${KEYSTORE_PASSWORD:-CockpitStore2026!}"
+          KEY_PASS="${KEY_PASSWORD:-$STORE_PASS}"
+          ALIAS="${KEY_ALIAS:-cockpit}"
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > cockpit-release.jks
+          else
+            keytool -genkeypair -v \
+              -keystore cockpit-release.jks \
+              -alias "$ALIAS" \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -storepass "$STORE_PASS" \
+              -keypass "$KEY_PASS" \
+              -dname "CN=CockpitGarmin, OU=Mobile, O=Perso, L=Paris, S=IDF, C=FR"
+          fi
+
+      - name: Upload keystore artifact (keep safe)
+        uses: actions/upload-artifact@v4
+        with:
+          name: cockpit-keystore
+          path: cockpit-release.jks
 
       - name: Make gradlew executable
         run: chmod +x gradlew
@@ -32,4 +61,3 @@ jobs:
         with:
           name: cockpit-garmin-debug-apk
           path: app/build/outputs/apk/debug/app-debug.apk
-          
