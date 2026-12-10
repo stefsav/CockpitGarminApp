@@ -1871,8 +1871,6 @@ private fun OfficialRaceDetailEditor(
                 savedBanner = true
             }
         )
-    }
-}
 
 @Composable
 private fun OfficialRacesPage(
@@ -2043,108 +2041,156 @@ private fun OfficialRacesPage(
                         solidColor = palette.subCardBg,
                         gradient = palette.subCardGradient
                     ) {
-                        Column(
+                        Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                                .height(IntrinsicSize.Min)
+                                .padding(10.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.Top
                         ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
+                            // Colonne gauche : Description de la course + dossard + infos ajoutées
+                            Column(
+                                modifier = Modifier
+                                    .weight(1.38f)
+                                    .fillMaxHeight(),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
-                                Column(
-                                    modifier = Modifier.weight(1f),
-                                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.Top
                                 ) {
                                     Text(
-                                        text = act.title,
+                                        text = linkedRace?.name?.takeIf { it.isNotBlank() } ?: act.title,
                                         style = MaterialTheme.typography.bodyLarge,
                                         fontFamily = bodyFontFamily,
                                         fontWeight = FontWeight.Bold,
                                         color = palette.textPrimary,
                                         maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f)
                                     )
-                                    val details = listOfNotNull(
-                                        act.date.takeIf { it.isNotBlank() },
-                                        act.distanceKm.takeIf { it.isNotBlank() && it != "0,00" }?.let { "$it km" },
-                                        act.durationSec.takeIf { it.isNotBlank() },
-                                        act.pace.takeIf { it.isNotBlank() }?.let { "$it/km" },
-                                        act.elevationGainM.takeIf { it.isNotBlank() && it != "0" }?.let { "D+ ${it}m" },
-                                        act.avgHrBpm.takeIf { it.isNotBlank() }?.let { "${it} bpm" }
-                                    ).joinToString(" • ")
-                                    if (details.isNotBlank()) {
+                                    if (!linkedRace?.bibNumber.isNullOrBlank()) {
+                                        Spacer(Modifier.width(8.dp))
                                         Text(
-                                            text = details,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            fontFamily = bodyFontFamily,
-                                            color = palette.textSecondary
+                                            text = "#${linkedRace!!.bibNumber}",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontFamily = titleFontFamily,
+                                            fontWeight = FontWeight.Bold,
+                                            color = palette.accentBlue,
+                                            maxLines = 1,
+                                            softWrap = false
                                         )
                                     }
                                 }
 
-                                if (!linkedRace?.bibNumber.isNullOrBlank()) {
-                                    Spacer(Modifier.width(10.dp))
+                                val details = listOfNotNull(
+                                    (linkedRace?.dateLabel?.takeIf { it.isNotBlank() } ?: act.date.takeIf { it.isNotBlank() }),
+                                    linkedRace?.distanceLabel?.takeIf { it.isNotBlank() }
+                                        ?: act.distanceKm.takeIf { it.isNotBlank() && it != "0,00" }?.let { "$it km" },
+                                    linkedRace?.targetTime?.takeIf { it.isNotBlank() }
+                                        ?: listOfNotNull(
+                                            act.durationSec.takeIf { it.isNotBlank() },
+                                            act.pace.takeIf { it.isNotBlank() }?.let { "$it/km" }
+                                        ).joinToString(" • ").takeIf { it.isNotBlank() },
+                                    act.elevationGainM.takeIf { it.isNotBlank() && it != "0" }?.let { "D+ ${it}m" },
+                                    act.avgHrBpm.takeIf { it.isNotBlank() }?.let { "${it} bpm" }
+                                ).joinToString(" • ")
+
+                                if (details.isNotBlank()) {
                                     Text(
-                                        text = "#${linkedRace!!.bibNumber}",
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontFamily = titleFontFamily,
-                                        fontWeight = FontWeight.Bold,
-                                        color = palette.accentBlue,
-                                        maxLines = 1,
-                                        softWrap = false
+                                        text = details,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        fontFamily = bodyFontFamily,
+                                        color = palette.textSecondary
+                                    )
+                                }
+
+                                val extraInfo = listOfNotNull(
+                                    linkedRace?.location?.takeIf { it.isNotBlank() },
+                                    linkedRace?.notes?.takeIf { it.isNotBlank() }
+                                ).joinToString(" • ")
+
+                                if (extraInfo.isNotBlank()) {
+                                    Text(
+                                        text = extraInfo,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        fontFamily = bodyFontFamily,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = palette.accentAmber,
+                                        maxLines = 3,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
                             }
 
-                            if (bibBmp != null || medalBmp != null) {
-                                Row(
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                    verticalAlignment = Alignment.CenterVertically
+                            // Colonne droite : 2 blocs empilés (Dossard en haut, Médaille en bas)
+                            Column(
+                                modifier = Modifier
+                                    .weight(0.82f)
+                                    .fillMaxHeight(),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                StyledSurfaceCard(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(68.dp),
+                                    shape = RoundedCornerShape(8.dp),
+                                    border = BorderStroke(1.dp, palette.borderColor),
+                                    solidColor = palette.deepSubCardBg,
+                                    gradient = palette.deepSubCardGradient
                                 ) {
                                     if (bibBmp != null) {
-                                        Row(
-                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                            verticalAlignment = Alignment.CenterVertically
+                                        Image(
+                                            bitmap = bibBmp,
+                                            contentDescription = "Dossard",
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier.fillMaxSize()
+                                        )
+                                    } else {
+                                        Box(
+                                            contentAlignment = Alignment.Center,
+                                            modifier = Modifier.fillMaxSize()
                                         ) {
-                                            Image(
-                                                bitmap = bibBmp,
-                                                contentDescription = "Dossard",
-                                                contentScale = ContentScale.Crop,
-                                                modifier = Modifier
-                                                    .size(44.dp)
-                                                    .clip(RoundedCornerShape(8.dp))
-                                            )
                                             Text(
                                                 text = "Dossard",
                                                 style = MaterialTheme.typography.labelSmall,
                                                 fontFamily = bodyFontFamily,
-                                                color = palette.textSecondary,
+                                                color = palette.textMuted,
                                                 maxLines = 1,
                                                 softWrap = false
                                             )
                                         }
                                     }
+                                }
+
+                                StyledSurfaceCard(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(68.dp),
+                                    shape = RoundedCornerShape(8.dp),
+                                    border = BorderStroke(1.dp, palette.borderColor),
+                                    solidColor = palette.deepSubCardBg,
+                                    gradient = palette.deepSubCardGradient
+                                ) {
                                     if (medalBmp != null) {
-                                        Row(
-                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                            verticalAlignment = Alignment.CenterVertically
+                                        Image(
+                                            bitmap = medalBmp,
+                                            contentDescription = "Médaille",
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier.fillMaxSize()
+                                        )
+                                    } else {
+                                        Box(
+                                            contentAlignment = Alignment.Center,
+                                            modifier = Modifier.fillMaxSize()
                                         ) {
-                                            Image(
-                                                bitmap = medalBmp,
-                                                contentDescription = "Médaille",
-                                                contentScale = ContentScale.Crop,
-                                                modifier = Modifier
-                                                    .size(44.dp)
-                                                    .clip(RoundedCornerShape(8.dp))
-                                            )
                                             Text(
                                                 text = "Médaille",
                                                 style = MaterialTheme.typography.labelSmall,
                                                 fontFamily = bodyFontFamily,
-                                                color = palette.textSecondary,
+                                                color = palette.textMuted,
                                                 maxLines = 1,
                                                 softWrap = false
                                             )
@@ -2171,7 +2217,6 @@ private fun OfficialRacesPage(
         }
     }
 }
-
 
 @Composable
 fun CockpitScreen(
