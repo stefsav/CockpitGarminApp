@@ -1871,8 +1871,8 @@ private fun OfficialRaceDetailEditor(
                 savedBanner = true
             }
         )
-    )
-    
+        }
+     }
 @Composable
 private fun OfficialRacesPage(
     officialActivities: List<ActivityItem>,
