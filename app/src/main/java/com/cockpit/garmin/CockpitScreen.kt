@@ -1438,6 +1438,20 @@ private fun OfficialRaceCard(
     }
 }
 
+@Composable
+private fun rememberLocalPhotoBitmap(photoPath: String?): ImageBitmap? {
+    return remember(photoPath) {
+        if (photoPath.isNullOrBlank()) return@remember null
+        runCatching {
+            val file = File(photoPath)
+            if (!file.exists() || file.length() <= 0L) return@remember null
+            val options = BitmapFactory.Options().apply {
+                inSampleSize = 2
+            }
+            BitmapFactory.decodeFile(file.absolutePath, options)?.asImageBitmap()
+        }.getOrNull()
+    }
+}
 
 @Composable
 private fun RacePhotoSelectorCard(
