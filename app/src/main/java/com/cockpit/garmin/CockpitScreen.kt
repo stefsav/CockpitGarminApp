@@ -1386,7 +1386,6 @@ private fun DisciplineCircleBadge(
 @Composable
 private fun OfficialRaceCard(
     officialActivities: List<ActivityItem>,
-    savedRaces: List<OfficialRace>,
     palette: CockpitPalette,
     titleFontFamily: FontFamily,
     bodyFontFamily: FontFamily,
@@ -1394,12 +1393,6 @@ private fun OfficialRaceCard(
     modifier: Modifier = Modifier
 ) {
     val latestOfficial = officialActivities.firstOrNull()
-    val matchedSaved = latestOfficial?.let { act ->
-        savedRaces.firstOrNull { r ->
-            r.name.trim().equals(act.title.trim(), ignoreCase = true) &&
-                r.dateLabel.trim().equals(act.date.trim(), ignoreCase = true)
-        }
-    } ?: savedRaces.firstOrNull()
 
     StyledSurfaceCard(
         modifier = modifier
@@ -1413,93 +1406,38 @@ private fun OfficialRaceCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(3.dp)
-                ) {
-                    Text(
-                        text = "COURSES OFFICIELLES (${officialActivities.size})",
-                        style = MaterialTheme.typography.labelMedium,
-                        fontFamily = titleFontFamily,
-                        fontWeight = FontWeight.Bold,
-                        color = palette.accentBlue,
-                        maxLines = 1,
-                        softWrap = false
-                    )
-                    Text(
-                        text = latestOfficial?.title
-                            ?: matchedSaved?.name?.takeIf { it.isNotBlank() }
-                            ?: "Voir toutes les courses officielles",
-                        style = MaterialTheme.typography.bodyLarge,
-                        fontFamily = bodyFontFamily,
-                        fontWeight = FontWeight.Bold,
-                        color = palette.textPrimary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-
-                    val metaLine = latestOfficial?.let { act ->
-                        listOfNotNull(
-                            act.date.takeIf { s -> s.isNotBlank() },
-                            act.distanceKm.takeIf { s -> s.isNotBlank() && s != "0,00" }?.let { "$it km" },
-                            act.durationSec.takeIf { s -> s.isNotBlank() },
-                            act.pace.takeIf { s -> s.isNotBlank() }?.let { "$it/km" }
-                        ).joinToString(" • ")
-                    } ?: "Toucher pour ouvrir la page dédiée aux courses officielles"
-
-                    Text(
-                        text = metaLine,
-                        style = MaterialTheme.typography.bodySmall,
-                        fontFamily = bodyFontFamily,
-                        color = palette.textSecondary,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-
-                if (matchedSaved != null && matchedSaved.bibNumber.isNotBlank()) {
-                    Spacer(Modifier.width(10.dp))
-                    StyledSurfaceCard(
-                        border = BorderStroke(1.dp, palette.borderColor),
-                        solidColor = palette.subCardBg,
-                        gradient = palette.subCardGradient
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            Text(
-                                text = "DOSSARD",
-                                style = MaterialTheme.typography.labelSmall,
-                                fontFamily = bodyFontFamily,
-                                fontWeight = FontWeight.Bold,
-                                color = palette.accentBlue,
-                                maxLines = 1,
-                                softWrap = false
-                            )
-                            Text(
-                                text = "#${matchedSaved.bibNumber}",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontFamily = titleFontFamily,
-                                fontWeight = FontWeight.Bold,
-                                color = palette.textPrimary,
-                                maxLines = 1,
-                                softWrap = false
-                            )
-                        }
-                    }
-                }
-            }
+            Text(
+                text = "COURSES OFFICIELLES (${officialActivities.size})",
+                style = MaterialTheme.typography.labelMedium,
+                fontFamily = titleFontFamily,
+                fontWeight = FontWeight.Bold,
+                color = palette.accentBlue,
+                maxLines = 1,
+                softWrap = false
+            )
+            Text(
+                text = latestOfficial?.title ?: "Accéder aux courses officielles",
+                style = MaterialTheme.typography.bodyLarge,
+                fontFamily = bodyFontFamily,
+                fontWeight = FontWeight.Bold,
+                color = palette.textPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = "Toucher pour ouvrir la page dédiée (dossards & photos)",
+                style = MaterialTheme.typography.bodySmall,
+                fontFamily = bodyFontFamily,
+                color = palette.textSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }
+
 
 @Composable
 private fun RacePhotoSelectorCard(
@@ -2327,13 +2265,13 @@ fun CockpitScreen(
             }
 
             OfficialRaceCard(
-                officialActivities = officialActivities,
-                savedRaces = officialRaces,
-                palette = palette,
-                titleFontFamily = titleFontFamily,
-                bodyFontFamily = bodyFontFamily,
-                onOpenRacePage = { showOfficialRacePage = true }
-            )
+            officialActivities = officialActivities,
+            palette = palette,
+            titleFontFamily = titleFontFamily,
+            bodyFontFamily = bodyFontFamily,
+            onOpenRacePage = { showOfficialRacePage = true }
+           ) 
+
 
             if (!hasAnyData) {
                 StyledSurfaceCard(
