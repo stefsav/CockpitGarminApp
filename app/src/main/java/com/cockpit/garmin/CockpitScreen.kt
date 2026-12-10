@@ -4032,6 +4032,7 @@ private fun SketchDisciplineCard(
                             MuscleMapCard(
                                 primaryMuscles = effectivePrimary,
                                 secondaryMuscles = effectiveSecondary,
+                                title = latest.title,
                                 palette = palette,
                                 titleFontFamily = titleFontFamily,
                                 bodyFontFamily = bodyFontFamily,
@@ -4224,6 +4225,7 @@ private fun DerniereActiviteSubBox(
                         MuscleMapCard(
                             primaryMuscles = effectivePrimary,
                             secondaryMuscles = effectiveSecondary,
+                            title = latest.title,
                             palette = palette,
                             titleFontFamily = titleFontFamily,
                             bodyFontFamily = bodyFontFamily,
@@ -4354,30 +4356,49 @@ private fun SuiviParPeriodeSubBox(
 private fun resolveMuscleMapRes(
     context: Context,
     primaryMuscles: String,
-    secondaryMuscles: String = ""
+    secondaryMuscles: String = "",
+    title: String = ""
 ): Int {
-    val norm = Normalizer.normalize(
-        "$primaryMuscles $secondaryMuscles".lowercase(Locale.FRANCE),
+    val primNorm = Normalizer.normalize(
+        primaryMuscles.lowercase(Locale.FRANCE),
+        Normalizer.Form.NFD
+    ).replace("\\p{Mn}+".toRegex(), "")
+    val secNorm = Normalizer.normalize(
+        secondaryMuscles.lowercase(Locale.FRANCE),
+        Normalizer.Form.NFD
+    ).replace("\\p{Mn}+".toRegex(), "")
+    val titleNorm = Normalizer.normalize(
+        title.lowercase(Locale.FRANCE),
         Normalizer.Form.NFD
     ).replace("\\p{Mn}+".toRegex(), "")
 
-    val targetName = when {
-        norm.contains("abdo") || norm.contains("gainage") || norm.contains("core") || norm.contains("oblique") ->
-            "carte_musculaire_abdos"
-        norm.contains("pec") || norm.contains("poitrine") || norm.contains("developpe") ->
-            "carte_musculaire_pecs"
-        norm.contains("dos") || norm.contains("dorsal") || norm.contains("trapez") || norm.contains("tirage") || norm.contains("lombair") ->
-            "carte_musculaire_dos"
-        norm.contains("bicep") || norm.contains("tricep") || norm.contains("bras") || norm.contains("epaule") || norm.contains("delto") ->
-            "carte_musculaire_bras"
-        norm.contains("jambe") || norm.contains("cuisse") || norm.contains("quadri") || norm.contains("fessier") || norm.contains("squat") || norm.contains("ischio") || norm.contains("mollet") ->
-            "carte_musculaire_jambes"
-        norm.isNotBlank() ->
-            "carte_musculaire_neutre"
-        else ->
-            "carte_musculaire_neutre"
+    val familyKeywords = mapOf(
+        "abdos" to listOf("abdo", "oblique", "gainage", "core", "transverse"),
+        "pecs" to listOf("pector", "pec", "poitrine", "developpe"),
+        "dos" to listOf("dorsal", "dos", "trapez", "rhomboid", "tirage", "lombair"),
+        "bras" to listOf("bicep", "tricep", "delto", "epaule", "bras", "avant-bras"),
+        "jambes" to listOf("quadri", "ischio", "fessier", "mollet", "cuisse", "jambe", "adduct", "squat")
+    )
+
+    var bestFamily = ""
+    var bestScore = 0
+
+    for ((family, keywords) in familyKeywords) {
+        var score = 0
+        for (kw in keywords) {
+            if (primNorm.contains(kw)) score += 3
+            if (secNorm.contains(kw)) score += 1
+        }
+        if (score == 0 && titleNorm.isNotBlank() && keywords.any { titleNorm.contains(it) }) {
+            score = 2
+        }
+        if (score > bestScore) {
+            bestScore = score
+            bestFamily = family
+        }
     }
 
+    val targetName = if (bestScore > 0) "carte_musculaire_$bestFamily" else "carte_musculaire_neutre"
     val candidates = listOf(
         targetName,
         "carte_musculaire_neutre",
@@ -4401,11 +4422,12 @@ private fun MuscleMapCard(
     titleFontFamily: FontFamily,
     bodyFontFamily: FontFamily,
     mapHeight: Dp = 265.dp,
+    title: String = "",
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    val muscleMapResId = remember(primaryMuscles, secondaryMuscles) {
-        resolveMuscleMapRes(context, primaryMuscles, secondaryMuscles)
+    val muscleMapResId = remember(primaryMuscles, secondaryMuscles, title) {
+        resolveMuscleMapRes(context, primaryMuscles, secondaryMuscles, title)
     }
 
     StyledSurfaceCard(
