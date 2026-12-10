@@ -1644,8 +1644,34 @@ private fun OfficialRaceDetailEditor(
     var notes by remember(race.id) { mutableStateOf(race.notes) }
     var bibPhotoPath by remember(race.id) { mutableStateOf(race.bibPhotoPath) }
     var medalPhotoPath by remember(race.id) { mutableStateOf(race.medalPhotoPath) }
+    var savedBanner by remember(race.id) { mutableStateOf(false) }
 
-    fun currentSnapshot(): OfficialRace = race.copy(
+    LaunchedEffect(race) {
+        name = race.name
+        dateLabel = race.dateLabel
+        bibNumber = race.bibNumber
+        distanceLabel = race.distanceLabel
+        location = race.location
+        targetTime = race.targetTime
+        notes = race.notes
+        bibPhotoPath = race.bibPhotoPath
+        medalPhotoPath = race.medalPhotoPath
+    }
+
+    val fieldColors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
+        focusedTextColor = palette.textPrimary,
+        unfocusedTextColor = palette.textPrimary,
+        focusedLabelColor = palette.accentBlue,
+        unfocusedLabelColor = palette.textSecondary,
+        focusedBorderColor = palette.accentBlue,
+        unfocusedBorderColor = palette.borderColor,
+        cursorColor = palette.accentBlue
+    )
+
+    fun buildUpdatedRace(
+        newBibPhoto: String? = bibPhotoPath,
+        newMedalPhoto: String? = medalPhotoPath
+    ): OfficialRace = race.copy(
         name = name.trim(),
         dateLabel = dateLabel.trim(),
         bibNumber = bibNumber.trim(),
@@ -1653,8 +1679,8 @@ private fun OfficialRaceDetailEditor(
         location = location.trim(),
         targetTime = targetTime.trim(),
         notes = notes.trim(),
-        bibPhotoPath = bibPhotoPath,
-        medalPhotoPath = medalPhotoPath
+        bibPhotoPath = newBibPhoto,
+        medalPhotoPath = newMedalPhoto
     )
 
     Column(
@@ -1673,39 +1699,22 @@ private fun OfficialRaceDetailEditor(
                     .padding(12.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "DOSSARD & INFOS DE COURSE",
-                        style = MaterialTheme.typography.labelLarge,
-                        fontFamily = titleFontFamily,
-                        fontWeight = FontWeight.Bold,
-                        color = palette.accentBlue
-                    )
-                    Button(
-                        onClick = { onSaveRace(currentSnapshot()) },
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = palette.accentBlue,
-                            contentColor = Color.White
-                        )
-                    ) {
-                        Text(
-                            text = "Enregistrer",
-                            fontFamily = bodyFontFamily,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            softWrap = false
-                        )
-                    }
-                }
+                Text(
+                    text = "DOSSARD & INFOS DE COURSE",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontFamily = titleFontFamily,
+                    fontWeight = FontWeight.Bold,
+                    color = palette.accentBlue
+                )
 
                 OutlinedTextField(
                     value = name,
-                    onValueChange = { name = it },
+                    onValueChange = {
+                        name = it
+                        savedBanner = false
+                    },
                     singleLine = true,
+                    colors = fieldColors,
                     label = { Text("Nom de la course", fontFamily = bodyFontFamily) },
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -1716,15 +1725,23 @@ private fun OfficialRaceDetailEditor(
                 ) {
                     OutlinedTextField(
                         value = bibNumber,
-                        onValueChange = { bibNumber = it },
+                        onValueChange = {
+                            bibNumber = it
+                            savedBanner = false
+                        },
                         singleLine = true,
+                        colors = fieldColors,
                         label = { Text("N° dossard", fontFamily = bodyFontFamily) },
                         modifier = Modifier.weight(1f)
                     )
                     OutlinedTextField(
                         value = dateLabel,
-                        onValueChange = { dateLabel = it },
+                        onValueChange = {
+                            dateLabel = it
+                            savedBanner = false
+                        },
                         singleLine = true,
+                        colors = fieldColors,
                         label = { Text("Date", fontFamily = bodyFontFamily) },
                         modifier = Modifier.weight(1f)
                     )
@@ -1736,15 +1753,23 @@ private fun OfficialRaceDetailEditor(
                 ) {
                     OutlinedTextField(
                         value = distanceLabel,
-                        onValueChange = { distanceLabel = it },
+                        onValueChange = {
+                            distanceLabel = it
+                            savedBanner = false
+                        },
                         singleLine = true,
+                        colors = fieldColors,
                         label = { Text("Distance", fontFamily = bodyFontFamily) },
                         modifier = Modifier.weight(1f)
                     )
                     OutlinedTextField(
                         value = targetTime,
-                        onValueChange = { targetTime = it },
+                        onValueChange = {
+                            targetTime = it
+                            savedBanner = false
+                        },
                         singleLine = true,
+                        colors = fieldColors,
                         label = { Text("Temps / Allure", fontFamily = bodyFontFamily) },
                         modifier = Modifier.weight(1f)
                     )
@@ -1752,18 +1777,46 @@ private fun OfficialRaceDetailEditor(
 
                 OutlinedTextField(
                     value = location,
-                    onValueChange = { location = it },
+                    onValueChange = {
+                        location = it
+                        savedBanner = false
+                    },
                     singleLine = true,
+                    colors = fieldColors,
                     label = { Text("Lieu", fontFamily = bodyFontFamily) },
                     modifier = Modifier.fillMaxWidth()
                 )
 
                 OutlinedTextField(
                     value = notes,
-                    onValueChange = { notes = it },
+                    onValueChange = {
+                        notes = it
+                        savedBanner = false
+                    },
+                    colors = fieldColors,
                     label = { Text("Notes (SAS, ravitaillement, ressenti...)", fontFamily = bodyFontFamily) },
                     modifier = Modifier.fillMaxWidth()
                 )
+
+                Button(
+                    onClick = {
+                        onSaveRace(buildUpdatedRace())
+                        savedBanner = true
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = palette.accentBlue,
+                        contentColor = Color.White
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = if (savedBanner) "Enregistré ✓" else "Enregistrer",
+                        fontFamily = bodyFontFamily,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
             }
         }
 
@@ -1776,11 +1829,13 @@ private fun OfficialRaceDetailEditor(
             bodyFontFamily = bodyFontFamily,
             onPhotoSelected = { savedPath ->
                 bibPhotoPath = savedPath
-                onSaveRace(currentSnapshot().copy(bibPhotoPath = savedPath))
+                onSaveRace(buildUpdatedRace(newBibPhoto = savedPath))
+                savedBanner = true
             },
             onRemovePhoto = {
                 bibPhotoPath = null
-                onSaveRace(currentSnapshot().copy(bibPhotoPath = null))
+                onSaveRace(buildUpdatedRace(newBibPhoto = null))
+                savedBanner = true
             }
         )
 
@@ -1793,11 +1848,13 @@ private fun OfficialRaceDetailEditor(
             bodyFontFamily = bodyFontFamily,
             onPhotoSelected = { savedPath ->
                 medalPhotoPath = savedPath
-                onSaveRace(currentSnapshot().copy(medalPhotoPath = savedPath))
+                onSaveRace(buildUpdatedRace(newMedalPhoto = savedPath))
+                savedBanner = true
             },
             onRemovePhoto = {
                 medalPhotoPath = null
-                onSaveRace(currentSnapshot().copy(medalPhotoPath = null))
+                onSaveRace(buildUpdatedRace(newMedalPhoto = null))
+                savedBanner = true
             }
         )
     }
@@ -1814,11 +1871,32 @@ private fun OfficialRacesPage(
     onSaveRace: (OfficialRace) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    var selectedRaceId by remember(savedRaces) {
-        mutableStateOf(savedRaces.firstOrNull()?.id)
+    val firstActivityKey = remember(officialActivities) {
+        officialActivities.firstOrNull()?.let(::buildOfficialRaceKey)
     }
-    val activeRace = remember(savedRaces, selectedRaceId) {
-        savedRaces.firstOrNull { it.id == selectedRaceId } ?: savedRaces.firstOrNull()
+    var selectedRaceId by remember(firstActivityKey) {
+        mutableStateOf(firstActivityKey ?: savedRaces.firstOrNull()?.id)
+    }
+
+    val activeRace = remember(savedRaces, selectedRaceId, officialActivities) {
+        savedRaces.firstOrNull { it.id == selectedRaceId }
+            ?: officialActivities.firstOrNull()?.let { act ->
+                val key = buildOfficialRaceKey(act)
+                savedRaces.firstOrNull { it.id == key } ?: OfficialRace(
+                    id = key,
+                    name = act.title,
+                    dateLabel = act.date,
+                    bibNumber = "",
+                    distanceLabel = act.distanceKm.takeIf { it.isNotBlank() && it != "0,00" }?.let { "$it km" }.orEmpty(),
+                    location = "",
+                    targetTime = listOfNotNull(
+                        act.durationSec.takeIf { it.isNotBlank() },
+                        act.pace.takeIf { it.isNotBlank() }?.let { "$it/km" }
+                    ).joinToString(" • "),
+                    notes = ""
+                )
+            }
+            ?: savedRaces.firstOrNull()
     }
 
     val totalKm = remember(officialActivities) {
@@ -1928,19 +2006,21 @@ private fun OfficialRacesPage(
                 }
             } else {
                 for (act in officialActivities) {
+                    val actKey = buildOfficialRaceKey(act)
                     val linkedRace = savedRaces.firstOrNull { r ->
-                        r.name.trim().equals(act.title.trim(), ignoreCase = true) &&
-                            r.dateLabel.trim().equals(act.date.trim(), ignoreCase = true)
+                        r.id == actKey ||
+                            (r.name.trim().equals(act.title.trim(), ignoreCase = true) &&
+                                r.dateLabel.trim().equals(act.date.trim(), ignoreCase = true))
                     }
-                    val isSelected = linkedRace != null && activeRace?.id == linkedRace.id
+                    val isSelected = activeRace?.id == (linkedRace?.id ?: actKey)
+                    val bibBmp = rememberLocalPhotoBitmap(linkedRace?.bibPhotoPath)
+                    val medalBmp = rememberLocalPhotoBitmap(linkedRace?.medalPhotoPath)
 
                     StyledSurfaceCard(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clickable {
-                                if (linkedRace != null) {
-                                    selectedRaceId = linkedRace.id
-                                }
+                                selectedRaceId = linkedRace?.id ?: actKey
                             },
                         border = BorderStroke(
                             width = if (isSelected) 2.dp else 1.dp,
@@ -1949,55 +2029,114 @@ private fun OfficialRacesPage(
                         solidColor = palette.subCardBg,
                         gradient = palette.subCardGradient
                     ) {
-                        Row(
+                        Column(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(12.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Column(
-                                modifier = Modifier.weight(1f),
-                                verticalArrangement = Arrangement.spacedBy(3.dp)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text(
-                                    text = act.title,
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    fontFamily = bodyFontFamily,
-                                    fontWeight = FontWeight.Bold,
-                                    color = palette.textPrimary,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                val details = listOfNotNull(
-                                    act.date.takeIf { it.isNotBlank() },
-                                    act.distanceKm.takeIf { it.isNotBlank() && it != "0,00" }?.let { "$it km" },
-                                    act.durationSec.takeIf { it.isNotBlank() },
-                                    act.pace.takeIf { it.isNotBlank() }?.let { "$it/km" },
-                                    act.elevationGainM.takeIf { it.isNotBlank() && it != "0" }?.let { "D+ ${it}m" },
-                                    act.avgHrBpm.takeIf { it.isNotBlank() }?.let { "${it} bpm" }
-                                ).joinToString(" • ")
-                                if (details.isNotBlank()) {
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                                ) {
                                     Text(
-                                        text = details,
-                                        style = MaterialTheme.typography.bodySmall,
+                                        text = act.title,
+                                        style = MaterialTheme.typography.bodyLarge,
                                         fontFamily = bodyFontFamily,
-                                        color = palette.textSecondary
+                                        fontWeight = FontWeight.Bold,
+                                        color = palette.textPrimary,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    val details = listOfNotNull(
+                                        act.date.takeIf { it.isNotBlank() },
+                                        act.distanceKm.takeIf { it.isNotBlank() && it != "0,00" }?.let { "$it km" },
+                                        act.durationSec.takeIf { it.isNotBlank() },
+                                        act.pace.takeIf { it.isNotBlank() }?.let { "$it/km" },
+                                        act.elevationGainM.takeIf { it.isNotBlank() && it != "0" }?.let { "D+ ${it}m" },
+                                        act.avgHrBpm.takeIf { it.isNotBlank() }?.let { "${it} bpm" }
+                                    ).joinToString(" • ")
+                                    if (details.isNotBlank()) {
+                                        Text(
+                                            text = details,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            fontFamily = bodyFontFamily,
+                                            color = palette.textSecondary
+                                        )
+                                    }
+                                }
+
+                                if (!linkedRace?.bibNumber.isNullOrBlank()) {
+                                    Spacer(Modifier.width(10.dp))
+                                    Text(
+                                        text = "#${linkedRace!!.bibNumber}",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontFamily = titleFontFamily,
+                                        fontWeight = FontWeight.Bold,
+                                        color = palette.accentBlue,
+                                        maxLines = 1,
+                                        softWrap = false
                                     )
                                 }
                             }
 
-                            if (!linkedRace?.bibNumber.isNullOrBlank()) {
-                                Spacer(Modifier.width(10.dp))
-                                Text(
-                                    text = "#${linkedRace!!.bibNumber}",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontFamily = titleFontFamily,
-                                    fontWeight = FontWeight.Bold,
-                                    color = palette.accentBlue,
-                                    maxLines = 1,
-                                    softWrap = false
-                                )
+                            if (bibBmp != null || medalBmp != null) {
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    if (bibBmp != null) {
+                                        Row(
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Image(
+                                                bitmap = bibBmp,
+                                                contentDescription = "Dossard",
+                                                contentScale = ContentScale.Crop,
+                                                modifier = Modifier
+                                                    .size(44.dp)
+                                                    .clip(RoundedCornerShape(8.dp))
+                                            )
+                                            Text(
+                                                text = "Dossard",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontFamily = bodyFontFamily,
+                                                color = palette.textSecondary,
+                                                maxLines = 1,
+                                                softWrap = false
+                                            )
+                                        }
+                                    }
+                                    if (medalBmp != null) {
+                                        Row(
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Image(
+                                                bitmap = medalBmp,
+                                                contentDescription = "Médaille",
+                                                contentScale = ContentScale.Crop,
+                                                modifier = Modifier
+                                                    .size(44.dp)
+                                                    .clip(RoundedCornerShape(8.dp))
+                                            )
+                                            Text(
+                                                text = "Médaille",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontFamily = bodyFontFamily,
+                                                color = palette.textSecondary,
+                                                maxLines = 1,
+                                                softWrap = false
+                                            )
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -2018,6 +2157,7 @@ private fun OfficialRacesPage(
         }
     }
 }
+
 
 @Composable
 fun CockpitScreen(
