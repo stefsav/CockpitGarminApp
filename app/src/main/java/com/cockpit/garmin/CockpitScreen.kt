@@ -131,6 +131,8 @@ import kotlin.math.tan
 private const val GARMIN_BASE_CALORIES_KCAL = 2196
 private const val GARMIN_TRACES_RAW_URL =
     "https://raw.githubusercontent.com/stefsav/CockpitGarminApp/main/garmin_traces.json"
+private val ATHLETE_BIRTH_DATE: LocalDate = LocalDate.of(1964, 10, 3)
+private const val ATHLETE_GENDER_CODE = "H"
 
 private data class TracePoint(
     val lat: Double,
@@ -167,6 +169,39 @@ private data class MoonPhaseInfo(
     val illuminationPct: Int
 )
 
+private fun computeMasterCategoryForRaceDate(
+    raceDateRaw: String,
+    birthDate: LocalDate = ATHLETE_BIRTH_DATE,
+    genderCode: String = ATHLETE_GENDER_CODE
+): String {
+    val raceDate = parseFlexibleLocalDate(raceDateRaw) ?: LocalDate.now()
+    val seasonEndYear = if (raceDate.monthValue >= 9) {
+        raceDate.year + 1
+    } else {
+        raceDate.year
+    }
+    val seasonAge = seasonEndYear - birthDate.year
+    val code = when {
+        seasonAge < 35 -> "SEN"
+        seasonAge >= 90 -> "M11"
+        else -> "M${(seasonAge - 35) / 5}"
+    }
+    return "$code$genderCode"
+}
+
+private fun formatCategoryAndRankLabel(
+    raceDateRaw: String,
+    categoryRank: String?
+): String {
+    val category = computeMasterCategoryForRaceDate(raceDateRaw)
+    val cleanRank = categoryRank?.trim().orEmpty()
+    return if (cleanRank.isNotEmpty()) {
+        "Cat . $category : $cleanRank"
+    } else {
+        "Cat . $category"
+    }
+}
+
 private fun isOfficialRaceActivity(item: ActivityItem): Boolean {
     val normEvent = Normalizer.normalize(item.eventType.lowercase(Locale.FRANCE).trim(), Normalizer.Form.NFD)
         .replace("\\p{Mn}+".toRegex(), "")
@@ -184,6 +219,7 @@ private fun officialRaceToJson(race: OfficialRace): JSONObject = JSONObject().ap
     put("name", race.name)
     put("dateLabel", race.dateLabel)
     put("bibNumber", race.bibNumber)
+    put("categoryRank", race.categoryRank)
     put("distanceLabel", race.distanceLabel)
     put("location", race.location)
     put("targetTime", race.targetTime)
@@ -197,6 +233,7 @@ private fun jsonToOfficialRace(json: JSONObject): OfficialRace = OfficialRace(
     name = json.optString("name"),
     dateLabel = json.optString("dateLabel"),
     bibNumber = json.optString("bibNumber"),
+    categoryRank = json.optString("categoryRank"),
     distanceLabel = json.optString("distanceLabel"),
     location = json.optString("location"),
     targetTime = json.optString("targetTime"),
@@ -281,6 +318,7 @@ private fun mergeGarminOfficialRaces(
                 name = act.title,
                 dateLabel = act.date,
                 bibNumber = "",
+                categoryRank = "",
                 distanceLabel = distanceFormatted,
                 location = "",
                 targetTime = timeInfo,
@@ -1653,6 +1691,7 @@ private fun OfficialRaceDetailEditor(
     var name by remember(race.id) { mutableStateOf(race.name) }
     var dateLabel by remember(race.id) { mutableStateOf(race.dateLabel) }
     var bibNumber by remember(race.id) { mutableStateOf(race.bibNumber) }
+    var categoryRank by remember(race.id) { mutableStateOf(race.categoryRank) }
     var distanceLabel by remember(race.id) { mutableStateOf(race.distanceLabel) }
     var location by remember(race.id) { mutableStateOf(race.location) }
     var targetTime by remember(race.id) { mutableStateOf(race.targetTime) }
@@ -1661,10 +1700,15 @@ private fun OfficialRaceDetailEditor(
     var medalPhotoPath by remember(race.id) { mutableStateOf(race.medalPhotoPath) }
     var savedBanner by remember(race.id) { mutableStateOf(false) }
 
+    val computedCategory = remember(dateLabel) {
+        computeMasterCategoryForRaceDate(dateLabel)
+    }
+
     LaunchedEffect(race) {
         name = race.name
         dateLabel = race.dateLabel
         bibNumber = race.bibNumber
+        categoryRank = race.categoryRank
         distanceLabel = race.distanceLabel
         location = race.location
         targetTime = race.targetTime
@@ -1690,6 +1734,7 @@ private fun OfficialRaceDetailEditor(
         name = name.trim(),
         dateLabel = dateLabel.trim(),
         bibNumber = bibNumber.trim(),
+        categoryRank = categoryRank.trim(),
         distanceLabel = distanceLabel.trim(),
         location = location.trim(),
         targetTime = targetTime.trim(),
@@ -1750,17 +1795,29 @@ private fun OfficialRaceDetailEditor(
                         modifier = Modifier.weight(1f)
                     )
                     OutlinedTextField(
-                        value = dateLabel,
+                        value = categoryRank,
                         onValueChange = {
-                            dateLabel = it
+                            categoryRank = it
                             savedBanner = false
                         },
                         singleLine = true,
                         colors = fieldColors,
-                        label = { Text("Date", fontFamily = bodyFontFamily) },
+                        label = { Text("Place $computedCategory (ex. 13e)", fontFamily = bodyFontFamily) },
                         modifier = Modifier.weight(1f)
                     )
                 }
+
+                OutlinedTextField(
+                    value = dateLabel,
+                    onValueChange = {
+                        dateLabel = it
+                        savedBanner = false
+                    },
+                    singleLine = true,
+                    colors = fieldColors,
+                    label = { Text("Date (catégorie auto : $computedCategory)", fontFamily = bodyFontFamily) },
+                    modifier = Modifier.fillMaxWidth()
+                )
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -1872,8 +1929,9 @@ private fun OfficialRaceDetailEditor(
                 savedBanner = true
             }
         )
-        }
-     }
+    }
+}
+
 @Composable
 private fun OfficialRacesPage(
     officialActivities: List<ActivityItem>,
@@ -1901,6 +1959,7 @@ private fun OfficialRacesPage(
                     name = act.title,
                     dateLabel = act.date,
                     bibNumber = "",
+                    categoryRank = "",
                     distanceLabel = act.distanceKm.takeIf { it.isNotBlank() && it != "0,00" }?.let { "$it km" }.orEmpty(),
                     location = "",
                     targetTime = listOfNotNull(
@@ -2029,6 +2088,11 @@ private fun OfficialRacesPage(
                     val isSelected = activeRace?.id == (linkedRace?.id ?: actKey)
                     val bibBmp = rememberLocalPhotoBitmap(linkedRace?.bibPhotoPath)
                     val medalBmp = rememberLocalPhotoBitmap(linkedRace?.medalPhotoPath)
+                    val effectiveDate = linkedRace?.dateLabel?.takeIf { it.isNotBlank() } ?: act.date
+                    val categoryLine = formatCategoryAndRankLabel(
+                        raceDateRaw = effectiveDate,
+                        categoryRank = linkedRace?.categoryRank
+                    )
 
                     StyledSurfaceCard(
                         modifier = Modifier
@@ -2051,7 +2115,7 @@ private fun OfficialRacesPage(
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                             verticalAlignment = Alignment.Top
                         ) {
-                            // Colonne gauche : Description de la course + dossard + infos ajoutées
+                            // Colonne gauche : Description de la course + catégorie/place + dossard + infos ajoutées
                             Column(
                                 modifier = Modifier
                                     .weight(1.38f)
@@ -2087,8 +2151,18 @@ private fun OfficialRacesPage(
                                     }
                                 }
 
+                                Text(
+                                    text = categoryLine,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontFamily = bodyFontFamily,
+                                    fontWeight = FontWeight.Bold,
+                                    color = palette.accentGreen,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+
                                 val details = listOfNotNull(
-                                    (linkedRace?.dateLabel?.takeIf { it.isNotBlank() } ?: act.date.takeIf { it.isNotBlank() }),
+                                    effectiveDate.takeIf { it.isNotBlank() },
                                     linkedRace?.distanceLabel?.takeIf { it.isNotBlank() }
                                         ?: act.distanceKm.takeIf { it.isNotBlank() && it != "0,00" }?.let { "$it km" },
                                     linkedRace?.targetTime?.takeIf { it.isNotBlank() }
@@ -2466,13 +2540,12 @@ fun CockpitScreen(
             }
 
             OfficialRaceCard(
-            officialActivities = officialActivities,
-            palette = palette,
-            titleFontFamily = titleFontFamily,
-            bodyFontFamily = bodyFontFamily,
-            onOpenRacePage = { showOfficialRacePage = true }
-           ) 
-
+                officialActivities = officialActivities,
+                palette = palette,
+                titleFontFamily = titleFontFamily,
+                bodyFontFamily = bodyFontFamily,
+                onOpenRacePage = { showOfficialRacePage = true }
+            )
 
             if (!hasAnyData) {
                 StyledSurfaceCard(
