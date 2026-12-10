@@ -1347,7 +1347,7 @@ private fun HeaderAppAvatar(
     if (resId != 0) {
         Image(
             painter = painterResource(id = resId),
-            contentDescription = "Menu Cockpit Santé Garmin",
+            contentDescription = "Menu Cockpit suivie activités & biométrie",
             contentScale = ContentScale.Crop,
             modifier = clickModifier
                 .size(46.dp)
@@ -2115,7 +2115,6 @@ private fun OfficialRacesPage(
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                             verticalAlignment = Alignment.Top
                         ) {
-                            // Colonne gauche : Description de la course + catégorie/place + dossard + infos ajoutées
                             Column(
                                 modifier = Modifier
                                     .weight(1.38f)
@@ -2201,7 +2200,6 @@ private fun OfficialRacesPage(
                                 }
                             }
 
-                            // Colonne droite : 2 blocs empilés (Dossard en haut, Médaille en bas)
                             Column(
                                 modifier = Modifier
                                     .weight(0.82f)
@@ -2302,7 +2300,6 @@ fun CockpitScreen(
     modifier: Modifier = Modifier
 ) {
     val state by viewModel.uiState.collectAsState()
-    var showRawJson by remember { mutableStateOf(false) }
     var headerMenuExpanded by remember { mutableStateOf(false) }
     val lifecycleOwner = LocalLifecycleOwner.current
     val context = LocalContext.current
@@ -2505,7 +2502,7 @@ fun CockpitScreen(
                     verticalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
                     Text(
-                        text = "Cockpit Santé Garmin",
+                        text = "Cockpit suivie activités & biométrie",
                         style = MaterialTheme.typography.headlineSmall,
                         fontFamily = titleFontFamily,
                         color = palette.textPrimary,
@@ -2615,37 +2612,6 @@ fun CockpitScreen(
                         fontFamily = bodyFontFamily,
                         color = Color(0xFFFECACA)
                     )
-                }
-            }
-
-            if (payload.rawJson.isNotBlank()) {
-                OutlinedButton(
-                    onClick = { showRawJson = !showRawJson },
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(
-                        text = if (showRawJson) "Masquer le JSON brut" else "Afficher le JSON brut",
-                        fontFamily = bodyFontFamily,
-                        color = palette.textPrimary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-
-                if (showRawJson) {
-                    StyledSurfaceCard(
-                        modifier = Modifier.fillMaxWidth(),
-                        solidColor = palette.deepSubCardBg,
-                        gradient = palette.deepSubCardGradient
-                    ) {
-                        Text(
-                            text = payload.rawJson,
-                            modifier = Modifier.padding(12.dp),
-                            style = MaterialTheme.typography.bodySmall,
-                            fontFamily = bodyFontFamily,
-                            color = palette.textSecondary
-                        )
-                    }
                 }
             }
 
