@@ -1,4 +1,4 @@
-name: Build Debug APK
+name: Build Signed Release APK
 
 on:
   push:
@@ -28,7 +28,7 @@ jobs:
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           STORE_PASS="${KEYSTORE_PASSWORD:-CockpitStore2026!}"
-          KEY_PASS="${KEY_PASSWORD:-$STORE_PASS}"
+          KEY_PASS="${KEY_PASS:-$STORE_PASS}"
           ALIAS="${KEY_ALIAS:-cockpit}"
           if [ -n "$KEYSTORE_BASE64" ]; then
             echo "$KEYSTORE_BASE64" | base64 -d > cockpit-release.jks
@@ -53,11 +53,16 @@ jobs:
       - name: Make gradlew executable
         run: chmod +x gradlew
 
-      - name: Assemble Debug APK
-        run: ./gradlew assembleDebug
+      - name: Assemble Signed Release APK
+        env:
+          KEYSTORE_PATH: cockpit-release.jks
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: ./gradlew assembleRelease
 
-      - name: Upload APK artifact
+      - name: Upload Release APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: cockpit-garmin-debug-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: cockpit-garmin-release-apk
+          path: app/build/outputs/apk/release/app-release.apk
