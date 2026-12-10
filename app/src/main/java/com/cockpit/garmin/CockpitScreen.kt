@@ -1581,11 +1581,12 @@ private fun RacePhotoSelectorCard(
                 AsyncImage(
                     model = File(photoPath),
                     contentDescription = title,
-                    contentScale = ContentScale.Crop,
+                    contentScale = ContentScale.Fit,
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(200.dp)
                         .clip(RoundedCornerShape(10.dp))
+                        .background(palette.deepSubCardBg)
                         .clickable { showSourceDialog = true }
                 )
             } else {
@@ -2146,7 +2147,7 @@ private fun OfficialRacesPage(
                                         Image(
                                             bitmap = bibBmp,
                                             contentDescription = "Dossard",
-                                            contentScale = ContentScale.Crop,
+                                            contentScale = ContentScale.Fit,
                                             modifier = Modifier.fillMaxSize()
                                         )
                                     } else {
@@ -2179,7 +2180,7 @@ private fun OfficialRacesPage(
                                         Image(
                                             bitmap = medalBmp,
                                             contentDescription = "Médaille",
-                                            contentScale = ContentScale.Crop,
+                                            contentScale = ContentScale.Fit,
                                             modifier = Modifier.fillMaxSize()
                                         )
                                     } else {
