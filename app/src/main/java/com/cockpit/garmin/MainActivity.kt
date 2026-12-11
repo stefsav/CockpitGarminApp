@@ -35,9 +35,51 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
             val result = repository.fetchAndCache(endpointUrl)
             result.fold(
                 onSuccess = { parsedPayload ->
+                    val current = _uiState.value.payload
+                    val mergedPayload = parsedPayload.copy(
+                        health = if (parsedPayload.health.date.isNotBlank() ||
+                            parsedPayload.health.sleepHours.isNotBlank() ||
+                            parsedPayload.health.nutritionCaloriesKcal.isNotBlank()
+                        ) {
+                            parsedPayload.health
+                        } else {
+                            current.health
+                        },
+                        activities = parsedPayload.activities.ifEmpty { current.activities },
+                        disciplines = parsedPayload.disciplines.ifEmpty { current.disciplines },
+                        agenda = if (parsedPayload.agenda.nameDay.isNotBlank() ||
+                            parsedPayload.agenda.schoolHolidays.isNotBlank() ||
+                            parsedPayload.agenda.goals.isNotEmpty()
+                        ) {
+                            parsedPayload.agenda
+                        } else {
+                            current.agenda
+                        },
+                        weatherSaintMaurice = if (parsedPayload.weatherSaintMaurice.slots.isNotEmpty()) {
+                            parsedPayload.weatherSaintMaurice
+                        } else {
+                            current.weatherSaintMaurice
+                        },
+                        weatherGrasse = if (parsedPayload.weatherGrasse.slots.isNotEmpty()) {
+                            parsedPayload.weatherGrasse
+                        } else {
+                            current.weatherGrasse
+                        },
+                        rawJson = parsedPayload.rawJson.ifBlank { current.rawJson },
+                        totalDistanceKm = if (parsedPayload.totalDistanceKm > 0.0) {
+                            parsedPayload.totalDistanceKm
+                        } else {
+                            current.totalDistanceKm
+                        },
+                        totalElevationGainM = if (parsedPayload.totalElevationGainM > 0) {
+                            parsedPayload.totalElevationGainM
+                        } else {
+                            current.totalElevationGainM
+                        }
+                    )
                     _uiState.value = CockpitUiState(
                         isLoading = false,
-                        payload = parsedPayload
+                        payload = mergedPayload
                     )
                 },
                 onFailure = { err ->
@@ -45,13 +87,8 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
                     val msg = err.localizedMessage ?: "connexion impossible"
                     _uiState.value = CockpitUiState(
                         isLoading = false,
-                        payload = CockpitPayload(
-                            summaryText = "Erreur : $msg",
-                            rawJson = fallback.rawJson,
-                            health = fallback.health,
-                            activities = fallback.activities,
-                            totalDistanceKm = fallback.totalDistanceKm,
-                            totalElevationGainM = fallback.totalElevationGainM
+                        payload = fallback.copy(
+                            summaryText = "Erreur : $msg"
                         )
                     )
                 }
