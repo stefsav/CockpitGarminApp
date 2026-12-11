@@ -51,15 +51,19 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalDrawerSheet
+import androidx.compose.material3.ModalNavigationDrawer
+import androidx.compose.material3.NavigationDrawerItem
+import androidx.compose.material3.NavigationDrawerItemDefaults
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -68,6 +72,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -99,6 +104,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import coil.compose.AsyncImage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -1339,7 +1345,7 @@ private fun HeaderAppAvatar(
     if (resId != 0) {
         Image(
             painter = painterResource(id = resId),
-            contentDescription = "Menu Cockpit suivie activités & biométrie",
+            contentDescription = "Ouvrir le menu latéral Cockpit",
             contentScale = ContentScale.Crop,
             modifier = clickModifier
                 .size(46.dp)
@@ -2292,7 +2298,8 @@ fun CockpitScreen(
     modifier: Modifier = Modifier
 ) {
     val state by viewModel.uiState.collectAsState()
-    var headerMenuExpanded by remember { mutableStateOf(false) }
+    val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
+    val coroutineScope = rememberCoroutineScope()
     val lifecycleOwner = LocalLifecycleOwner.current
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("cockpit_prefs", Context.MODE_PRIVATE) }
@@ -2403,211 +2410,300 @@ fun CockpitScreen(
     val todayFormatted = remember { formatFrenchDayMonthYear() }
     val dateLabelText = payload.agenda.dateLabel.ifBlank { todayFormatted }
 
-    BoxWithConstraints(
-        modifier = modifier
-            .fillMaxSize()
-            .background(palette.screenGradient)
-            .statusBarsPadding()
-            .navigationBarsPadding()
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalAlignment = Alignment.CenterVertically
+    ModalNavigationDrawer(
+        drawerState = drawerState,
+        gesturesEnabled = true,
+        drawerContent = {
+            ModalDrawerSheet(
+                drawerContainerColor = palette.cardBg,
+                drawerContentColor = palette.textPrimary,
+                modifier = Modifier.width(290.dp)
             ) {
-                Box {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .statusBarsPadding()
+                        .navigationBarsPadding()
+                        .padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        HeaderAppAvatar(palette = palette)
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Cockpit Garmin",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontFamily = titleFontFamily,
+                                fontWeight = FontWeight.Bold,
+                                color = palette.textPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = "Navigation & affichage",
+                                style = MaterialTheme.typography.bodySmall,
+                                fontFamily = bodyFontFamily,
+                                color = palette.textMuted,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+
+                    HorizontalDivider(
+                        color = palette.dividerColor,
+                        modifier = Modifier.padding(vertical = 4.dp)
+                    )
+
+                    NavigationDrawerItem(
+                        icon = {
+                            Icon(
+                                imageVector = Icons.Rounded.Star,
+                                contentDescription = null,
+                                tint = palette.accentBlue
+                            )
+                        },
+                        label = {
+                            Text(
+                                text = "Courses officielles (${officialActivities.size})",
+                                fontFamily = bodyFontFamily,
+                                fontWeight = FontWeight.SemiBold,
+                                color = palette.textPrimary
+                            )
+                        },
+                        selected = false,
+                        onClick = {
+                            coroutineScope.launch { drawerState.close() }
+                            showOfficialRacePage = true
+                        },
+                        colors = NavigationDrawerItemDefaults.colors(
+                            unselectedContainerColor = palette.subCardBg
+                        )
+                    )
+
+                    NavigationDrawerItem(
+                        icon = {
+                            Icon(
+                                imageVector = Icons.Rounded.Info,
+                                contentDescription = null,
+                                tint = palette.accentAmber
+                            )
+                        },
+                        label = {
+                            Text(
+                                text = if (isDarkMode) "Passer en mode Clair" else "Passer en mode Sombre",
+                                fontFamily = bodyFontFamily,
+                                color = palette.textPrimary
+                            )
+                        },
+                        selected = false,
+                        onClick = {
+                            val next = !isDarkMode
+                            isDarkMode = next
+                            prefs.edit().putBoolean("cockpit_dark_mode", next).apply()
+                            coroutineScope.launch { drawerState.close() }
+                        },
+                        colors = NavigationDrawerItemDefaults.colors(
+                            unselectedContainerColor = palette.subCardBg
+                        )
+                    )
+
+                    NavigationDrawerItem(
+                        icon = {
+                            Icon(
+                                imageVector = Icons.Rounded.Refresh,
+                                contentDescription = null,
+                                tint = palette.accentGreen
+                            )
+                        },
+                        label = {
+                            Text(
+                                text = if (state.isLoading) "Actualisation en cours..." else "Actualiser maintenant",
+                                fontFamily = bodyFontFamily,
+                                color = if (state.isLoading) palette.textMuted else palette.textPrimary
+                            )
+                        },
+                        selected = false,
+                        onClick = {
+                            if (!state.isLoading) {
+                                viewModel.refresh(endpointUrl)
+                                coroutineScope.launch {
+                                    refreshWeekly()
+                                    refreshTraces()
+                                    drawerState.close()
+                                }
+                            }
+                        },
+                        colors = NavigationDrawerItemDefaults.colors(
+                            unselectedContainerColor = palette.subCardBg
+                        )
+                    )
+
+                    Spacer(modifier = Modifier.weight(1f))
+
+                    HorizontalDivider(color = palette.dividerColor)
+
+                    Text(
+                        text = "Synchro auto : toutes les ${autoRefreshMinutes} min",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontFamily = bodyFontFamily,
+                        color = palette.textMuted,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                    )
+                }
+            }
+        }
+    ) {
+        BoxWithConstraints(
+            modifier = modifier
+                .fillMaxSize()
+                .background(palette.screenGradient)
+                .statusBarsPadding()
+                .navigationBarsPadding()
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     HeaderAppAvatar(
                         palette = palette,
-                        onClick = { headerMenuExpanded = true }
+                        onClick = {
+                            coroutineScope.launch { drawerState.open() }
+                        }
                     )
 
-                    DropdownMenu(
-                        expanded = headerMenuExpanded,
-                        onDismissRequest = { headerMenuExpanded = false }
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
-                        DropdownMenuItem(
-                            text = {
-                                Text(
-                                    text = "Courses officielles (${officialActivities.size})",
-                                    fontFamily = bodyFontFamily,
-                                    color = palette.accentBlue
-                                )
-                            },
-                            onClick = {
-                                headerMenuExpanded = false
-                                showOfficialRacePage = true
-                            }
-                        )
-                        DropdownMenuItem(
-                            text = {
-                                Text(
-                                    text = if (isDarkMode) "Mode Clair" else "Mode Sombre",
-                                    fontFamily = bodyFontFamily,
-                                    color = palette.textPrimary
-                                )
-                            },
-                            onClick = {
-                                val next = !isDarkMode
-                                isDarkMode = next
-                                prefs.edit().putBoolean("cockpit_dark_mode", next).apply()
-                                headerMenuExpanded = false
-                            }
-                        )
-                        DropdownMenuItem(
-                            text = {
-                                Text(
-                                    text = if (state.isLoading) "Actualisation en cours..." else "Actualiser",
-                                    fontFamily = bodyFontFamily,
-                                    color = palette.textPrimary
-                                )
-                            },
-                            enabled = !state.isLoading,
-                            onClick = {
-                                headerMenuExpanded = false
-                                viewModel.refresh(endpointUrl)
-                            }
-                        )
-                        HorizontalDivider(color = palette.dividerColor)
-                        DropdownMenuItem(
-                            text = {
-                                Text(
-                                    text = "Auto ${autoRefreshMinutes} min",
-                                    fontFamily = bodyFontFamily,
-                                    color = palette.textMuted
-                                )
-                            },
-                            enabled = false,
-                            onClick = {}
-                        )
-                    }
-                }
-
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(2.dp)
-                ) {
-                    Text(
-                        text = "Cockpit suivie activités & biométrie",
-                        style = MaterialTheme.typography.headlineSmall,
-                        fontFamily = titleFontFamily,
-                        color = palette.textPrimary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    if (state.isLoading) {
                         Text(
-                            text = "Synchronisation en cours...",
-                            style = MaterialTheme.typography.bodySmall,
-                            fontFamily = bodyFontFamily,
-                            color = palette.textMuted,
+                            text = "Cockpit suivie activités & biométrie",
+                            style = MaterialTheme.typography.headlineSmall,
+                            fontFamily = titleFontFamily,
+                            color = palette.textPrimary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
-                    }
-                }
-            }
-
-            if (state.isLoading && !hasAnyData) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    CircularProgressIndicator(color = palette.accentBlue)
-                    Text(
-                        text = "Récupération des données...",
-                        fontFamily = bodyFontFamily,
-                        color = palette.textSecondary
-                    )
-                }
-            }
-
-            OfficialRaceCard(
-                officialActivities = officialActivities,
-                palette = palette,
-                titleFontFamily = titleFontFamily,
-                bodyFontFamily = bodyFontFamily,
-                onOpenRacePage = { showOfficialRacePage = true }
-            )
-
-            if (!hasAnyData) {
-                StyledSurfaceCard(
-                    modifier = Modifier.fillMaxWidth(),
-                    border = BorderStroke(1.dp, palette.borderColor),
-                    solidColor = palette.cardBg,
-                    gradient = palette.cardGradient
-                ) {
-                    Text(
-                        text = "En attente de données",
-                        modifier = Modifier.padding(14.dp),
-                        fontFamily = bodyFontFamily,
-                        color = palette.textPrimary
-                    )
-                }
-            } else {
-                TopFeteVacancesObjectifRow(
-                    agenda = payload.agenda,
-                    dateDisplay = dateLabelText,
-                    palette = palette,
-                    titleFontFamily = titleFontFamily,
-                    bodyFontFamily = bodyFontFamily
-                )
-
-                WeatherSplitRow(
-                    weatherLeft = payload.weatherSaintMaurice,
-                    weatherRight = payload.weatherGrasse,
-                    weeklyDays = weeklyDays,
-                    palette = palette,
-                    titleFontFamily = titleFontFamily,
-                    bodyFontFamily = bodyFontFamily,
-                    onCitySelected = {
-                        if (endpointUrl.isNotBlank()) {
-                            viewModel.refresh(endpointUrl)
+                        if (state.isLoading) {
+                            Text(
+                                text = "Synchronisation en cours...",
+                                style = MaterialTheme.typography.bodySmall,
+                                fontFamily = bodyFontFamily,
+                                color = palette.textMuted,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                     }
-                )
+                }
 
-                HealthHorizontalStrip(
-                    health = health,
-                    activities = activities,
+                if (state.isLoading && !hasAnyData) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        CircularProgressIndicator(color = palette.accentBlue)
+                        Text(
+                            text = "Récupération des données...",
+                            fontFamily = bodyFontFamily,
+                            color = palette.textSecondary
+                        )
+                    }
+                }
+
+                OfficialRaceCard(
+                    officialActivities = officialActivities,
                     palette = palette,
                     titleFontFamily = titleFontFamily,
                     bodyFontFamily = bodyFontFamily,
-                    modifier = Modifier.fillMaxWidth()
+                    onOpenRacePage = { showOfficialRacePage = true }
                 )
 
-                ActivitiesStackColumn(
-                    disciplines = sortedDisciplines,
-                    tracesByDiscipline = tracesByDiscipline,
-                    palette = palette,
-                    titleFontFamily = titleFontFamily,
-                    bodyFontFamily = bodyFontFamily,
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
+                if (!hasAnyData) {
+                    StyledSurfaceCard(
+                        modifier = Modifier.fillMaxWidth(),
+                        border = BorderStroke(1.dp, palette.borderColor),
+                        solidColor = palette.cardBg,
+                        gradient = palette.cardGradient
+                    ) {
+                        Text(
+                            text = "En attente de données",
+                            modifier = Modifier.padding(14.dp),
+                            fontFamily = bodyFontFamily,
+                            color = palette.textPrimary
+                        )
+                    }
+                } else {
+                    TopFeteVacancesObjectifRow(
+                        agenda = payload.agenda,
+                        dateDisplay = dateLabelText,
+                        palette = palette,
+                        titleFontFamily = titleFontFamily,
+                        bodyFontFamily = bodyFontFamily
+                    )
 
-            if (payload.summaryText.startsWith("Erreur")) {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(containerColor = Color(0xFF3B1A22))
-                ) {
-                    Text(
-                        text = payload.summaryText,
-                        modifier = Modifier.padding(12.dp),
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontFamily = bodyFontFamily,
-                        color = Color(0xFFFECACA)
+                    WeatherSplitRow(
+                        weatherLeft = payload.weatherSaintMaurice,
+                        weatherRight = payload.weatherGrasse,
+                        weeklyDays = weeklyDays,
+                        palette = palette,
+                        titleFontFamily = titleFontFamily,
+                        bodyFontFamily = bodyFontFamily,
+                        onCitySelected = {
+                            if (endpointUrl.isNotBlank()) {
+                                viewModel.refresh(endpointUrl)
+                            }
+                        }
+                    )
+
+                    HealthHorizontalStrip(
+                        health = health,
+                        activities = activities,
+                        palette = palette,
+                        titleFontFamily = titleFontFamily,
+                        bodyFontFamily = bodyFontFamily,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    ActivitiesStackColumn(
+                        disciplines = sortedDisciplines,
+                        tracesByDiscipline = tracesByDiscipline,
+                        palette = palette,
+                        titleFontFamily = titleFontFamily,
+                        bodyFontFamily = bodyFontFamily,
+                        modifier = Modifier.fillMaxWidth()
                     )
                 }
-            }
 
-            Spacer(Modifier.height(24.dp))
+                if (payload.summaryText.startsWith("Erreur")) {
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = CardDefaults.cardColors(containerColor = Color(0xFF3B1A22))
+                    ) {
+                        Text(
+                            text = payload.summaryText,
+                            modifier = Modifier.padding(12.dp),
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontFamily = bodyFontFamily,
+                            color = Color(0xFFFECACA)
+                        )
+                    }
+                }
+
+                Spacer(Modifier.height(24.dp))
+            }
         }
     }
 }
