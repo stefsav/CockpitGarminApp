@@ -1941,34 +1941,7 @@ private fun OfficialRacesPage(
     onSaveRace: (OfficialRace) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val firstActivityKey = remember(officialActivities) {
-        officialActivities.firstOrNull()?.let(::buildOfficialRaceKey)
-    }
-    var selectedRaceId by remember(firstActivityKey) {
-        mutableStateOf(firstActivityKey ?: savedRaces.firstOrNull()?.id)
-    }
-
-    val activeRace = remember(savedRaces, selectedRaceId, officialActivities) {
-        savedRaces.firstOrNull { it.id == selectedRaceId }
-            ?: officialActivities.firstOrNull()?.let { act ->
-                val key = buildOfficialRaceKey(act)
-                savedRaces.firstOrNull { it.id == key } ?: OfficialRace(
-                    id = key,
-                    name = act.title,
-                    dateLabel = act.date,
-                    bibNumber = "",
-                    categoryRank = "",
-                    distanceLabel = act.distanceKm.takeIf { it.isNotBlank() && it != "0,00" }?.let { "$it km" }.orEmpty(),
-                    location = "",
-                    targetTime = listOfNotNull(
-                        act.durationSec.takeIf { it.isNotBlank() },
-                        act.pace.takeIf { it.isNotBlank() }?.let { "$it/km" }
-                    ).joinToString(" • "),
-                    notes = ""
-                )
-            }
-            ?: savedRaces.firstOrNull()
-    }
+    var expandedRaceId by remember { mutableStateOf<String?>(null) }
 
     val totalKm = remember(officialActivities) {
         officialActivities.sumOf { parseNumberFrench(it.distanceKm) ?: 0.0 }
@@ -2083,7 +2056,8 @@ private fun OfficialRacesPage(
                             (r.name.trim().equals(act.title.trim(), ignoreCase = true) &&
                                 r.dateLabel.trim().equals(act.date.trim(), ignoreCase = true))
                     }
-                    val isSelected = activeRace?.id == (linkedRace?.id ?: actKey)
+                    val targetId = linkedRace?.id ?: actKey
+                    val isExpanded = expandedRaceId == targetId
                     val bibBmp = rememberLocalPhotoBitmap(linkedRace?.bibPhotoPath)
                     val medalBmp = rememberLocalPhotoBitmap(linkedRace?.medalPhotoPath)
                     val effectiveDate = linkedRace?.dateLabel?.takeIf { it.isNotBlank() } ?: act.date
@@ -2092,15 +2066,30 @@ private fun OfficialRacesPage(
                         categoryRank = linkedRace?.categoryRank
                     )
 
+                    val editableRace = linkedRace ?: OfficialRace(
+                        id = actKey,
+                        name = act.title,
+                        dateLabel = act.date,
+                        bibNumber = "",
+                        categoryRank = "",
+                        distanceLabel = act.distanceKm.takeIf { it.isNotBlank() && it != "0,00" }?.let { "$it km" }.orEmpty(),
+                        location = "",
+                        targetTime = listOfNotNull(
+                            act.durationSec.takeIf { it.isNotBlank() },
+                            act.pace.takeIf { it.isNotBlank() }?.let { "$it/km" }
+                        ).joinToString(" • "),
+                        notes = ""
+                    )
+
                     StyledSurfaceCard(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clickable {
-                                selectedRaceId = linkedRace?.id ?: actKey
+                                expandedRaceId = if (isExpanded) null else targetId
                             },
                         border = BorderStroke(
-                            width = if (isSelected) 2.dp else 1.dp,
-                            color = if (isSelected) palette.accentBlue else palette.borderColor
+                            width = if (isExpanded) 2.dp else 1.dp,
+                            color = if (isExpanded) palette.accentBlue else palette.borderColor
                         ),
                         solidColor = palette.subCardBg,
                         gradient = palette.subCardGradient
@@ -2196,6 +2185,16 @@ private fun OfficialRacesPage(
                                         overflow = TextOverflow.Ellipsis
                                     )
                                 }
+
+                                Text(
+                                    text = if (isExpanded) "▲ Fermer la saisie" else "▼ Saisir infos & photos",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontFamily = bodyFontFamily,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = palette.accentBlue,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
                             }
 
                             Column(
@@ -2272,17 +2271,17 @@ private fun OfficialRacesPage(
                             }
                         }
                     }
-                }
-            }
 
-            if (activeRace != null) {
-                OfficialRaceDetailEditor(
-                    race = activeRace,
-                    palette = palette,
-                    titleFontFamily = titleFontFamily,
-                    bodyFontFamily = bodyFontFamily,
-                    onSaveRace = onSaveRace
-                )
+                    if (isExpanded) {
+                        OfficialRaceDetailEditor(
+                            race = editableRace,
+                            palette = palette,
+                            titleFontFamily = titleFontFamily,
+                            bodyFontFamily = bodyFontFamily,
+                            onSaveRace = onSaveRace
+                        )
+                    }
+                }
             }
 
             Spacer(Modifier.height(24.dp))
