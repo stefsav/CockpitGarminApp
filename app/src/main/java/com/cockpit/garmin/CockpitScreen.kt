@@ -4344,66 +4344,87 @@ private fun SuiviParPeriodeSubBox(
     }
 }
 
-@DrawableRes
-private fun resolveMuscleMapRes(
-    context: Context,
-    primaryMuscles: String,
-    secondaryMuscles: String = "",
-    title: String = ""
-): Int {
-    val primNorm = Normalizer.normalize(
-        primaryMuscles.lowercase(Locale.FRANCE),
-        Normalizer.Form.NFD
-    ).replace("\\p{Mn}+".toRegex(), "")
-    val secNorm = Normalizer.normalize(
-        secondaryMuscles.lowercase(Locale.FRANCE),
-        Normalizer.Form.NFD
-    ).replace("\\p{Mn}+".toRegex(), "")
-    val titleNorm = Normalizer.normalize(
-        title.lowercase(Locale.FRANCE),
-        Normalizer.Form.NFD
-    ).replace("\\p{Mn}+".toRegex(), "")
+private data class MuscleLayersRes(
+    @DrawableRes val baseResId: Int,
+    @DrawableRes val secondaryResIds: List<Int>,
+    @DrawableRes val primaryResIds: List<Int>
+)
 
-    val familyKeywords = listOf(
-        "pecs" to listOf("pector", "pec", "poitrine", "developpe"),
-        "dos" to listOf("dorsal", "dos", "trapez", "rhomboid", "tirage", "lombair"),
-        "bras" to listOf("bicep", "tricep", "delto", "epaule", "bras", "avant-bras"),
-        "jambes" to listOf("quadri", "ischio", "fessier", "mollet", "cuisse", "jambe", "adduct", "squat"),
-        "abdos" to listOf("abdo", "oblique", "gainage", "core", "ceinture", "transverse")
-    )
+private val muscleCanonicalAliases: List<Pair<String, List<String>>> = listOf(
+    "pectoraux" to listOf("pector", "pec", "poitrine"),
+    "dorsaux" to listOf("dorsal", "dos", "grand dorsal", "rhomboid"),
+    "trapezes" to listOf("trapez"),
+    "deltoides" to listOf("deltoid", "epaule"),
+    "biceps" to listOf("bicep"),
+    "triceps" to listOf("tricep"),
+    "avant_bras" to listOf("avant-bras", "avant bras"),
+    "abdominaux" to listOf("abdo", "grand droit", "core", "gainage"),
+    "obliques" to listOf("oblique"),
+    "lombaires" to listOf("lombair", "bas du dos"),
+    "quadriceps" to listOf("quadri", "cuisse"),
+    "ischios" to listOf("ischio"),
+    "fessiers" to listOf("fessier", "glute"),
+    "mollets" to listOf("mollet", "tibia")
+)
 
-    var bestFamily = ""
-    var bestScore = 0
+private fun normalizeMuscleStr(input: String): String =
+    Normalizer.normalize(input.lowercase(Locale.FRANCE), Normalizer.Form.NFD)
+        .replace("\\p{Mn}+".toRegex(), "")
 
-    for ((family, keywords) in familyKeywords) {
-        var score = 0
-        for (kw in keywords) {
-            if (primNorm.contains(kw)) score += 3
-            if (secNorm.contains(kw)) score += 1
-        }
-        if (score == 0 && titleNorm.isNotBlank() && keywords.any { titleNorm.contains(it) }) {
-            score = 2
-        }
-        if (score > bestScore) {
-            bestScore = score
-            bestFamily = family
+private fun extractOrderedMuscleKeys(rawList: String): List<String> {
+    if (rawList.isBlank()) return emptyList()
+    val norm = normalizeMuscleStr(rawList)
+    val tokens = norm.split(",", ";", "/", "|", "\n")
+    val found = mutableListOf<String>()
+
+    for (token in tokens) {
+        val cleanToken = token.trim()
+        if (cleanToken.isBlank()) continue
+        for ((canonicalKey, aliases) in muscleCanonicalAliases) {
+            if (aliases.any { cleanToken.contains(it) } && canonicalKey !in found) {
+                found.add(canonicalKey)
+            }
         }
     }
+    return found
+}
 
-    val targetName = if (bestScore > 0) "carte_musculaire_$bestFamily" else "carte_musculaire_neutre"
-    val candidates = listOf(
-        targetName,
-        "carte_musculaire_neutre",
-        "carte_musculaire_base",
-        "carte_musculaire",
-        "illu_carte_musculaire",
-        "muscle_map"
-    )
-    for (name in candidates) {
+private fun findDrawableId(context: Context, vararg names: String): Int {
+    for (name in names) {
         val id = context.resources.getIdentifier(name, "drawable", context.packageName)
         if (id != 0) return id
     }
     return 0
+}
+
+private fun resolveMuscleLayers(
+    context: Context,
+    primaryMuscles: String,
+    secondaryMuscles: String
+): MuscleLayersRes {
+    val baseResId = findDrawableId(
+        context,
+        "carte_musculaire_base",
+        "carte_musculaire_neutre"
+    )
+
+    val primaryKeys = extractOrderedMuscleKeys(primaryMuscles)
+    val secondaryKeys = extractOrderedMuscleKeys(secondaryMuscles)
+        .filterNot { it in primaryKeys }
+
+    val primaryResIds = primaryKeys.mapNotNull { key ->
+        findDrawableId(context, "calque_pri_$key").takeIf { it != 0 }
+    }.distinct()
+
+    val secondaryResIds = secondaryKeys.mapNotNull { key ->
+        findDrawableId(context, "calque_sec_$key").takeIf { it != 0 }
+    }.distinct()
+
+    return MuscleLayersRes(
+        baseResId = baseResId,
+        secondaryResIds = secondaryResIds,
+        primaryResIds = primaryResIds
+    )
 }
 
 @Composable
@@ -4418,9 +4439,12 @@ private fun MuscleMapCard(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    val muscleMapResId = remember(primaryMuscles, secondaryMuscles, title) {
-        resolveMuscleMapRes(context, primaryMuscles, secondaryMuscles, title)
+    val layers = remember(primaryMuscles, secondaryMuscles, title) {
+        resolveMuscleLayers(context, primaryMuscles, secondaryMuscles)
     }
+    val hasAnyVisual = layers.baseResId != 0 ||
+        layers.primaryResIds.isNotEmpty() ||
+        layers.secondaryResIds.isNotEmpty()
 
     StyledSurfaceCard(
         modifier = modifier.fillMaxWidth(),
@@ -4447,16 +4471,38 @@ private fun MuscleMapCard(
                 modifier = Modifier.fillMaxWidth()
             )
 
-            if (muscleMapResId != 0) {
-                Image(
-                    painter = painterResource(id = muscleMapResId),
-                    contentDescription = "Carte musculaire : $primaryMuscles",
-                    contentScale = ContentScale.Fit,
+            if (hasAnyVisual) {
+                Box(
+                    contentAlignment = Alignment.Center,
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(mapHeight)
-                        .clip(RoundedCornerShape(10.dp))
-                )
+                ) {
+                    if (layers.baseResId != 0) {
+                        Image(
+                            painter = painterResource(id = layers.baseResId),
+                            contentDescription = "Silhouette musculaire",
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
+                    layers.secondaryResIds.forEach { resId ->
+                        Image(
+                            painter = painterResource(id = resId),
+                            contentDescription = null,
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
+                    layers.primaryResIds.forEach { resId ->
+                        Image(
+                            painter = painterResource(id = resId),
+                            contentDescription = null,
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
+                }
             } else {
                 Box(
                     contentAlignment = Alignment.Center,
@@ -4471,6 +4517,44 @@ private fun MuscleMapCard(
                         style = MaterialTheme.typography.bodySmall,
                         fontFamily = bodyFontFamily,
                         color = palette.textMuted
+                    )
+                }
+            }
+
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        modifier = Modifier
+                            .size(9.dp)
+                            .background(Color(0xFFE32528), CircleShape)
+                    )
+                    Spacer(Modifier.width(5.dp))
+                    Text(
+                        text = "Principaux",
+                        fontSize = 10.sp,
+                        fontFamily = bodyFontFamily,
+                        color = palette.textPrimary,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        modifier = Modifier
+                            .size(9.dp)
+                            .background(Color(0xFFF7C308), CircleShape)
+                    )
+                    Spacer(Modifier.width(5.dp))
+                    Text(
+                        text = "Secondaires",
+                        fontSize = 10.sp,
+                        fontFamily = bodyFontFamily,
+                        color = palette.textPrimary,
+                        maxLines = 1,
+                        softWrap = false
                     )
                 }
             }
