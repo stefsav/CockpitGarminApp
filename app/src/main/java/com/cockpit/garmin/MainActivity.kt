@@ -28,6 +28,11 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
     )
     val uiState: StateFlow<CockpitUiState> = _uiState.asStateFlow()
 
+    fun reloadFromCache() {
+        val cached = repository.loadCached() ?: return
+        _uiState.value = _uiState.value.copy(payload = cached)
+    }
+
     fun refresh(endpointUrl: String) {
         if (endpointUrl.isBlank()) return
         viewModelScope.launch {
@@ -102,6 +107,12 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR
         val endpointUrl = "https://script.google.com/macros/s/AKfycbxcKmQCfayY6NSV-rSWoszJAKeHjNxZRYAfC-NPEzPxUOG_1R98BNu2A0wKPT06ukaf/exec"
+
+        CockpitSyncWorker.schedulePeriodicSync(
+            context = this,
+            endpointUrl = endpointUrl,
+            intervalMinutes = 15L
+        )
 
         setContent {
             Surface(color = Color(0xFF0B1220)) {
