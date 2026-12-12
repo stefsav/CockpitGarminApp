@@ -1014,35 +1014,30 @@ private suspend fun fetchMapOverlayForTrace(
             return@withContext null
         }
 
-        fun downloadBitmapFromUrl(tileUrl: String): android.graphics.Bitmap? {
-            return runCatching {
-                val conn = (URL(tileUrl).openConnection() as HttpURLConnection).apply {
-                    requestMethod = "GET"
-                    connectTimeout = 6000
-                    readTimeout = 8000
-                    instanceFollowRedirects = true
-                    setRequestProperty("User-Agent", "CockpitGarminApp/1.0 (Android)")
-                }
-                val bytes = conn.inputStream.use { it.readBytes() }
-                conn.disconnect()
-                BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
-            }.getOrNull()
-        }
-
         val tiles = mutableListOf<LoadedMapTile>()
         for (ty in tyStart..tyEnd) {
             for (tx in txStart..txEnd) {
-                val cartoUrl = "https://a.basemaps.cartocdn.com/rastertiles/voyager/$chosenZoom/$tx/$ty.png"
-                val osmUrl = "https://tile.openstreetmap.org/$chosenZoom/$tx/$ty.png"
-                val bmp = downloadBitmapFromUrl(cartoUrl) ?: downloadBitmapFromUrl(osmUrl)
-                if (bmp != null) {
-                    tiles.add(
-                        LoadedMapTile(
-                            tx = tx,
-                            ty = ty,
-                            bitmap = bmp.asImageBitmap()
+                runCatching {
+                    val tileUrl = "https://tile.openstreetmap.org/$chosenZoom/$tx/$ty.png"
+                    val conn = (URL(tileUrl).openConnection() as HttpURLConnection).apply {
+                        requestMethod = "GET"
+                        connectTimeout = 6000
+                        readTimeout = 8000
+                        instanceFollowRedirects = true
+                        setRequestProperty("User-Agent", "CockpitGarminApp/1.0 (Android)")
+                    }
+                    val bytes = conn.inputStream.use { it.readBytes() }
+                    conn.disconnect()
+                    val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                    if (bmp != null) {
+                        tiles.add(
+                            LoadedMapTile(
+                                tx = tx,
+                                ty = ty,
+                                bitmap = bmp.asImageBitmap()
+                            )
                         )
-                    )
+                    }
                 }
             }
         }
@@ -1056,6 +1051,7 @@ private suspend fun fetchMapOverlayForTrace(
             tiles = tiles
         )
     }
+
 
 
 
