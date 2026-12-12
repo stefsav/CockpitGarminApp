@@ -862,7 +862,83 @@ private fun disciplineGroupKey(key: String, title: String): String? {
     }
 }
 
-private suspend fun fetchGarminTracesFromGitHub(): Map<String, DisciplineTraceData> =
+private fun tracesCacheFile(context: Context): File =
+    File(context.filesDir, "garmin_traces_cache.json")
+
+private fun saveTracesToCache(context: Context, traces: Map<String, DisciplineTraceData>) {
+    runCatching {
+        val tracesObj = JSONObject()
+        for ((key, data) in traces) {
+            val ptsArr = JSONArray()
+            for (pt in data.points) {
+                ptsArr.put(
+                    JSONObject().apply {
+                        put("lat", pt.lat)
+                        put("lon", pt.lon)
+                    }
+                )
+            }
+            tracesObj.put(
+                key,
+                JSONObject().apply {
+                    put("activityId", data.activityId)
+                    put("name", data.name)
+                    put("startTimeLocal", data.startTimeLocal)
+                    put("distanceKm", data.distanceKm)
+                    put("elevationGainM", data.elevationGainM)
+                    put("points", ptsArr)
+                }
+            )
+        }
+        val root = JSONObject().apply {
+            put("traces", tracesObj)
+        }
+        tracesCacheFile(context).writeText(root.toString())
+    }
+}
+
+private fun parseTracesFromJsonString(body: String): Map<String, DisciplineTraceData> {
+    return runCatching {
+        val root = JSONObject(body)
+        val tracesObj = root.optJSONObject("traces") ?: return@runCatching emptyMap()
+        val out = mutableMapOf<String, DisciplineTraceData>()
+
+        for (groupKey in listOf("course", "velo", "randonnee")) {
+            val item = tracesObj.optJSONObject(groupKey) ?: continue
+            val ptsArr = item.optJSONArray("points") ?: continue
+            val points = mutableListOf<TracePoint>()
+            for (i in 0 until ptsArr.length()) {
+                val pObj = ptsArr.optJSONObject(i) ?: continue
+                val lat = pObj.optDouble("lat", Double.NaN)
+                val lon = pObj.optDouble("lon", Double.NaN)
+                if (!lat.isNaN() && !lon.isNaN() && lat in -90.0..90.0 && lon in -180.0..180.0) {
+                    points.add(TracePoint(lat = lat, lon = lon))
+                }
+            }
+            if (points.size >= 2) {
+                out[groupKey] = DisciplineTraceData(
+                    activityId = item.opt("activityId")?.toString().orEmpty(),
+                    name = item.optString("name", ""),
+                    startTimeLocal = item.optString("startTimeLocal", ""),
+                    distanceKm = item.optDouble("distanceKm", 0.0),
+                    elevationGainM = item.optInt("elevationGainM", 0),
+                    points = points
+                )
+            }
+        }
+        out
+    }.getOrDefault(emptyMap())
+}
+
+private fun loadTracesFromCache(context: Context): Map<String, DisciplineTraceData> {
+    return runCatching {
+        val file = tracesCacheFile(context)
+        if (!file.exists()) return@runCatching emptyMap()
+        parseTracesFromJsonString(file.readText())
+    }.getOrDefault(emptyMap())
+}
+
+private suspend fun fetchGarminTracesFromGitHub(context: Context): Map<String, DisciplineTraceData> =
     withContext(Dispatchers.IO) {
         runCatching {
             val cacheBuster = if (GARMIN_TRACES_RAW_URL.contains("?")) {
@@ -875,39 +951,18 @@ private suspend fun fetchGarminTracesFromGitHub(): Map<String, DisciplineTraceDa
                 connectTimeout = 8000
                 readTimeout = 12000
                 instanceFollowRedirects = true
+                useCaches = false
+                setRequestProperty("Cache-Control", "no-cache")
                 setRequestProperty("User-Agent", "CockpitGarminApp/1.0")
             }
             val body = conn.inputStream.bufferedReader().use { it.readText() }
             conn.disconnect()
 
-            val root = JSONObject(body)
-            val tracesObj = root.optJSONObject("traces") ?: return@runCatching emptyMap()
-            val out = mutableMapOf<String, DisciplineTraceData>()
-
-            for (groupKey in listOf("course", "velo", "randonnee")) {
-                val item = tracesObj.optJSONObject(groupKey) ?: continue
-                val ptsArr = item.optJSONArray("points") ?: continue
-                val points = mutableListOf<TracePoint>()
-                for (i in 0 until ptsArr.length()) {
-                    val pObj = ptsArr.optJSONObject(i) ?: continue
-                    val lat = pObj.optDouble("lat", Double.NaN)
-                    val lon = pObj.optDouble("lon", Double.NaN)
-                    if (!lat.isNaN() && !lon.isNaN() && lat in -90.0..90.0 && lon in -180.0..180.0) {
-                        points.add(TracePoint(lat = lat, lon = lon))
-                    }
-                }
-                if (points.size >= 2) {
-                    out[groupKey] = DisciplineTraceData(
-                        activityId = item.opt("activityId")?.toString().orEmpty(),
-                        name = item.optString("name", ""),
-                        startTimeLocal = item.optString("startTimeLocal", ""),
-                        distanceKm = item.optDouble("distanceKm", 0.0),
-                        elevationGainM = item.optInt("elevationGainM", 0),
-                        points = points
-                    )
-                }
+            val parsed = parseTracesFromJsonString(body)
+            if (parsed.isNotEmpty()) {
+                saveTracesToCache(context, parsed)
             }
-            out
+            parsed
         }.getOrDefault(emptyMap())
     }
 
@@ -1028,12 +1083,17 @@ private fun TraceMapCard(
     mapHeight: Dp = 215.dp,
     modifier: Modifier = Modifier
 ) {
-    var mapBundle by remember(trace.activityId, trace.points.size) {
+    val traceSignature = remember(trace) {
+        "${trace.activityId}|${trace.startTimeLocal}|${trace.points.size}|" +
+            "${trace.points.firstOrNull()?.lat},${trace.points.firstOrNull()?.lon}|" +
+            "${trace.points.lastOrNull()?.lat},${trace.points.lastOrNull()?.lon}"
+    }
+    var mapBundle by remember(traceSignature) {
         mutableStateOf<MapOverlayBundle?>(null)
     }
     var boxSizePx by remember { mutableStateOf(IntSize(900, 520)) }
 
-    LaunchedEffect(trace.activityId, trace.points, boxSizePx) {
+    LaunchedEffect(traceSignature, boxSizePx) {
         mapBundle = fetchMapOverlayForTrace(
             points = trace.points,
             viewWidthPx = boxSizePx.width.toFloat(),
@@ -2309,7 +2369,9 @@ fun CockpitScreen(
     val titleFontFamily = rememberTitleFontFamily()
     val bodyFontFamily = rememberBodyFontFamily()
     var weeklyDays by remember { mutableStateOf<List<WeeklyDayWeather>>(emptyList()) }
-    var tracesByDiscipline by remember { mutableStateOf(emptyMap<String, DisciplineTraceData>()) }
+    var tracesByDiscipline by remember(context) {
+        mutableStateOf(loadTracesFromCache(context))
+    }
     var officialRaces by remember(context) {
         mutableStateOf(loadOfficialRacesFromStorage(context))
     }
@@ -2337,7 +2399,7 @@ fun CockpitScreen(
     }
 
     suspend fun refreshTraces() {
-        val fetchedTraces = fetchGarminTracesFromGitHub()
+        val fetchedTraces = fetchGarminTracesFromGitHub(context)
         if (fetchedTraces.isNotEmpty()) {
             tracesByDiscipline = fetchedTraces
         }
@@ -2345,8 +2407,14 @@ fun CockpitScreen(
 
     DisposableEffect(lifecycleOwner, endpointUrl) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME && endpointUrl.isNotBlank()) {
-                viewModel.refresh(endpointUrl)
+            if (event == Lifecycle.Event.ON_RESUME) {
+                if (endpointUrl.isNotBlank()) {
+                    viewModel.refresh(endpointUrl)
+                }
+                coroutineScope.launch {
+                    refreshWeekly()
+                    refreshTraces()
+                }
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -2355,7 +2423,7 @@ fun CockpitScreen(
         }
     }
 
-    LaunchedEffect(endpointUrl, autoRefreshMinutes, state.isLoading) {
+    LaunchedEffect(endpointUrl, autoRefreshMinutes) {
         refreshWeekly()
         refreshTraces()
         if (endpointUrl.isBlank() || autoRefreshMinutes <= 0L) return@LaunchedEffect
