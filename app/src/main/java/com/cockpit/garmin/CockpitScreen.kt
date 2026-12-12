@@ -969,15 +969,15 @@ private suspend fun fetchMapOverlayForTrace(
         val minLon = points.minOf { it.lon }
         val maxLon = points.maxOf { it.lon }
 
-        var chosenZoom = 13
-        for (z in 15 downTo 9) {
+        var chosenZoom = 14
+        for (z in 16 downTo 10) {
             val x1 = lonToWorldX(minLon, z)
             val x2 = lonToWorldX(maxLon, z)
             val y1 = latToWorldY(maxLat, z)
             val y2 = latToWorldY(minLat, z)
             val spanX = max(x2 - x1, 64.0)
             val spanY = max(y2 - y1, 64.0)
-            if (spanX <= 520.0 && spanY <= 340.0) {
+            if (spanX <= 420.0 && spanY <= 280.0) {
                 chosenZoom = z
                 break
             }
@@ -1051,6 +1051,7 @@ private suspend fun fetchMapOverlayForTrace(
             tiles = tiles
         )
     }
+
 
 @Composable
 private fun TraceMapCard(
