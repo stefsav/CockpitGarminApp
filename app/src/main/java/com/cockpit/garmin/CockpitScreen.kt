@@ -582,6 +582,51 @@ private data class WeeklyDayWeather(
     val rainPct: String
 )
 
+private fun weeklyWeatherCacheFile(context: Context): File =
+    File(context.filesDir, "weekly_weather_cache.json")
+
+private fun saveWeeklyWeatherToCache(context: Context, days: List<WeeklyDayWeather>) {
+    runCatching {
+        val arr = JSONArray()
+        for (d in days) {
+            arr.put(
+                JSONObject().apply {
+                    put("dayShort", d.dayShort)
+                    put("dateShort", d.dateShort)
+                    put("icon", d.icon)
+                    put("minTemp", d.minTemp)
+                    put("maxTemp", d.maxTemp)
+                    put("rainPct", d.rainPct)
+                }
+            )
+        }
+        weeklyWeatherCacheFile(context).writeText(arr.toString())
+    }
+}
+
+private fun loadWeeklyWeatherFromCache(context: Context): List<WeeklyDayWeather> {
+    return runCatching {
+        val file = weeklyWeatherCacheFile(context)
+        if (!file.exists()) return@runCatching emptyList()
+        val arr = JSONArray(file.readText())
+        buildList {
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                add(
+                    WeeklyDayWeather(
+                        dayShort = obj.optString("dayShort", ""),
+                        dateShort = obj.optString("dateShort", ""),
+                        icon = obj.optString("icon", "🌤️"),
+                        minTemp = obj.optString("minTemp", ""),
+                        maxTemp = obj.optString("maxTemp", ""),
+                        rainPct = obj.optString("rainPct", "")
+                    )
+                )
+            }
+        }
+    }.getOrDefault(emptyList())
+}
+
 private fun formatFrenchDayMonthYear(date: LocalDate = LocalDate.now()): String {
     val dayName = date.format(DateTimeFormatter.ofPattern("EEEE", Locale.FRANCE))
         .lowercase(Locale.FRANCE)
@@ -2313,7 +2358,9 @@ fun CockpitScreen(
     val palette = remember(isDarkMode) { cockpitPalette(isDarkMode) }
     val titleFontFamily = rememberTitleFontFamily()
     val bodyFontFamily = rememberBodyFontFamily()
-    var weeklyDays by remember { mutableStateOf<List<WeeklyDayWeather>>(emptyList()) }
+    var weeklyDays by remember(context) {
+        mutableStateOf(loadWeeklyWeatherFromCache(context))
+    }
     var tracesByDiscipline by remember(context) {
         mutableStateOf(loadTracesFromCache(context))
     }
@@ -2340,6 +2387,7 @@ fun CockpitScreen(
         val fetched = fetchWeeklyWeatherForDevice(context)
         if (fetched.isNotEmpty()) {
             weeklyDays = fetched
+            saveWeeklyWeatherToCache(context, fetched)
         }
     }
 
@@ -4489,175 +4537,4 @@ private fun extractOrderedMuscleKeys(rawList: String): List<String> {
     return found
 }
 
-private fun findDrawableId(context: Context, vararg names: String): Int {
-    for (name in names) {
-        val id = context.resources.getIdentifier(name, "drawable", context.packageName)
-        if (id != 0) return id
-    }
-    return 0
-}
-
-private fun resolveMuscleLayers(
-    context: Context,
-    primaryMuscles: String,
-    secondaryMuscles: String
-): MuscleLayersRes {
-    val baseResId = findDrawableId(
-        context,
-        "carte_musculaire_base",
-        "carte_musculaire_neutre"
-    )
-
-    val primaryKeys = extractOrderedMuscleKeys(primaryMuscles)
-    val secondaryKeys = extractOrderedMuscleKeys(secondaryMuscles)
-        .filterNot { it in primaryKeys }
-
-    val primaryResIds = primaryKeys.mapNotNull { key ->
-        findDrawableId(context, "calque_pri_$key").takeIf { it != 0 }
-    }.distinct()
-
-    val secondaryResIds = secondaryKeys.mapNotNull { key ->
-        findDrawableId(context, "calque_sec_$key").takeIf { it != 0 }
-    }.distinct()
-
-    return MuscleLayersRes(
-        baseResId = baseResId,
-        secondaryResIds = secondaryResIds,
-        primaryResIds = primaryResIds
-    )
-}
-
-@Composable
-private fun MuscleMapCard(
-    primaryMuscles: String,
-    secondaryMuscles: String,
-    palette: CockpitPalette,
-    titleFontFamily: FontFamily,
-    bodyFontFamily: FontFamily,
-    mapHeight: Dp = 265.dp,
-    title: String = "",
-    modifier: Modifier = Modifier
-) {
-    val context = LocalContext.current
-    val layers = remember(primaryMuscles, secondaryMuscles, title) {
-        resolveMuscleLayers(context, primaryMuscles, secondaryMuscles)
-    }
-    val hasAnyVisual = layers.baseResId != 0 ||
-        layers.primaryResIds.isNotEmpty() ||
-        layers.secondaryResIds.isNotEmpty()
-
-    StyledSurfaceCard(
-        modifier = modifier.fillMaxWidth(),
-        border = BorderStroke(1.dp, palette.borderColor),
-        solidColor = palette.deepSubCardBg,
-        gradient = palette.deepSubCardGradient
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(8.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Text(
-                text = "Carte musculaire",
-                style = MaterialTheme.typography.labelSmall,
-                fontFamily = titleFontFamily,
-                fontWeight = FontWeight.SemiBold,
-                color = palette.textSecondary,
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.fillMaxWidth()
-            )
-
-            if (hasAnyVisual) {
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(mapHeight)
-                ) {
-                    if (layers.baseResId != 0) {
-                        Image(
-                            painter = painterResource(id = layers.baseResId),
-                            contentDescription = "Silhouette musculaire",
-                            contentScale = ContentScale.Fit,
-                            modifier = Modifier.fillMaxSize()
-                        )
-                    }
-                    layers.secondaryResIds.forEach { resId ->
-                        Image(
-                            painter = painterResource(id = resId),
-                            contentDescription = null,
-                            contentScale = ContentScale.Fit,
-                            modifier = Modifier.fillMaxSize()
-                        )
-                    }
-                    layers.primaryResIds.forEach { resId ->
-                        Image(
-                            painter = painterResource(id = resId),
-                            contentDescription = null,
-                            contentScale = ContentScale.Fit,
-                            modifier = Modifier.fillMaxSize()
-                        )
-                    }
-                }
-            } else {
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(mapHeight)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(palette.subCardBg)
-                ) {
-                    Text(
-                        text = "Carte musculaire indisponible",
-                        style = MaterialTheme.typography.bodySmall,
-                        fontFamily = bodyFontFamily,
-                        color = palette.textMuted
-                    )
-                }
-            }
-
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        modifier = Modifier
-                            .size(9.dp)
-                            .background(Color(0xFFE32528), CircleShape)
-                    )
-                    Spacer(Modifier.width(5.dp))
-                    Text(
-                        text = "Principaux",
-                        fontSize = 10.sp,
-                        fontFamily = bodyFontFamily,
-                        color = palette.textPrimary,
-                        maxLines = 1,
-                        softWrap = false
-                    )
-                }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        modifier = Modifier
-                            .size(9.dp)
-                            .background(Color(0xFFF7C308), CircleShape)
-                    )
-                    Spacer(Modifier.width(5.dp))
-                    Text(
-                        text = "Secondaires",
-                        fontSize = 10.sp,
-                        fontFamily = bodyFontFamily,
-                        color = palette.textPrimary,
-                        maxLines = 1,
-                        softWrap = false
-                    )
-                }
-            }
-        }
-    }
-}
+private fun findDrawableId(context
