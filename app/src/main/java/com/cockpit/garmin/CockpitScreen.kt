@@ -116,7 +116,6 @@ import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.time.format.DateTimeParseException
 import java.util.Locale
-import java.util.UUID
 import kotlin.math.cos
 import kotlin.math.ln
 import kotlin.math.max
@@ -203,73 +202,6 @@ private fun isOfficialRaceActivity(item: ActivityItem): Boolean {
     val normEvent = Normalizer.normalize(item.eventType.lowercase(Locale.FRANCE).trim(), Normalizer.Form.NFD)
         .replace("\\p{Mn}+".toRegex(), "")
     return normEvent == "course"
-}
-
-private fun officialRacesStorageFile(context: Context): File =
-    File(context.filesDir, "official_races.json")
-
-private fun legacyOfficialRaceStorageFile(context: Context): File =
-    File(context.filesDir, "official_race.json")
-
-private fun officialRaceToJson(race: OfficialRace): JSONObject = JSONObject().apply {
-    put("id", race.id)
-    put("name", race.name)
-    put("dateLabel", race.dateLabel)
-    put("bibNumber", race.bibNumber)
-    put("categoryRank", race.categoryRank)
-    put("distanceLabel", race.distanceLabel)
-    put("location", race.location)
-    put("targetTime", race.targetTime)
-    put("notes", race.notes)
-    put("bibPhotoPath", race.bibPhotoPath ?: JSONObject.NULL)
-    put("medalPhotoPath", race.medalPhotoPath ?: JSONObject.NULL)
-}
-
-private fun jsonToOfficialRace(json: JSONObject): OfficialRace = OfficialRace(
-    id = json.optString("id").ifBlank { UUID.randomUUID().toString() },
-    name = json.optString("name"),
-    dateLabel = json.optString("dateLabel"),
-    bibNumber = json.optString("bibNumber"),
-    categoryRank = json.optString("categoryRank"),
-    distanceLabel = json.optString("distanceLabel"),
-    location = json.optString("location"),
-    targetTime = json.optString("targetTime"),
-    notes = json.optString("notes"),
-    bibPhotoPath = json.optString("bibPhotoPath").takeIf { it.isNotBlank() && it != "null" },
-    medalPhotoPath = json.optString("medalPhotoPath").takeIf { it.isNotBlank() && it != "null" }
-)
-
-private fun saveOfficialRacesToStorage(context: Context, races: List<OfficialRace>) {
-    runCatching {
-        val arr = JSONArray()
-        for (r in races) {
-            arr.put(officialRaceToJson(r))
-        }
-        officialRacesStorageFile(context).writeText(arr.toString())
-    }
-}
-
-private fun loadOfficialRacesFromStorage(context: Context): List<OfficialRace> {
-    return runCatching {
-        val listFile = officialRacesStorageFile(context)
-        if (listFile.exists()) {
-            val arr = JSONArray(listFile.readText())
-            buildList {
-                for (i in 0 until arr.length()) {
-                    arr.optJSONObject(i)?.let { add(jsonToOfficialRace(it)) }
-                }
-            }
-        } else {
-            val legacyFile = legacyOfficialRaceStorageFile(context)
-            if (legacyFile.exists()) {
-                val single = jsonToOfficialRace(JSONObject(legacyFile.readText()))
-                saveOfficialRacesToStorage(context, listOf(single))
-                listOf(single)
-            } else {
-                emptyList()
-            }
-        }
-    }.getOrDefault(emptyList())
 }
 
 private fun buildOfficialRaceKey(item: ActivityItem): String {
@@ -1746,7 +1678,8 @@ private fun OfficialRaceDetailEditor(
     var notes by remember(race.id) { mutableStateOf(race.notes) }
     var bibPhotoPath by remember(race.id) { mutableStateOf(race.bibPhotoPath) }
     var medalPhotoPath by remember(race.id) { mutableStateOf(race.medalPhotoPath) }
-    var savedBanner by remember(race.id) { mutableStateOf(false) }
+    var autoSavedTick by remember(race.id) { mutableIntStateOf(0) }
+    var hasUserEditedText by remember(race.id) { mutableStateOf(false) }
 
     val computedCategory = remember(dateLabel) {
         computeMasterCategoryForRaceDate(dateLabel)
@@ -1763,17 +1696,8 @@ private fun OfficialRaceDetailEditor(
         notes = race.notes
         bibPhotoPath = race.bibPhotoPath
         medalPhotoPath = race.medalPhotoPath
+        hasUserEditedText = false
     }
-
-    val fieldColors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
-        focusedTextColor = palette.textPrimary,
-        unfocusedTextColor = palette.textPrimary,
-        focusedLabelColor = palette.accentBlue,
-        unfocusedLabelColor = palette.textSecondary,
-        focusedBorderColor = palette.accentBlue,
-        unfocusedBorderColor = palette.borderColor,
-        cursorColor = palette.accentBlue
-    )
 
     fun buildUpdatedRace(
         newBibPhoto: String? = bibPhotoPath,
@@ -1789,6 +1713,34 @@ private fun OfficialRaceDetailEditor(
         notes = notes.trim(),
         bibPhotoPath = newBibPhoto,
         medalPhotoPath = newMedalPhoto
+    )
+
+    // Sauvegarde automatique après chaque modification de champ texte (anti-rebond 600 ms)
+    LaunchedEffect(
+        name,
+        dateLabel,
+        bibNumber,
+        categoryRank,
+        distanceLabel,
+        location,
+        targetTime,
+        notes,
+        hasUserEditedText
+    ) {
+        if (!hasUserEditedText) return@LaunchedEffect
+        delay(600L)
+        onSaveRace(buildUpdatedRace())
+        autoSavedTick += 1
+    }
+
+    val fieldColors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
+        focusedTextColor = palette.textPrimary,
+        unfocusedTextColor = palette.textPrimary,
+        focusedLabelColor = palette.accentBlue,
+        unfocusedLabelColor = palette.textSecondary,
+        focusedBorderColor = palette.accentBlue,
+        unfocusedBorderColor = palette.borderColor,
+        cursorColor = palette.accentBlue
     )
 
     Column(
@@ -1807,19 +1759,33 @@ private fun OfficialRaceDetailEditor(
                     .padding(12.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Text(
-                    text = "DOSSARD & INFOS DE COURSE",
-                    style = MaterialTheme.typography.labelLarge,
-                    fontFamily = titleFontFamily,
-                    fontWeight = FontWeight.Bold,
-                    color = palette.accentBlue
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "DOSSARD & INFOS DE COURSE",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontFamily = titleFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        color = palette.accentBlue
+                    )
+                    Text(
+                        text = if (autoSavedTick > 0) "Sauvegarde auto ✓" else "Sauvegarde auto active",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontFamily = bodyFontFamily,
+                        color = palette.accentGreen,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
 
                 OutlinedTextField(
                     value = name,
                     onValueChange = {
                         name = it
-                        savedBanner = false
+                        hasUserEditedText = true
                     },
                     singleLine = true,
                     colors = fieldColors,
@@ -1835,7 +1801,7 @@ private fun OfficialRaceDetailEditor(
                         value = bibNumber,
                         onValueChange = {
                             bibNumber = it
-                            savedBanner = false
+                            hasUserEditedText = true
                         },
                         singleLine = true,
                         colors = fieldColors,
@@ -1846,7 +1812,7 @@ private fun OfficialRaceDetailEditor(
                         value = categoryRank,
                         onValueChange = {
                             categoryRank = it
-                            savedBanner = false
+                            hasUserEditedText = true
                         },
                         singleLine = true,
                         colors = fieldColors,
@@ -1859,7 +1825,7 @@ private fun OfficialRaceDetailEditor(
                     value = dateLabel,
                     onValueChange = {
                         dateLabel = it
-                        savedBanner = false
+                        hasUserEditedText = true
                     },
                     singleLine = true,
                     colors = fieldColors,
@@ -1875,7 +1841,7 @@ private fun OfficialRaceDetailEditor(
                         value = distanceLabel,
                         onValueChange = {
                             distanceLabel = it
-                            savedBanner = false
+                            hasUserEditedText = true
                         },
                         singleLine = true,
                         colors = fieldColors,
@@ -1886,7 +1852,7 @@ private fun OfficialRaceDetailEditor(
                         value = targetTime,
                         onValueChange = {
                             targetTime = it
-                            savedBanner = false
+                            hasUserEditedText = true
                         },
                         singleLine = true,
                         colors = fieldColors,
@@ -1899,7 +1865,7 @@ private fun OfficialRaceDetailEditor(
                     value = location,
                     onValueChange = {
                         location = it
-                        savedBanner = false
+                        hasUserEditedText = true
                     },
                     singleLine = true,
                     colors = fieldColors,
@@ -1911,7 +1877,7 @@ private fun OfficialRaceDetailEditor(
                     value = notes,
                     onValueChange = {
                         notes = it
-                        savedBanner = false
+                        hasUserEditedText = true
                     },
                     colors = fieldColors,
                     label = { Text("Notes (SAS, ravitaillement, ressenti...)", fontFamily = bodyFontFamily) },
@@ -1921,7 +1887,7 @@ private fun OfficialRaceDetailEditor(
                 Button(
                     onClick = {
                         onSaveRace(buildUpdatedRace())
-                        savedBanner = true
+                        autoSavedTick += 1
                     },
                     colors = ButtonDefaults.buttonColors(
                         containerColor = palette.accentBlue,
@@ -1930,7 +1896,7 @@ private fun OfficialRaceDetailEditor(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
-                        text = if (savedBanner) "Enregistré ✓" else "Enregistrer",
+                        text = if (autoSavedTick > 0) "Sauvegardé automatiquement ✓" else "Sauvegarder maintenant",
                         fontFamily = bodyFontFamily,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
@@ -1950,12 +1916,12 @@ private fun OfficialRaceDetailEditor(
             onPhotoSelected = { savedPath ->
                 bibPhotoPath = savedPath
                 onSaveRace(buildUpdatedRace(newBibPhoto = savedPath))
-                savedBanner = true
+                autoSavedTick += 1
             },
             onRemovePhoto = {
                 bibPhotoPath = null
                 onSaveRace(buildUpdatedRace(newBibPhoto = null))
-                savedBanner = true
+                autoSavedTick += 1
             }
         )
 
@@ -1969,12 +1935,12 @@ private fun OfficialRaceDetailEditor(
             onPhotoSelected = { savedPath ->
                 medalPhotoPath = savedPath
                 onSaveRace(buildUpdatedRace(newMedalPhoto = savedPath))
-                savedBanner = true
+                autoSavedTick += 1
             },
             onRemovePhoto = {
                 medalPhotoPath = null
                 onSaveRace(buildUpdatedRace(newMedalPhoto = null))
-                savedBanner = true
+                autoSavedTick += 1
             }
         )
     }
@@ -1989,9 +1955,40 @@ private fun OfficialRacesPage(
     bodyFontFamily: FontFamily,
     onBack: () -> Unit,
     onSaveRace: (OfficialRace) -> Unit,
+    onReplaceAllRaces: (List<OfficialRace>) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
     var expandedRaceId by remember { mutableStateOf<String?>(null) }
+    var backupStatusMessage by remember { mutableStateOf<String?>(null) }
+
+    val exportBackupLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json")
+    ) { uri: Uri? ->
+        if (uri != null) {
+            val ok = exportBackupToUri(context, uri, savedRaces)
+            backupStatusMessage = if (ok) {
+                "Sauvegarde de secours exportée (${savedRaces.size} courses + photos)"
+            } else {
+                "Échec de l'export de secours"
+            }
+        }
+    }
+
+    val importBackupLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            val imported = importBackupFromUri(context, uri)
+            if (imported.isNotEmpty()) {
+                val merged = mergeRacesParallel(savedRaces, imported)
+                onReplaceAllRaces(merged)
+                backupStatusMessage = "Sauvegarde restaurée et fusionnée (${merged.size} courses)"
+            } else {
+                backupStatusMessage = "Aucune donnée valide trouvée dans le fichier"
+            }
+        }
+    }
 
     val totalKm = remember(officialActivities) {
         officialActivities.sumOf { parseNumberFrench(it.distanceKm) ?: 0.0 }
@@ -2056,28 +2053,67 @@ private fun OfficialRacesPage(
                 solidColor = palette.cardBg,
                 gradient = palette.cardGradient
             ) {
-                Row(
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(12.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "COURSES (Type_evenement = Course)",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontFamily = bodyFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        color = palette.accentBlue
+                    )
+                    Text(
+                        text = "${officialActivities.size} courses • ${String.format(Locale.FRANCE, "%.1f km", totalKm)}" +
+                            if (totalElevation > 0) " • D+ ${totalElevation}m" else "",
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontFamily = bodyFontFamily,
+                        fontWeight = FontWeight.SemiBold,
+                        color = palette.textPrimary
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = {
+                                exportBackupLauncher.launch("cockpit_courses_secours.json")
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text(
+                                text = "Exporter secours",
+                                fontFamily = bodyFontFamily,
+                                color = palette.textPrimary,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                importBackupLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text(
+                                text = "Importer / Fusionner",
+                                fontFamily = bodyFontFamily,
+                                color = palette.textPrimary,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                    }
+                    if (!backupStatusMessage.isNullOrBlank()) {
                         Text(
-                            text = "COURSES (Type_evenement = Course)",
+                            text = backupStatusMessage.orEmpty(),
                             style = MaterialTheme.typography.labelSmall,
                             fontFamily = bodyFontFamily,
-                            fontWeight = FontWeight.Bold,
-                            color = palette.accentBlue
-                        )
-                        Text(
-                            text = "${officialActivities.size} courses • ${String.format(Locale.FRANCE, "%.1f km", totalKm)}" +
-                                if (totalElevation > 0) " • D+ ${totalElevation}m" else "",
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontFamily = bodyFontFamily,
                             fontWeight = FontWeight.SemiBold,
-                            color = palette.textPrimary
+                            color = palette.accentGreen
                         )
                     }
                 }
@@ -2365,7 +2401,7 @@ fun CockpitScreen(
         mutableStateOf(loadTracesFromCache(context))
     }
     var officialRaces by remember(context) {
-        mutableStateOf(loadOfficialRacesFromStorage(context))
+        mutableStateOf(loadOrRestoreOfficialRaces(context))
     }
     var showOfficialRacePage by remember { mutableStateOf(false) }
 
@@ -2378,7 +2414,7 @@ fun CockpitScreen(
             val merged = mergeGarminOfficialRaces(officialRaces, officialActivities)
             if (merged != officialRaces) {
                 officialRaces = merged
-                saveOfficialRacesToStorage(context, merged)
+                saveOfficialRacesWithAutoBackup(context, merged, includePhotosInBackup = true)
             }
         }
     }
@@ -2409,6 +2445,10 @@ fun CockpitScreen(
                 val cachedWeekly = loadWeeklyWeatherFromCache(context)
                 if (cachedWeekly.isNotEmpty()) {
                     weeklyDays = cachedWeekly
+                }
+                val restoredRaces = loadOrRestoreOfficialRaces(context)
+                if (restoredRaces.isNotEmpty()) {
+                    officialRaces = mergeRacesParallel(officialRaces, restoredRaces)
                 }
 
                 if (endpointUrl.isNotBlank()) {
@@ -2457,7 +2497,11 @@ fun CockpitScreen(
                     listOf(updatedRace) + officialRaces
                 }
                 officialRaces = updatedList
-                saveOfficialRacesToStorage(context, updatedList)
+                saveOfficialRacesWithAutoBackup(context, updatedList, includePhotosInBackup = true)
+            },
+            onReplaceAllRaces = { mergedList ->
+                officialRaces = mergedList
+                saveOfficialRacesWithAutoBackup(context, mergedList, includePhotosInBackup = true)
             },
             modifier = modifier
         )
