@@ -1480,61 +1480,6 @@ private fun DisciplineCircleBadge(
 }
 
 @Composable
-private fun OfficialRaceCard(
-    officialActivities: List<ActivityItem>,
-    palette: CockpitPalette,
-    titleFontFamily: FontFamily,
-    bodyFontFamily: FontFamily,
-    onOpenRacePage: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val latestOfficial = officialActivities.firstOrNull()
-
-    StyledSurfaceCard(
-        modifier = modifier
-            .fillMaxWidth()
-            .clickable(onClick = onOpenRacePage),
-        border = BorderStroke(1.5.dp, palette.borderColor),
-        solidColor = palette.cardBg,
-        gradient = palette.cardGradient
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            Text(
-                text = "COURSES OFFICIELLES (${officialActivities.size})",
-                style = MaterialTheme.typography.labelMedium,
-                fontFamily = titleFontFamily,
-                fontWeight = FontWeight.Bold,
-                color = palette.accentBlue,
-                maxLines = 1,
-                softWrap = false
-            )
-            Text(
-                text = latestOfficial?.title ?: "Accéder aux courses officielles",
-                style = MaterialTheme.typography.bodyLarge,
-                fontFamily = bodyFontFamily,
-                fontWeight = FontWeight.Bold,
-                color = palette.textPrimary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                text = "Toucher pour ouvrir la page dédiée (dossards & photos)",
-                style = MaterialTheme.typography.bodySmall,
-                fontFamily = bodyFontFamily,
-                color = palette.textSecondary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-    }
-}
-
-@Composable
 private fun rememberLocalPhotoBitmap(photoPath: String?): ImageBitmap? {
     return remember(photoPath) {
         if (photoPath.isNullOrBlank()) return@remember null
@@ -2689,14 +2634,6 @@ fun CockpitScreen(
                         )
                     }
                 }
-
-                OfficialRaceCard(
-                    officialActivities = officialActivities,
-                    palette = palette,
-                    titleFontFamily = titleFontFamily,
-                    bodyFontFamily = bodyFontFamily,
-                    onOpenRacePage = { showOfficialRacePage = true }
-                )
 
                 if (!hasAnyData) {
                     StyledSurfaceCard(
