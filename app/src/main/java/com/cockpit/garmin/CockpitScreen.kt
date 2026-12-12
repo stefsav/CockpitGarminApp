@@ -79,6 +79,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.asImageBitmap
@@ -1070,7 +1071,8 @@ private fun TraceMapCard(
     }
     var boxSizePx by remember { mutableStateOf(IntSize(900, 520)) }
 
-    LaunchedEffect(traceSignature, boxSizePx) {
+    // Étape 1 : chargement déclenché uniquement quand la trace change
+    LaunchedEffect(traceSignature) {
         mapBundle = fetchMapOverlayForTrace(
             points = trace.points,
             viewWidthPx = boxSizePx.width.toFloat(),
@@ -1170,6 +1172,7 @@ private fun TraceMapCard(
                             val topLeft = worldToCanvas(tile.tx * 256.0, tile.ty * 256.0)
                             val bottomRight = worldToCanvas((tile.tx + 1) * 256.0, (tile.ty + 1) * 256.0)
 
+                            // Étape 2 : filtrage haute qualité lors du redimensionnement des tuiles
                             drawImage(
                                 image = tile.bitmap,
                                 dstOffset = IntOffset(
@@ -1179,7 +1182,8 @@ private fun TraceMapCard(
                                 dstSize = IntSize(
                                     width = max(1, (bottomRight.x - topLeft.x).roundToInt()),
                                     height = max(1, (bottomRight.y - topLeft.y).roundToInt())
-                                )
+                                ),
+                                filterQuality = FilterQuality.High
                             )
                         }
 
@@ -1715,7 +1719,6 @@ private fun OfficialRaceDetailEditor(
         medalPhotoPath = newMedalPhoto
     )
 
-    // Sauvegarde automatique après chaque modification de champ texte (anti-rebond 600 ms)
     LaunchedEffect(
         name,
         dateLabel,
