@@ -2814,46 +2814,75 @@ fun CockpitScreen(
                         )
                     }
                 } else {
-                    TopFeteVacancesObjectifRow(
-                        agenda = payload.agenda,
-                        dateDisplay = dateLabelText,
-                        palette = palette,
-                        titleFontFamily = titleFontFamily,
-                        bodyFontFamily = bodyFontFamily
-                    )
+                                    if (currentPage == CockpitPage.ALL || currentPage == CockpitPage.FETE_METEO) {
+                        TopFeteVacancesObjectifRow(
+                            agenda = payload.agenda,
+                            dateDisplay = dateLabelText,
+                            palette = palette,
+                            titleFontFamily = titleFontFamily,
+                            bodyFontFamily = bodyFontFamily
+                        )
 
-                    WeatherSplitRow(
-                        weatherLeft = payload.weatherSaintMaurice,
-                        weatherRight = payload.weatherGrasse,
-                        weeklyDays = weeklyDays,
-                        palette = palette,
-                        titleFontFamily = titleFontFamily,
-                        bodyFontFamily = bodyFontFamily,
-                        onCitySelected = {
-                            if (endpointUrl.isNotBlank()) {
-                                viewModel.refresh(endpointUrl)
+                        WeatherSplitRow(
+                            weatherLeft = payload.weatherSaintMaurice,
+                            weatherRight = payload.weatherGrasse,
+                            weeklyDays = weeklyDays,
+                            palette = palette,
+                            titleFontFamily = titleFontFamily,
+                            bodyFontFamily = bodyFontFamily,
+                            onCitySelected = {
+                                if (endpointUrl.isNotBlank()) {
+                                    viewModel.refresh(endpointUrl)
+                                }
                             }
+                        )
+                    }
+
+                    if (currentPage == CockpitPage.ALL || currentPage == CockpitPage.SANTE) {
+                        HealthHorizontalStrip(
+                            health = health,
+                            activities = activities,
+                            palette = palette,
+                            titleFontFamily = titleFontFamily,
+                            bodyFontFamily = bodyFontFamily,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+
+                    val visibleDisciplines = remember(sortedDisciplines, currentPage) {
+                        when (currentPage) {
+                            CockpitPage.ALL -> sortedDisciplines
+                            CockpitPage.COURSE -> sortedDisciplines.filter {
+                                disciplineGroupKey(it.key, it.title) == "course"
+                            }
+                            CockpitPage.VELO -> sortedDisciplines.filter {
+                                disciplineGroupKey(it.key, it.title) == "velo"
+                            }
+                            CockpitPage.MUSCU -> sortedDisciplines.filter {
+                                isStrengthDiscipline(it.key, it.title)
+                            }
+                            CockpitPage.YOGA -> sortedDisciplines.filter {
+                                val norm = "${it.key.lowercase(Locale.FRANCE)} ${it.title.lowercase(Locale.FRANCE)}"
+                                norm.contains("yoga")
+                            }
+                            CockpitPage.RANDO -> sortedDisciplines.filter {
+                                disciplineGroupKey(it.key, it.title) == "randonnee"
+                            }
+                            else -> emptyList()
                         }
-                    )
+                    }
 
-                    HealthHorizontalStrip(
-                        health = health,
-                        activities = activities,
-                        palette = palette,
-                        titleFontFamily = titleFontFamily,
-                        bodyFontFamily = bodyFontFamily,
-                        modifier = Modifier.fillMaxWidth()
-                    )
+                    if (visibleDisciplines.isNotEmpty()) {
+                        ActivitiesStackColumn(
+                            disciplines = visibleDisciplines,
+                            tracesByDiscipline = tracesByDiscipline,
+                            palette = palette,
+                            titleFontFamily = titleFontFamily,
+                            bodyFontFamily = bodyFontFamily,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
 
-                    ActivitiesStackColumn(
-                        disciplines = sortedDisciplines,
-                        tracesByDiscipline = tracesByDiscipline,
-                        palette = palette,
-                        titleFontFamily = titleFontFamily,
-                        bodyFontFamily = bodyFontFamily,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
 
                 if (payload.summaryText.startsWith("Erreur")) {
                     Card(
