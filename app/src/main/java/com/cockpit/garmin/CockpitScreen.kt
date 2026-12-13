@@ -3743,7 +3743,7 @@ private fun HealthHorizontalStrip(
         if (health.sleepHours.isNotBlank()) {
             val formattedSleep = formatSleepHoursMinutes(health.sleepHours)
             val sleepText = if (health.sleepScore.isNotBlank()) {
-                "$formattedSleep (score ${health.sleepScore})"
+                "$formattedSleep • score ${health.sleepScore}"
             } else {
                 formattedSleep
             }
@@ -3784,10 +3784,10 @@ private fun HealthHorizontalStrip(
             add(HealthMetricEntry("VO2 max", health.vo2Max, health.vo2MaxDate))
         }
         if (health.enduranceScore.isNotBlank()) {
-            add(HealthMetricEntry("Score endurance", health.enduranceScore, health.enduranceScoreDate))
+            add(HealthMetricEntry("Endurance", health.enduranceScore, health.enduranceScoreDate))
         }
         if (health.hillScore.isNotBlank()) {
-            add(HealthMetricEntry("Score montée", health.hillScore, health.hillScoreDate))
+            add(HealthMetricEntry("Montée", health.hillScore, health.hillScoreDate))
         }
         if (health.fitnessAge.isNotBlank()) {
             add(HealthMetricEntry("Âge physique", "${health.fitnessAge} ans", health.fitnessAgeDate))
@@ -3799,10 +3799,10 @@ private fun HealthHorizontalStrip(
             add(HealthMetricEntry("Pas", health.steps, health.stepsDate))
         }
         if (health.floorsClimbed.isNotBlank()) {
-            add(HealthMetricEntry("Étages montés", health.floorsClimbed, health.floorsDate))
+            add(HealthMetricEntry("Étages", health.floorsClimbed, health.floorsDate))
         }
         if (health.caloriesKcal.isNotBlank()) {
-            add(HealthMetricEntry("Dépense kcal", "${health.caloriesKcal} kcal", health.caloriesDate))
+            add(HealthMetricEntry("Dépense", "${health.caloriesKcal} kcal", health.caloriesDate))
         }
         if (health.hydrationL.isNotBlank()) {
             add(HealthMetricEntry("Hydratation", "${health.hydrationL} L", health.hydrationDate))
@@ -3828,7 +3828,7 @@ private fun HealthHorizontalStrip(
         val (targetDiffText, targetDateLabel) = computeCalorieTargetAndDiff(health, activities)
         add(
             HealthMetricEntry(
-                label = "Besoin",
+                label = "Écart cible",
                 value = targetDiffText,
                 dateLabel = health.nutritionDate.ifBlank { targetDateLabel }
             )
@@ -3848,7 +3848,7 @@ private fun HealthHorizontalStrip(
     val cardioGroup = HealthBlockGroup("cardio", "CARDIO", palette.accentRed, Icons.Rounded.Favorite, cardioMetrics)
     val activityGroup = HealthBlockGroup("activities", "ACTIVITÉS", palette.accentAmber, Icons.Rounded.PlayArrow, dailyActivityMetrics)
     val perfGroup = HealthBlockGroup("performance", "PERFORMANCE", palette.accentBlue, Icons.Rounded.Star, performanceMetrics)
-    val nutritionGroup = HealthBlockGroup("nutrition", "COMPOSITION ET NUTRITION", palette.accentGreen, Icons.Rounded.CheckCircle, bodyAndNutritionMetrics)
+    val nutritionGroup = HealthBlockGroup("nutrition", "COMPOSITION & NUTRITION", palette.accentGreen, Icons.Rounded.CheckCircle, bodyAndNutritionMetrics)
 
     val leftGroups = listOf(sleepGroup, cardioGroup, activityGroup, perfGroup).filter { it.items.isNotEmpty() }
     val hasRightNutrition = nutritionGroup.items.isNotEmpty()
@@ -3864,7 +3864,7 @@ private fun HealthHorizontalStrip(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -3886,16 +3886,17 @@ private fun HealthHorizontalStrip(
                         text = "Santé & Biométrie",
                         style = MaterialTheme.typography.titleMedium,
                         fontFamily = titleFontFamily,
-                        fontWeight = FontWeight.SemiBold,
+                        fontWeight = FontWeight.Bold,
                         color = palette.accentBlue,
                         maxLines = 1,
-                        softWrap = false
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
                 Spacer(Modifier.width(8.dp))
                 Text(
                     text = health.date.ifBlank { "Dernier relevé" },
-                    style = MaterialTheme.typography.labelMedium,
+                    style = MaterialTheme.typography.labelSmall,
                     fontFamily = bodyFontFamily,
                     color = palette.textMuted,
                     maxLines = 1,
@@ -3904,7 +3905,7 @@ private fun HealthHorizontalStrip(
                 Spacer(Modifier.width(8.dp))
                 HeaderAppAvatar(
                     palette = palette,
-                    modifier = Modifier.size(34.dp)
+                    modifier = Modifier.size(32.dp)
                 )
             }
 
@@ -3924,14 +3925,14 @@ private fun HealthHorizontalStrip(
                     if (stackMain) {
                         Column(
                             modifier = Modifier.fillMaxWidth(),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             leftGroups.chunked(2).forEach { pair ->
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .height(IntrinsicSize.Max),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                                     verticalAlignment = Alignment.Top
                                 ) {
                                     for (g in pair) {
@@ -3972,7 +3973,7 @@ private fun HealthHorizontalStrip(
                                 modifier = Modifier
                                     .weight(1.45f)
                                     .fillMaxHeight(),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
                                 val topRow = listOfNotNull(
                                     sleepGroup.takeIf { it.items.isNotEmpty() },
@@ -3988,7 +3989,7 @@ private fun HealthHorizontalStrip(
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .weight(1f),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                                         verticalAlignment = Alignment.Top
                                     ) {
                                         for (g in topRow) {
@@ -4013,7 +4014,7 @@ private fun HealthHorizontalStrip(
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .weight(1f),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                                         verticalAlignment = Alignment.Top
                                     ) {
                                         for (g in bottomRow) {
@@ -4070,29 +4071,31 @@ private fun HealthGroupCard(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(10.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+                .padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Icon(
                     imageVector = group.icon,
                     contentDescription = null,
                     tint = group.accentColor,
-                    modifier = Modifier.size(14.dp)
+                    modifier = Modifier.size(15.dp)
                 )
                 Text(
                     text = group.title,
-                    style = MaterialTheme.typography.labelSmall,
+                    style = MaterialTheme.typography.labelLarge,
                     fontFamily = titleFontFamily,
                     fontWeight = FontWeight.Bold,
                     color = group.accentColor,
                     maxLines = 1,
+                    softWrap = false,
                     overflow = TextOverflow.Ellipsis
                 )
             }
+
             group.items.forEachIndexed { index, entry ->
                 if (index > 0) {
                     HorizontalDivider(color = palette.dividerColor)
@@ -4102,37 +4105,50 @@ private fun HealthGroupCard(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    val leftText = if (entry.isMealRow) {
-                        entry.label
-                    } else if (entry.dateLabel.isNotBlank()) {
-                        "${entry.label} • ${entry.dateLabel}"
-                    } else {
-                        entry.label
+                    Column(
+                        modifier = Modifier.weight(0.95f),
+                        verticalArrangement = Arrangement.spacedBy(1.dp)
+                    ) {
+                        Text(
+                            text = entry.label,
+                            style = MaterialTheme.typography.bodySmall,
+                            fontFamily = bodyFontFamily,
+                            fontWeight = FontWeight.Medium,
+                            color = palette.textSecondary,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        if (!entry.isMealRow && entry.dateLabel.isNotBlank()) {
+                            Text(
+                                text = entry.dateLabel,
+                                fontSize = 10.sp,
+                                fontFamily = bodyFontFamily,
+                                color = palette.textMuted,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
                     }
-                    Text(
-                        text = leftText,
-                        style = MaterialTheme.typography.bodySmall,
-                        fontFamily = bodyFontFamily,
-                        color = palette.textMuted,
-                        maxLines = 1,
-                        softWrap = false,
-                        modifier = Modifier.weight(1f, fill = false)
-                    )
+
                     Spacer(Modifier.width(8.dp))
+
                     Text(
                         text = entry.value,
                         style = MaterialTheme.typography.bodySmall,
                         fontFamily = bodyFontFamily,
-                        fontWeight = FontWeight.SemiBold,
+                        fontWeight = FontWeight.Bold,
                         color = palette.textPrimary,
                         maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1.15f, fill = false)
                     )
                 }
             }
         }
     }
 }
+
 
 @Composable
 private fun ActivitiesStackColumn(
