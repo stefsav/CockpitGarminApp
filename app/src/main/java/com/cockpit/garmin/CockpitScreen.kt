@@ -2622,6 +2622,44 @@ fun CockpitScreen(
                             unselectedContainerColor = palette.subCardBg
                         )
                     )
+                                        CockpitPage.entries.forEach { page ->
+                        val pageIcon = when (page) {
+                            CockpitPage.ALL -> Icons.Rounded.Info
+                            CockpitPage.FETE_METEO -> Icons.Rounded.DateRange
+                            CockpitPage.SANTE -> Icons.Rounded.Favorite
+                            CockpitPage.COURSE -> Icons.Rounded.PlayArrow
+                            CockpitPage.VELO -> Icons.Rounded.Refresh
+                            CockpitPage.MUSCU -> Icons.Rounded.Star
+                            CockpitPage.YOGA -> Icons.Rounded.Favorite
+                            CockpitPage.RANDO -> Icons.Rounded.CheckCircle
+                        }
+                        NavigationDrawerItem(
+                            icon = {
+                                Icon(
+                                    imageVector = pageIcon,
+                                    contentDescription = null,
+                                    tint = palette.accentBlue
+                                )
+                            },
+                            label = {
+                                Text(
+                                    text = page.menuLabel,
+                                    fontFamily = bodyFontFamily,
+                                    fontWeight = if (currentPage == page) FontWeight.Bold else FontWeight.Normal,
+                                    color = if (currentPage == page) palette.accentBlue else palette.textPrimary
+                                )
+                            },
+                            selected = currentPage == page,
+                            onClick = {
+                                currentPage = page
+                                coroutineScope.launch { drawerState.close() }
+                            },
+                            colors = NavigationDrawerItemDefaults.colors(
+                                unselectedContainerColor = palette.subCardBg
+                            )
+                        )
+                    }
+
 
                     NavigationDrawerItem(
                         icon = {
