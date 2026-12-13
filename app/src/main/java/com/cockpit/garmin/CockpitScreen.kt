@@ -2772,16 +2772,27 @@ fun CockpitScreen(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
-                        if (state.isLoading) {
-                            Text(
-                                text = "Synchronisation en cours...",
-                                style = MaterialTheme.typography.bodySmall,
-                                fontFamily = bodyFontFamily,
-                                color = palette.textMuted,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
+                    if (state.isLoading) {
+                        Text(
+                            text = "Synchronisation en cours...",
+                            style = MaterialTheme.typography.bodySmall,
+                            fontFamily = bodyFontFamily,
+                            color = palette.textMuted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    } else if (currentPage != CockpitPage.ALL) {
+                        Text(
+                            text = currentPage.menuLabel,
+                            style = MaterialTheme.typography.bodySmall,
+                            fontFamily = bodyFontFamily,
+                            fontWeight = FontWeight.SemiBold,
+                            color = palette.accentBlue,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+
                     }
                 }
 
