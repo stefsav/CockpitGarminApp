@@ -2380,6 +2380,16 @@ private fun OfficialRacesPage(
         }
     }
 }
+private enum class CockpitPage(val menuLabel: String) {
+    ALL("Vue complète"),
+    FETE_METEO("Fête, Objectif & Météo"),
+    SANTE("Santé & Biométrie"),
+    COURSE("Course à pied"),
+    VELO("Vélo"),
+    MUSCU("Musculation"),
+    YOGA("Yoga"),
+    RANDO("Randonnée")
+}
 
 @Composable
 fun CockpitScreen(
@@ -2410,6 +2420,14 @@ fun CockpitScreen(
         mutableStateOf(loadOrRestoreOfficialRaces(context))
     }
     var showOfficialRacePage by remember { mutableStateOf(false) }
+        var currentPage by remember { mutableStateOf(CockpitPage.ALL) }
+
+    if (!showOfficialRacePage && currentPage != CockpitPage.ALL) {
+        BackHandler(enabled = true) {
+            currentPage = CockpitPage.ALL
+        }
+    }
+
 
     val officialActivities = remember(state.payload.activities) {
         state.payload.activities.filter(::isOfficialRaceActivity)
