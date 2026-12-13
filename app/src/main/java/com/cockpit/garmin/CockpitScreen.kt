@@ -73,6 +73,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -1052,9 +1053,6 @@ private suspend fun fetchMapOverlayForTrace(
         )
     }
 
-
-
-
 @Composable
 private fun TraceMapCard(
     trace: DisciplineTraceData,
@@ -1074,7 +1072,6 @@ private fun TraceMapCard(
     }
     var boxSizePx by remember { mutableStateOf(IntSize(900, 520)) }
 
-    // Étape 1 : chargement déclenché uniquement quand la trace change
     LaunchedEffect(traceSignature) {
         mapBundle = fetchMapOverlayForTrace(
             points = trace.points,
@@ -1175,7 +1172,6 @@ private fun TraceMapCard(
                             val topLeft = worldToCanvas(tile.tx * 256.0, tile.ty * 256.0)
                             val bottomRight = worldToCanvas((tile.tx + 1) * 256.0, (tile.ty + 1) * 256.0)
 
-                            // Étape 2 : filtrage haute qualité lors du redimensionnement des tuiles
                             drawImage(
                                 image = tile.bitmap,
                                 dstOffset = IntOffset(
@@ -2380,6 +2376,7 @@ private fun OfficialRacesPage(
         }
     }
 }
+
 private enum class CockpitPage(val menuLabel: String) {
     FETE_METEO("Fête, Objectif & Météo"),
     SANTE("Santé & Biométrie"),
@@ -2419,14 +2416,13 @@ fun CockpitScreen(
         mutableStateOf(loadOrRestoreOfficialRaces(context))
     }
     var showOfficialRacePage by remember { mutableStateOf(false) }
-        var currentPage by remember { mutableStateOf(CockpitPage.ALL) }
+    var currentPage by rememberSaveable { mutableStateOf(CockpitPage.FETE_METEO) }
 
-    if (!showOfficialRacePage && currentPage != CockpitPage.ALL) {
+    if (!showOfficialRacePage && currentPage != CockpitPage.FETE_METEO) {
         BackHandler(enabled = true) {
-            currentPage = CockpitPage.ALL
+            currentPage = CockpitPage.FETE_METEO
         }
     }
-
 
     val officialActivities = remember(state.payload.activities) {
         state.payload.activities.filter(::isOfficialRaceActivity)
@@ -2622,7 +2618,8 @@ fun CockpitScreen(
                             unselectedContainerColor = palette.subCardBg
                         )
                     )
-                                        CockpitPage.entries.forEach { page ->
+
+                    CockpitPage.entries.forEach { page ->
                         val pageIcon = when (page) {
                             CockpitPage.FETE_METEO -> Icons.Rounded.DateRange
                             CockpitPage.SANTE -> Icons.Rounded.Favorite
@@ -2658,7 +2655,6 @@ fun CockpitScreen(
                             )
                         )
                     }
-
 
                     NavigationDrawerItem(
                         icon = {
@@ -2771,27 +2767,26 @@ fun CockpitScreen(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
-                    if (state.isLoading) {
-                        Text(
-                            text = "Synchronisation en cours...",
-                            style = MaterialTheme.typography.bodySmall,
-                            fontFamily = bodyFontFamily,
-                            color = palette.textMuted,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    } else if (currentPage != CockpitPage.ALL) {
-                        Text(
-                            text = currentPage.menuLabel,
-                            style = MaterialTheme.typography.bodySmall,
-                            fontFamily = bodyFontFamily,
-                            fontWeight = FontWeight.SemiBold,
-                            color = palette.accentBlue,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-
+                        if (state.isLoading) {
+                            Text(
+                                text = "Synchronisation en cours...",
+                                style = MaterialTheme.typography.bodySmall,
+                                fontFamily = bodyFontFamily,
+                                color = palette.textMuted,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        } else {
+                            Text(
+                                text = currentPage.menuLabel,
+                                style = MaterialTheme.typography.bodySmall,
+                                fontFamily = bodyFontFamily,
+                                fontWeight = FontWeight.SemiBold,
+                                color = palette.accentBlue,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
                 }
 
@@ -2824,7 +2819,7 @@ fun CockpitScreen(
                         )
                     }
                 } else {
-                                    if (currentPage == CockpitPage.ALL || currentPage == CockpitPage.FETE_METEO) {
+                    if (currentPage == CockpitPage.FETE_METEO) {
                         TopFeteVacancesObjectifRow(
                             agenda = payload.agenda,
                             dateDisplay = dateLabelText,
@@ -2848,7 +2843,7 @@ fun CockpitScreen(
                         )
                     }
 
-                    if (currentPage == CockpitPage.ALL || currentPage == CockpitPage.SANTE) {
+                    if (currentPage == CockpitPage.SANTE) {
                         HealthHorizontalStrip(
                             health = health,
                             activities = activities,
@@ -2861,7 +2856,6 @@ fun CockpitScreen(
 
                     val visibleDisciplines = remember(sortedDisciplines, currentPage) {
                         when (currentPage) {
-                            CockpitPage.ALL -> sortedDisciplines
                             CockpitPage.COURSE -> sortedDisciplines.filter {
                                 disciplineGroupKey(it.key, it.title) == "course"
                             }
