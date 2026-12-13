@@ -2882,7 +2882,7 @@ fun CockpitScreen(
                             modifier = Modifier.fillMaxWidth()
                         )
                     }
-
+                }
 
                 if (payload.summaryText.startsWith("Erreur")) {
                     Card(
