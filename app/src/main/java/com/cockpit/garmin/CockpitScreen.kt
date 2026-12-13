@@ -2381,7 +2381,6 @@ private fun OfficialRacesPage(
     }
 }
 private enum class CockpitPage(val menuLabel: String) {
-    ALL("Vue complète"),
     FETE_METEO("Fête, Objectif & Météo"),
     SANTE("Santé & Biométrie"),
     COURSE("Course à pied"),
@@ -2562,6 +2561,7 @@ fun CockpitScreen(
                         .fillMaxSize()
                         .statusBarsPadding()
                         .navigationBarsPadding()
+                        .verticalScroll(rememberScrollState())
                         .padding(14.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
@@ -2624,7 +2624,6 @@ fun CockpitScreen(
                     )
                                         CockpitPage.entries.forEach { page ->
                         val pageIcon = when (page) {
-                            CockpitPage.ALL -> Icons.Rounded.Info
                             CockpitPage.FETE_METEO -> Icons.Rounded.DateRange
                             CockpitPage.SANTE -> Icons.Rounded.Favorite
                             CockpitPage.COURSE -> Icons.Rounded.PlayArrow
