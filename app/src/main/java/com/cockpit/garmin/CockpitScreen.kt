@@ -356,6 +356,9 @@ private data class CockpitPalette(
     val subCardGradient: Brush?,
     val deepSubCardBg: Color,
     val deepSubCardGradient: Brush?,
+    val pillBg: Color,
+    val pillSelectedBg: Color,
+    val pillSelectedText: Color,
     val borderColor: Color,
     val dividerColor: Color,
     val textPrimary: Color,
@@ -371,92 +374,74 @@ private data class CockpitPalette(
 private fun cockpitPalette(isDark: Boolean): CockpitPalette = if (isDark) {
     CockpitPalette(
         isDark = true,
-        screenBg = Color(0xFF0A111A),
+        screenBg = Color(0xFF1A0A0C),
         screenGradient = Brush.linearGradient(
             colors = listOf(
-                Color(0xFF0B1520),
-                Color(0xFF0D1D1B),
-                Color(0xFF1A1410)
+                Color(0xFF240B0E),
+                Color(0xFF180C10),
+                Color(0xFF1F120C)
             )
         ),
-        cardBg = Color(0xFF13222B),
+        cardBg = Color(0xFF2B1115),
         cardGradient = Brush.linearGradient(
             colors = listOf(
-                Color(0xFF132430),
-                Color(0xFF132923),
-                Color(0xFF231B14)
+                Color(0xFF331318),
+                Color(0xFF261217),
+                Color(0xFF2E1810)
             )
         ),
-        subCardBg = Color(0xFF1A2D36),
-        subCardGradient = Brush.horizontalGradient(
-            colors = listOf(
-                Color(0xFF182C38),
-                Color(0xFF183129),
-                Color(0xFF292017)
-            )
-        ),
-        deepSubCardBg = Color(0xFF101D24),
-        deepSubCardGradient = Brush.verticalGradient(
-            colors = listOf(
-                Color(0xFF13242E),
-                Color(0xFF122620)
-            )
-        ),
-        borderColor = Color(0xFF2F5258),
-        dividerColor = Color(0xFF254147),
-        textPrimary = Color(0xFFF8FAFC),
-        textSecondary = Color(0xFFCBD5E1),
-        textMuted = Color(0xFF94A3B8),
-        accentBlue = Color(0xFF38BDF8),
-        accentGreen = Color(0xFF34D399),
-        accentPurple = Color(0xFFC084FC),
-        accentAmber = Color(0xFFFB923C),
-        accentRed = Color(0xFFF87171)
+        subCardBg = Color(0xFFF6EFE0),
+        subCardGradient = null,
+        deepSubCardBg = Color(0xFFEDE2CC),
+        deepSubCardGradient = null,
+        pillBg = Color(0xFF3B191E),
+        pillSelectedBg = Color(0xFFFBBF24),
+        pillSelectedText = Color(0xFF141414),
+        borderColor = Color(0xFF6B2D35),
+        dividerColor = Color(0xFFD6C8AE),
+        textPrimary = Color(0xFF161616),
+        textSecondary = Color(0xFF2C2C2C),
+        textMuted = Color(0xFF5C554B),
+        accentBlue = Color(0xFF0369A1),
+        accentGreen = Color(0xFF15803D),
+        accentPurple = Color(0xFF7E22CE),
+        accentAmber = Color(0xFFB45309),
+        accentRed = Color(0xFFB91C1C)
     )
 } else {
     CockpitPalette(
         isDark = false,
-        screenBg = Color(0xFFDCEEE5),
+        screenBg = Color(0xFFFBF3E4),
         screenGradient = Brush.linearGradient(
             colors = listOf(
-                Color(0xFFD6EFE3),
-                Color(0xFFDCECF8),
-                Color(0xFFFBE6D4)
+                Color(0xFFFDF6EA),
+                Color(0xFFF8EFE0),
+                Color(0xFFFDF2E2)
             )
         ),
-        cardBg = Color(0xFFE7F6EE),
+        cardBg = Color(0xFF991B1B),
         cardGradient = Brush.linearGradient(
             colors = listOf(
-                Color(0xFFDDF3E8),
-                Color(0xFFE2F0FC),
-                Color(0xFFFDE9D7)
+                Color(0xFFA81D1D),
+                Color(0xFF8E1919)
             )
         ),
-        subCardBg = Color(0xFFF2FBF6),
-        subCardGradient = Brush.horizontalGradient(
-            colors = listOf(
-                Color(0xFFE5F6ED),
-                Color(0xFFE8F3FC),
-                Color(0xFFFFEFE0)
-            )
-        ),
-        deepSubCardBg = Color(0xFFD8EFE4),
-        deepSubCardGradient = Brush.verticalGradient(
-            colors = listOf(
-                Color(0xFFDDF2E8),
-                Color(0xFFDCECF8),
-                Color(0xFFFBE7D5)
-            )
-        ),
-        borderColor = Color(0xFF7FB39E),
-        dividerColor = Color(0xFFB7D8C8),
-        textPrimary = Color(0xFF0F172A),
-        textSecondary = Color(0xFF1E293B),
-        textMuted = Color(0xFF475569),
-        accentBlue = Color(0xFF0284C7),
+        subCardBg = Color(0xFFFFFBF2),
+        subCardGradient = null,
+        deepSubCardBg = Color(0xFFF3EAD8),
+        deepSubCardGradient = null,
+        pillBg = Color(0xFF7F1D1D),
+        pillSelectedBg = Color(0xFFFBBF24),
+        pillSelectedText = Color(0xFF141414),
+        borderColor = Color(0xFF7F1D1D),
+        dividerColor = Color(0xFFE2D6C1),
+        textPrimary = Color(0xFF161616),
+        textSecondary = Color(0xFF2C2C2C),
+        textMuted = Color(0xFF5C554B),
+        accentBlue = Color(0xFF0369A1),
         accentGreen = Color(0xFF15803D),
         accentPurple = Color(0xFF7E22CE),
-        accentAmber = Color(0xFFC2410C),
+        accentAmber = Color(0xFFB45309),
         accentRed = Color(0xFFB91C1C)
     )
 }
@@ -464,7 +449,7 @@ private fun cockpitPalette(isDark: Boolean): CockpitPalette = if (isDark) {
 @Composable
 private fun StyledSurfaceCard(
     modifier: Modifier = Modifier,
-    shape: Shape = RoundedCornerShape(12.dp),
+    shape: Shape = RoundedCornerShape(16.dp),
     border: BorderStroke? = null,
     solidColor: Color,
     gradient: Brush?,
@@ -488,6 +473,46 @@ private fun StyledSurfaceCard(
             }
         } else {
             content()
+        }
+    }
+}
+
+@Composable
+private fun SectionBadgePill(
+    text: String,
+    accentColor: Color,
+    bodyFontFamily: FontFamily,
+    icon: ImageVector? = null,
+    modifier: Modifier = Modifier
+) {
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(50))
+            .background(Color(0xFFFBBF24))
+            .padding(horizontal = 10.dp, vertical = 4.dp)
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            if (icon != null) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = Color(0xFF141414),
+                    modifier = Modifier.size(13.dp)
+                )
+            }
+            Text(
+                text = text,
+                style = MaterialTheme.typography.labelSmall,
+                fontFamily = bodyFontFamily,
+                fontWeight = FontWeight.ExtraBold,
+                color = Color(0xFF141414),
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }
@@ -1082,15 +1107,15 @@ private fun TraceMapCard(
 
     StyledSurfaceCard(
         modifier = modifier.fillMaxWidth(),
-        border = BorderStroke(1.dp, palette.borderColor),
+        border = BorderStroke(1.5.dp, palette.borderColor),
         solidColor = palette.deepSubCardBg,
         gradient = palette.deepSubCardGradient
     ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(8.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+                .padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -1101,28 +1126,36 @@ private fun TraceMapCard(
                     text = trace.name.ifBlank { "Trace du parcours" },
                     style = MaterialTheme.typography.labelSmall,
                     fontFamily = bodyFontFamily,
-                    fontWeight = FontWeight.SemiBold,
-                    color = palette.textSecondary,
+                    fontWeight = FontWeight.Bold,
+                    color = palette.textPrimary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
                 )
                 Spacer(Modifier.width(8.dp))
-                Text(
-                    text = "${trace.points.size} pts",
-                    style = MaterialTheme.typography.labelSmall,
-                    fontFamily = bodyFontFamily,
-                    color = palette.textMuted,
-                    maxLines = 1,
-                    softWrap = false
-                )
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(Color(0xFFFBBF24))
+                        .padding(horizontal = 8.dp, vertical = 2.dp)
+                ) {
+                    Text(
+                        text = "${trace.points.size} pts",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontFamily = bodyFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        color = Color(0xFF141414),
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
             }
 
             BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(mapHeight)
-                    .clip(RoundedCornerShape(10.dp))
+                    .clip(RoundedCornerShape(14.dp))
                     .background(Color(0xFF18262E))
             ) {
                 val density = LocalDensity.current
@@ -1266,7 +1299,9 @@ private fun TraceMapCard(
                 Row(
                     modifier = Modifier
                         .align(Alignment.BottomStart)
-                        .padding(horizontal = 8.dp, vertical = 5.dp),
+                        .padding(horizontal = 8.dp, vertical = 6.dp)
+                        .background(Color(0xFFFFFBF2).copy(alpha = 0.92f), RoundedCornerShape(50))
+                        .padding(horizontal = 8.dp, vertical = 3.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -1293,8 +1328,9 @@ private fun TraceMapCard(
                     color = Color.White.copy(alpha = 0.85f),
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
-                        .background(Color.Black.copy(alpha = 0.45f), RoundedCornerShape(4.dp))
-                        .padding(horizontal = 5.dp, vertical = 2.dp)
+                        .padding(6.dp)
+                        .background(Color.Black.copy(alpha = 0.55f), RoundedCornerShape(50))
+                        .padding(horizontal = 7.dp, vertical = 2.dp)
                 )
             }
         }
@@ -1395,9 +1431,9 @@ private fun HeaderAppAvatar(
         StyledSurfaceCard(
             modifier = clickModifier.size(46.dp),
             shape = CircleShape,
-            border = BorderStroke(1.dp, palette.borderColor),
-            solidColor = palette.cardBg,
-            gradient = palette.cardGradient
+            border = BorderStroke(1.5.dp, Color(0xFFFBBF24)),
+            solidColor = palette.subCardBg,
+            gradient = null
         ) {
             Row(
                 modifier = Modifier.fillMaxSize(),
@@ -1407,7 +1443,7 @@ private fun HeaderAppAvatar(
                 Icon(
                     imageVector = Icons.Rounded.Favorite,
                     contentDescription = null,
-                    tint = palette.accentBlue,
+                    tint = palette.accentRed,
                     modifier = Modifier.size(20.dp)
                 )
             }
@@ -1439,9 +1475,9 @@ private fun DisciplineCircleBadge(
         StyledSurfaceCard(
             modifier = modifier.size(54.dp),
             shape = CircleShape,
-            border = BorderStroke(1.dp, palette.borderColor),
+            border = BorderStroke(1.5.dp, Color(0xFFFBBF24)),
             solidColor = palette.subCardBg,
-            gradient = palette.subCardGradient
+            gradient = null
         ) {
             Row(
                 modifier = Modifier.fillMaxSize(),
@@ -1451,7 +1487,7 @@ private fun DisciplineCircleBadge(
                 Icon(
                     imageVector = disciplineIcon(key, title),
                     contentDescription = null,
-                    tint = palette.accentBlue,
+                    tint = palette.accentRed,
                     modifier = Modifier.size(22.dp)
                 )
             }
@@ -1560,7 +1596,7 @@ private fun RacePhotoSelectorCard(
 
     StyledSurfaceCard(
         modifier = modifier.fillMaxWidth(),
-        border = BorderStroke(1.dp, palette.borderColor),
+        border = BorderStroke(1.5.dp, palette.borderColor),
         solidColor = palette.subCardBg,
         gradient = palette.subCardGradient
     ) {
@@ -1575,14 +1611,10 @@ private fun RacePhotoSelectorCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
+                SectionBadgePill(
                     text = title.uppercase(Locale.FRANCE),
-                    style = MaterialTheme.typography.labelLarge,
-                    fontFamily = titleFontFamily,
-                    fontWeight = FontWeight.Bold,
-                    color = palette.accentBlue,
-                    maxLines = 1,
-                    softWrap = false
+                    accentColor = palette.accentRed,
+                    bodyFontFamily = titleFontFamily
                 )
                 if (!photoPath.isNullOrBlank()) {
                     TextButton(onClick = onRemovePhoto) {
@@ -1606,7 +1638,7 @@ private fun RacePhotoSelectorCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(200.dp)
-                        .clip(RoundedCornerShape(10.dp))
+                        .clip(RoundedCornerShape(12.dp))
                         .background(palette.deepSubCardBg)
                         .clickable { showSourceDialog = true }
                 )
@@ -1616,7 +1648,7 @@ private fun RacePhotoSelectorCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(104.dp)
-                        .clip(RoundedCornerShape(10.dp))
+                        .clip(RoundedCornerShape(12.dp))
                         .background(palette.deepSubCardBg)
                         .clickable { showSourceDialog = true }
                 ) {
@@ -1633,25 +1665,32 @@ private fun RacePhotoSelectorCard(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                OutlinedButton(
+                Button(
                     onClick = { launchCamera() },
+                    shape = RoundedCornerShape(50),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Color(0xFFFBBF24),
+                        contentColor = Color(0xFF141414)
+                    ),
                     modifier = Modifier.weight(1f)
                 ) {
                     Text(
                         text = "Appareil photo",
                         fontFamily = bodyFontFamily,
-                        color = palette.textPrimary,
+                        fontWeight = FontWeight.Bold,
                         maxLines = 1,
                         softWrap = false
                     )
                 }
                 OutlinedButton(
                     onClick = { launchFilePicker() },
+                    shape = RoundedCornerShape(50),
                     modifier = Modifier.weight(1f)
                 ) {
                     Text(
                         text = "Choisir un fichier",
                         fontFamily = bodyFontFamily,
+                        fontWeight = FontWeight.SemiBold,
                         color = palette.textPrimary,
                         maxLines = 1,
                         softWrap = false
@@ -1738,11 +1777,13 @@ private fun OfficialRaceDetailEditor(
     val fieldColors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
         focusedTextColor = palette.textPrimary,
         unfocusedTextColor = palette.textPrimary,
-        focusedLabelColor = palette.accentBlue,
+        focusedContainerColor = palette.subCardBg,
+        unfocusedContainerColor = palette.subCardBg,
+        focusedLabelColor = palette.accentRed,
         unfocusedLabelColor = palette.textSecondary,
-        focusedBorderColor = palette.accentBlue,
+        focusedBorderColor = Color(0xFFFBBF24),
         unfocusedBorderColor = palette.borderColor,
-        cursorColor = palette.accentBlue
+        cursorColor = palette.accentRed
     )
 
     Column(
@@ -1766,18 +1807,17 @@ private fun OfficialRaceDetailEditor(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = "DOSSARD & INFOS DE COURSE",
-                        style = MaterialTheme.typography.labelLarge,
-                        fontFamily = titleFontFamily,
-                        fontWeight = FontWeight.Bold,
-                        color = palette.accentBlue
+                    SectionBadgePill(
+                        text = "DOSSARD & INFOS",
+                        accentColor = palette.accentRed,
+                        bodyFontFamily = titleFontFamily
                     )
                     Text(
                         text = if (autoSavedTick > 0) "Sauvegarde auto ✓" else "Sauvegarde auto active",
                         style = MaterialTheme.typography.labelSmall,
                         fontFamily = bodyFontFamily,
-                        color = palette.accentGreen,
+                        fontWeight = FontWeight.Bold,
+                        color = Color(0xFFFBBF24),
                         maxLines = 1,
                         softWrap = false
                     )
@@ -1891,16 +1931,17 @@ private fun OfficialRaceDetailEditor(
                         onSaveRace(buildUpdatedRace())
                         autoSavedTick += 1
                     },
+                    shape = RoundedCornerShape(50),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = palette.accentBlue,
-                        contentColor = Color.White
+                        containerColor = Color(0xFFFBBF24),
+                        contentColor = Color(0xFF141414)
                     ),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
                         text = if (autoSavedTick > 0) "Sauvegardé automatiquement ✓" else "Sauvegarder maintenant",
                         fontFamily = bodyFontFamily,
-                        fontWeight = FontWeight.SemiBold,
+                        fontWeight = FontWeight.Bold,
                         maxLines = 1,
                         softWrap = false
                     )
@@ -2018,12 +2059,18 @@ private fun OfficialRacesPage(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                TextButton(onClick = onBack) {
+                Button(
+                    onClick = onBack,
+                    shape = RoundedCornerShape(50),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Color(0xFFFBBF24),
+                        contentColor = Color(0xFF141414)
+                    )
+                ) {
                     Text(
                         text = "← Cockpit",
                         fontFamily = bodyFontFamily,
-                        fontWeight = FontWeight.SemiBold,
-                        color = palette.accentBlue,
+                        fontWeight = FontWeight.Bold,
                         maxLines = 1,
                         softWrap = false
                     )
@@ -2033,20 +2080,27 @@ private fun OfficialRacesPage(
                     text = "Courses officielles",
                     style = MaterialTheme.typography.titleLarge,
                     fontFamily = titleFontFamily,
-                    color = palette.textPrimary,
+                    color = if (palette.isDark) Color(0xFFFFFBF2) else palette.textPrimary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
 
-                Text(
-                    text = "${officialActivities.size}",
-                    style = MaterialTheme.typography.labelLarge,
-                    fontFamily = titleFontFamily,
-                    fontWeight = FontWeight.Bold,
-                    color = palette.accentBlue,
-                    maxLines = 1,
-                    softWrap = false
-                )
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(Color(0xFFFBBF24))
+                        .padding(horizontal = 10.dp, vertical = 4.dp)
+                ) {
+                    Text(
+                        text = "${officialActivities.size}",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontFamily = titleFontFamily,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = Color(0xFF141414),
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
             }
 
             StyledSurfaceCard(
@@ -2061,49 +2115,57 @@ private fun OfficialRacesPage(
                         .padding(12.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Text(
-                        text = "COURSES (Type_evenement = Course)",
-                        style = MaterialTheme.typography.labelSmall,
-                        fontFamily = bodyFontFamily,
-                        fontWeight = FontWeight.Bold,
-                        color = palette.accentBlue
+                    SectionBadgePill(
+                        text = "COURSES OFFICIELLES",
+                        accentColor = palette.accentRed,
+                        bodyFontFamily = titleFontFamily
                     )
                     Text(
                         text = "${officialActivities.size} courses • ${String.format(Locale.FRANCE, "%.1f km", totalKm)}" +
                             if (totalElevation > 0) " • D+ ${totalElevation}m" else "",
                         style = MaterialTheme.typography.bodyMedium,
                         fontFamily = bodyFontFamily,
-                        fontWeight = FontWeight.SemiBold,
-                        color = palette.textPrimary
+                        fontWeight = FontWeight.Bold,
+                        color = Color(0xFFFFFBF2)
                     )
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        OutlinedButton(
+                        Button(
                             onClick = {
                                 exportBackupLauncher.launch("cockpit_courses_secours.json")
                             },
+                            shape = RoundedCornerShape(50),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = Color(0xFFFBBF24),
+                                contentColor = Color(0xFF141414)
+                            ),
                             modifier = Modifier.weight(1f)
                         ) {
                             Text(
                                 text = "Exporter secours",
                                 fontFamily = bodyFontFamily,
-                                color = palette.textPrimary,
+                                fontWeight = FontWeight.Bold,
                                 maxLines = 1,
                                 softWrap = false
                             )
                         }
-                        OutlinedButton(
+                        Button(
                             onClick = {
                                 importBackupLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
                             },
+                            shape = RoundedCornerShape(50),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = palette.subCardBg,
+                                contentColor = palette.textPrimary
+                            ),
                             modifier = Modifier.weight(1f)
                         ) {
                             Text(
                                 text = "Importer / Fusionner",
                                 fontFamily = bodyFontFamily,
-                                color = palette.textPrimary,
+                                fontWeight = FontWeight.Bold,
                                 maxLines = 1,
                                 softWrap = false
                             )
@@ -2114,8 +2176,8 @@ private fun OfficialRacesPage(
                             text = backupStatusMessage.orEmpty(),
                             style = MaterialTheme.typography.labelSmall,
                             fontFamily = bodyFontFamily,
-                            fontWeight = FontWeight.SemiBold,
-                            color = palette.accentGreen
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFFFBBF24)
                         )
                     }
                 }
@@ -2124,7 +2186,7 @@ private fun OfficialRacesPage(
             if (officialActivities.isEmpty()) {
                 StyledSurfaceCard(
                     modifier = Modifier.fillMaxWidth(),
-                    border = BorderStroke(1.dp, palette.borderColor),
+                    border = BorderStroke(1.5.dp, palette.borderColor),
                     solidColor = palette.subCardBg,
                     gradient = palette.subCardGradient
                 ) {
@@ -2176,8 +2238,8 @@ private fun OfficialRacesPage(
                                 expandedRaceId = if (isExpanded) null else targetId
                             },
                         border = BorderStroke(
-                            width = if (isExpanded) 2.dp else 1.dp,
-                            color = if (isExpanded) palette.accentBlue else palette.borderColor
+                            width = if (isExpanded) 2.dp else 1.5.dp,
+                            color = if (isExpanded) Color(0xFFFBBF24) else palette.borderColor
                         ),
                         solidColor = palette.subCardBg,
                         gradient = palette.subCardGradient
@@ -2213,15 +2275,22 @@ private fun OfficialRacesPage(
                                     )
                                     if (!linkedRace?.bibNumber.isNullOrBlank()) {
                                         Spacer(Modifier.width(8.dp))
-                                        Text(
-                                            text = "#${linkedRace!!.bibNumber}",
-                                            style = MaterialTheme.typography.titleSmall,
-                                            fontFamily = titleFontFamily,
-                                            fontWeight = FontWeight.Bold,
-                                            color = palette.accentBlue,
-                                            maxLines = 1,
-                                            softWrap = false
-                                        )
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(50))
+                                                .background(Color(0xFFFBBF24))
+                                                .padding(horizontal = 8.dp, vertical = 2.dp)
+                                        ) {
+                                            Text(
+                                                text = "#${linkedRace!!.bibNumber}",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontFamily = titleFontFamily,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                color = Color(0xFF141414),
+                                                maxLines = 1,
+                                                softWrap = false
+                                            )
+                                        }
                                     }
                                 }
 
@@ -2278,8 +2347,8 @@ private fun OfficialRacesPage(
                                     text = if (isExpanded) "▲ Fermer la saisie" else "▼ Saisir infos & photos",
                                     style = MaterialTheme.typography.labelSmall,
                                     fontFamily = bodyFontFamily,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = palette.accentBlue,
+                                    fontWeight = FontWeight.Bold,
+                                    color = palette.accentRed,
                                     maxLines = 1,
                                     softWrap = false
                                 )
@@ -2295,7 +2364,7 @@ private fun OfficialRacesPage(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .height(68.dp),
-                                    shape = RoundedCornerShape(8.dp),
+                                    shape = RoundedCornerShape(10.dp),
                                     border = BorderStroke(1.dp, palette.borderColor),
                                     solidColor = palette.deepSubCardBg,
                                     gradient = palette.deepSubCardGradient
@@ -2328,7 +2397,7 @@ private fun OfficialRacesPage(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .height(68.dp),
-                                    shape = RoundedCornerShape(8.dp),
+                                    shape = RoundedCornerShape(10.dp),
                                     border = BorderStroke(1.dp, palette.borderColor),
                                     solidColor = palette.deepSubCardBg,
                                     gradient = palette.deepSubCardGradient
@@ -2549,8 +2618,8 @@ fun CockpitScreen(
         drawerContent = {
             ModalDrawerSheet(
                 drawerContainerColor = palette.cardBg,
-                drawerContentColor = palette.textPrimary,
-                modifier = Modifier.width(290.dp)
+                drawerContentColor = Color(0xFFFFFBF2),
+                modifier = Modifier.width(295.dp)
             ) {
                 Column(
                     modifier = Modifier
@@ -2573,7 +2642,7 @@ fun CockpitScreen(
                                 style = MaterialTheme.typography.titleMedium,
                                 fontFamily = titleFontFamily,
                                 fontWeight = FontWeight.Bold,
-                                color = palette.textPrimary,
+                                color = Color(0xFFFFFBF2),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -2581,7 +2650,7 @@ fun CockpitScreen(
                                 text = "Navigation & affichage",
                                 style = MaterialTheme.typography.bodySmall,
                                 fontFamily = bodyFontFamily,
-                                color = palette.textMuted,
+                                color = Color(0xFFE7D8C1),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -2589,7 +2658,7 @@ fun CockpitScreen(
                     }
 
                     HorizontalDivider(
-                        color = palette.dividerColor,
+                        color = Color(0xFF7F1D1D),
                         modifier = Modifier.padding(vertical = 4.dp)
                     )
 
@@ -2598,14 +2667,14 @@ fun CockpitScreen(
                             Icon(
                                 imageVector = Icons.Rounded.Star,
                                 contentDescription = null,
-                                tint = palette.accentBlue
+                                tint = palette.textPrimary
                             )
                         },
                         label = {
                             Text(
                                 text = "Courses officielles (${officialActivities.size})",
                                 fontFamily = bodyFontFamily,
-                                fontWeight = FontWeight.SemiBold,
+                                fontWeight = FontWeight.Bold,
                                 color = palette.textPrimary
                             )
                         },
@@ -2614,12 +2683,14 @@ fun CockpitScreen(
                             coroutineScope.launch { drawerState.close() }
                             showOfficialRacePage = true
                         },
+                        shape = RoundedCornerShape(50),
                         colors = NavigationDrawerItemDefaults.colors(
                             unselectedContainerColor = palette.subCardBg
                         )
                     )
 
                     CockpitPage.entries.forEach { page ->
+                        val isSelected = currentPage == page
                         val pageIcon = when (page) {
                             CockpitPage.FETE_METEO -> Icons.Rounded.DateRange
                             CockpitPage.SANTE -> Icons.Rounded.Favorite
@@ -2634,24 +2705,28 @@ fun CockpitScreen(
                                 Icon(
                                     imageVector = pageIcon,
                                     contentDescription = null,
-                                    tint = palette.accentBlue
+                                    tint = if (isSelected) palette.pillSelectedText else palette.accentRed
                                 )
                             },
                             label = {
                                 Text(
                                     text = page.menuLabel,
                                     fontFamily = bodyFontFamily,
-                                    fontWeight = if (currentPage == page) FontWeight.Bold else FontWeight.Normal,
-                                    color = if (currentPage == page) palette.accentBlue else palette.textPrimary
+                                    fontWeight = if (isSelected) FontWeight.ExtraBold else FontWeight.SemiBold,
+                                    color = if (isSelected) palette.pillSelectedText else palette.textPrimary
                                 )
                             },
-                            selected = currentPage == page,
+                            selected = isSelected,
                             onClick = {
                                 currentPage = page
                                 coroutineScope.launch { drawerState.close() }
                             },
+                            shape = RoundedCornerShape(50),
                             colors = NavigationDrawerItemDefaults.colors(
-                                unselectedContainerColor = palette.subCardBg
+                                selectedContainerColor = palette.pillSelectedBg,
+                                unselectedContainerColor = palette.subCardBg,
+                                selectedIconColor = palette.pillSelectedText,
+                                selectedTextColor = palette.pillSelectedText
                             )
                         )
                     }
@@ -2668,6 +2743,7 @@ fun CockpitScreen(
                             Text(
                                 text = if (isDarkMode) "Passer en mode Clair" else "Passer en mode Sombre",
                                 fontFamily = bodyFontFamily,
+                                fontWeight = FontWeight.SemiBold,
                                 color = palette.textPrimary
                             )
                         },
@@ -2678,6 +2754,7 @@ fun CockpitScreen(
                             prefs.edit().putBoolean("cockpit_dark_mode", next).apply()
                             coroutineScope.launch { drawerState.close() }
                         },
+                        shape = RoundedCornerShape(50),
                         colors = NavigationDrawerItemDefaults.colors(
                             unselectedContainerColor = palette.subCardBg
                         )
@@ -2695,6 +2772,7 @@ fun CockpitScreen(
                             Text(
                                 text = if (state.isLoading) "Actualisation en cours..." else "Actualiser maintenant",
                                 fontFamily = bodyFontFamily,
+                                fontWeight = FontWeight.Bold,
                                 color = if (state.isLoading) palette.textMuted else palette.textPrimary
                             )
                         },
@@ -2709,20 +2787,21 @@ fun CockpitScreen(
                                 }
                             }
                         },
+                        shape = RoundedCornerShape(50),
                         colors = NavigationDrawerItemDefaults.colors(
-                            unselectedContainerColor = palette.subCardBg
+                            unselectedContainerColor = Color(0xFFFBBF24)
                         )
                     )
 
                     Spacer(modifier = Modifier.weight(1f))
 
-                    HorizontalDivider(color = palette.dividerColor)
+                    HorizontalDivider(color = Color(0xFF7F1D1D))
 
                     Text(
                         text = "Synchro auto : toutes les ${autoRefreshMinutes} min",
                         style = MaterialTheme.typography.labelSmall,
                         fontFamily = bodyFontFamily,
-                        color = palette.textMuted,
+                        color = Color(0xFFE7D8C1),
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                     )
                 }
@@ -2743,48 +2822,71 @@ fun CockpitScreen(
                     .padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Row(
+                StyledSurfaceCard(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                    border = BorderStroke(1.5.dp, palette.borderColor),
+                    solidColor = palette.cardBg,
+                    gradient = palette.cardGradient
                 ) {
-                    HeaderAppAvatar(
-                        palette = palette,
-                        onClick = {
-                            coroutineScope.launch { drawerState.open() }
-                        }
-                    )
-
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(
-                            text = "Cockpit suivie activités & biométrie",
-                            style = MaterialTheme.typography.headlineSmall,
-                            fontFamily = titleFontFamily,
-                            color = palette.textPrimary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                        HeaderAppAvatar(
+                            palette = palette,
+                            onClick = {
+                                coroutineScope.launch { drawerState.open() }
+                            }
                         )
-                        if (state.isLoading) {
+
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
                             Text(
-                                text = "Synchronisation en cours...",
-                                style = MaterialTheme.typography.bodySmall,
-                                fontFamily = bodyFontFamily,
-                                color = palette.textMuted,
+                                text = "Cockpit suivie activités & biométrie",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontFamily = titleFontFamily,
+                                fontWeight = FontWeight.Bold,
+                                color = Color(0xFFFFFBF2),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
-                        } else {
+                            if (state.isLoading) {
+                                SectionBadgePill(
+                                    text = "Synchronisation en cours...",
+                                    accentColor = palette.accentAmber,
+                                    bodyFontFamily = bodyFontFamily
+                                )
+                            } else {
+                                SectionBadgePill(
+                                    text = currentPage.menuLabel,
+                                    accentColor = palette.accentRed,
+                                    bodyFontFamily = bodyFontFamily
+                                )
+                            }
+                        }
+
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(Color(0xFFFBBF24))
+                                .clickable {
+                                    coroutineScope.launch { drawerState.open() }
+                                }
+                                .padding(horizontal = 10.dp, vertical = 6.dp)
+                        ) {
                             Text(
-                                text = currentPage.menuLabel,
-                                style = MaterialTheme.typography.bodySmall,
-                                fontFamily = bodyFontFamily,
-                                fontWeight = FontWeight.SemiBold,
-                                color = palette.accentBlue,
+                                text = "Menu",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontFamily = titleFontFamily,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = Color(0xFF141414),
                                 maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                                softWrap = false
                             )
                         }
                     }
@@ -2795,11 +2897,11 @@ fun CockpitScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        CircularProgressIndicator(color = palette.accentBlue)
+                        CircularProgressIndicator(color = Color(0xFFFBBF24))
                         Text(
                             text = "Récupération des données...",
                             fontFamily = bodyFontFamily,
-                            color = palette.textSecondary
+                            color = if (palette.isDark) Color(0xFFFFFBF2) else palette.textSecondary
                         )
                     }
                 }
@@ -2807,9 +2909,9 @@ fun CockpitScreen(
                 if (!hasAnyData) {
                     StyledSurfaceCard(
                         modifier = Modifier.fillMaxWidth(),
-                        border = BorderStroke(1.dp, palette.borderColor),
-                        solidColor = palette.cardBg,
-                        gradient = palette.cardGradient
+                        border = BorderStroke(1.5.dp, palette.borderColor),
+                        solidColor = palette.subCardBg,
+                        gradient = palette.subCardGradient
                     ) {
                         Text(
                             text = "En attente de données",
@@ -2891,6 +2993,7 @@ fun CockpitScreen(
                 if (payload.summaryText.startsWith("Erreur")) {
                     Card(
                         modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(16.dp),
                         colors = CardDefaults.cardColors(containerColor = Color(0xFF3B1A22))
                     ) {
                         Text(
@@ -2937,7 +3040,7 @@ private fun TopFeteVacancesObjectifRow(
             if (stackVertically) {
                 Column(
                     modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     FeteEtVacancesGroupBox(
                         dateDisplay = dateDisplay,
@@ -3028,15 +3131,15 @@ private fun FeteEtVacancesGroupBox(
 
     StyledSurfaceCard(
         modifier = modifier,
-        border = BorderStroke(1.dp, palette.borderColor),
+        border = BorderStroke(1.5.dp, palette.borderColor),
         solidColor = palette.subCardBg,
         gradient = palette.subCardGradient
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(10.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+                .padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Row(
                 modifier = Modifier
@@ -3047,28 +3150,14 @@ private fun FeteEtVacancesGroupBox(
             ) {
                 Column(
                     modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Star,
-                            contentDescription = null,
-                            tint = palette.accentPurple,
-                            modifier = Modifier.size(15.dp)
-                        )
-                        Text(
-                            text = "FÊTE",
-                            style = MaterialTheme.typography.labelMedium,
-                            fontFamily = titleFontFamily,
-                            fontWeight = FontWeight.Bold,
-                            color = palette.accentPurple,
-                            maxLines = 1,
-                            softWrap = false
-                        )
-                    }
+                    SectionBadgePill(
+                        text = "FÊTE",
+                        accentColor = palette.accentPurple,
+                        bodyFontFamily = titleFontFamily,
+                        icon = Icons.Rounded.Star
+                    )
 
                     Text(
                         text = safeDateText,
@@ -3082,7 +3171,7 @@ private fun FeteEtVacancesGroupBox(
                         text = nameDay,
                         style = MaterialTheme.typography.bodyMedium,
                         fontFamily = bodyFontFamily,
-                        fontWeight = FontWeight.SemiBold,
+                        fontWeight = FontWeight.Bold,
                         color = palette.textPrimary,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
@@ -3090,8 +3179,8 @@ private fun FeteEtVacancesGroupBox(
                 }
 
                 StyledSurfaceCard(
-                    modifier = Modifier.width(88.dp),
-                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.width(92.dp),
+                    shape = RoundedCornerShape(14.dp),
                     border = BorderStroke(1.dp, palette.borderColor),
                     solidColor = palette.deepSubCardBg,
                     gradient = palette.deepSubCardGradient
@@ -3105,7 +3194,7 @@ private fun FeteEtVacancesGroupBox(
                     ) {
                         Text(
                             text = moonPhase.emoji,
-                            fontSize = 30.sp,
+                            fontSize = 28.sp,
                             maxLines = 1,
                             softWrap = false
                         )
@@ -3113,7 +3202,7 @@ private fun FeteEtVacancesGroupBox(
                             text = moonPhase.label,
                             fontSize = 10.sp,
                             fontFamily = bodyFontFamily,
-                            fontWeight = FontWeight.SemiBold,
+                            fontWeight = FontWeight.Bold,
                             color = palette.textPrimary,
                             maxLines = 1,
                             softWrap = false,
@@ -3137,33 +3226,19 @@ private fun FeteEtVacancesGroupBox(
                 modifier = Modifier
                     .fillMaxWidth()
                     .then(if (!stackVertically) Modifier.weight(1f) else Modifier),
-                verticalArrangement = Arrangement.spacedBy(3.dp)
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.DateRange,
-                        contentDescription = null,
-                        tint = palette.accentAmber,
-                        modifier = Modifier.size(15.dp)
-                    )
-                    Text(
-                        text = "VACANCES",
-                        style = MaterialTheme.typography.labelMedium,
-                        fontFamily = titleFontFamily,
-                        fontWeight = FontWeight.Bold,
-                        color = palette.accentAmber,
-                        maxLines = 1,
-                        softWrap = false
-                    )
-                }
+                SectionBadgePill(
+                    text = "VACANCES",
+                    accentColor = palette.accentAmber,
+                    bodyFontFamily = titleFontFamily,
+                    icon = Icons.Rounded.DateRange
+                )
                 Text(
                     text = holidays,
                     style = MaterialTheme.typography.bodySmall,
                     fontFamily = bodyFontFamily,
-                    fontWeight = FontWeight.SemiBold,
+                    fontWeight = FontWeight.Bold,
                     color = palette.textPrimary
                 )
             }
@@ -3184,14 +3259,14 @@ private fun ObjectifDetailBox(
 ) {
     StyledSurfaceCard(
         modifier = modifier,
-        border = BorderStroke(1.dp, palette.borderColor),
+        border = BorderStroke(1.5.dp, palette.borderColor),
         solidColor = palette.subCardBg,
         gradient = palette.subCardGradient
     ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(10.dp),
+                .padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Row(
@@ -3199,34 +3274,26 @@ private fun ObjectifDetailBox(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.CheckCircle,
-                        contentDescription = null,
-                        tint = palette.accentBlue,
-                        modifier = Modifier.size(15.dp)
-                    )
-                    Text(
-                        text = "OBJECTIF",
-                        style = MaterialTheme.typography.labelMedium,
-                        fontFamily = titleFontFamily,
-                        fontWeight = FontWeight.Bold,
-                        color = palette.accentBlue,
-                        maxLines = 1,
-                        softWrap = false
-                    )
-                }
+                SectionBadgePill(
+                    text = "OBJECTIF",
+                    accentColor = palette.accentBlue,
+                    bodyFontFamily = titleFontFamily,
+                    icon = Icons.Rounded.CheckCircle
+                )
                 if (totalGoals > 1) {
-                    TextButton(onClick = onNextGoal) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(Color(0xFFFBBF24))
+                            .clickable(onClick = onNextGoal)
+                            .padding(horizontal = 8.dp, vertical = 3.dp)
+                    ) {
                         Text(
                             text = "${goalIndex + 1}/$totalGoals →",
                             style = MaterialTheme.typography.labelSmall,
                             fontFamily = bodyFontFamily,
-                            color = palette.accentBlue,
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFF141414),
                             maxLines = 1,
                             softWrap = false
                         )
@@ -3439,14 +3506,14 @@ private fun TwoMeteoCard(
 ) {
     StyledSurfaceCard(
         modifier = modifier,
-        border = BorderStroke(1.dp, palette.borderColor),
+        border = BorderStroke(1.5.dp, palette.borderColor),
         solidColor = palette.subCardBg,
         gradient = palette.subCardGradient
     ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(10.dp),
+                .padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Row(
@@ -3454,32 +3521,25 @@ private fun TwoMeteoCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                SectionBadgePill(
+                    text = "2 MÉTÉO",
+                    accentColor = palette.accentBlue,
+                    bodyFontFamily = titleFontFamily,
+                    icon = Icons.Rounded.Info
+                )
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(palette.deepSubCardBg)
+                        .clickable(onClick = onEditCity2)
+                        .padding(horizontal = 8.dp, vertical = 3.dp)
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Info,
-                        contentDescription = null,
-                        tint = palette.accentBlue,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Text(
-                        text = "2 MÉTÉO",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontFamily = titleFontFamily,
-                        fontWeight = FontWeight.Bold,
-                        color = palette.accentBlue,
-                        maxLines = 1,
-                        softWrap = false
-                    )
-                }
-                TextButton(onClick = onEditCity2) {
                     Text(
                         text = "Ville 2",
                         style = MaterialTheme.typography.labelSmall,
                         fontFamily = bodyFontFamily,
-                        color = palette.textMuted,
+                        fontWeight = FontWeight.Bold,
+                        color = palette.textPrimary,
                         maxLines = 1,
                         softWrap = false
                     )
@@ -3551,6 +3611,8 @@ private fun WeatherMiniColumn(
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxHeight(),
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, palette.dividerColor),
                         solidColor = palette.deepSubCardBg,
                         gradient = palette.deepSubCardGradient
                     ) {
@@ -3580,7 +3642,7 @@ private fun WeatherMiniColumn(
                                 style = MaterialTheme.typography.labelLarge,
                                 fontFamily = bodyFontFamily,
                                 fontWeight = FontWeight.Bold,
-                                color = palette.accentBlue,
+                                color = palette.accentRed,
                                 maxLines = 1,
                                 softWrap = false
                             )
@@ -3613,14 +3675,14 @@ private fun MeteoSemaineCard(
 ) {
     StyledSurfaceCard(
         modifier = modifier,
-        border = BorderStroke(1.dp, palette.borderColor),
+        border = BorderStroke(1.5.dp, palette.borderColor),
         solidColor = palette.subCardBg,
         gradient = palette.subCardGradient
     ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(10.dp),
+                .padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Row(
@@ -3628,20 +3690,18 @@ private fun MeteoSemaineCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
+                SectionBadgePill(
                     text = "MÉTÉO SEMAINE • $locationLabel",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontFamily = titleFontFamily,
-                    fontWeight = FontWeight.Bold,
-                    color = palette.accentBlue,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
+                    accentColor = palette.accentBlue,
+                    bodyFontFamily = titleFontFamily,
+                    modifier = Modifier.weight(1f, fill = false)
                 )
+                Spacer(Modifier.width(6.dp))
                 Text(
                     text = "7 j",
                     style = MaterialTheme.typography.labelSmall,
                     fontFamily = bodyFontFamily,
+                    fontWeight = FontWeight.Bold,
                     color = palette.textMuted,
                     maxLines = 1,
                     softWrap = false
@@ -3667,6 +3727,8 @@ private fun MeteoSemaineCard(
                             modifier = Modifier
                                 .weight(1f)
                                 .fillMaxHeight(),
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.dp, palette.dividerColor),
                             solidColor = palette.deepSubCardBg,
                             gradient = palette.deepSubCardGradient
                         ) {
@@ -3706,8 +3768,8 @@ private fun MeteoSemaineCard(
                                     text = "${day.maxTemp}/${day.minTemp}",
                                     fontSize = 10.sp,
                                     fontFamily = bodyFontFamily,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = palette.accentBlue,
+                                    fontWeight = FontWeight.Bold,
+                                    color = palette.accentRed,
                                     maxLines = 1,
                                     softWrap = false
                                 )
@@ -3871,34 +3933,20 @@ private fun HealthHorizontalStrip(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Favorite,
-                        contentDescription = null,
-                        tint = palette.accentBlue,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Text(
-                        text = "Santé & Biométrie",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontFamily = titleFontFamily,
-                        fontWeight = FontWeight.Bold,
-                        color = palette.accentBlue,
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
+                SectionBadgePill(
+                    text = "Santé & Biométrie",
+                    accentColor = palette.accentRed,
+                    bodyFontFamily = titleFontFamily,
+                    icon = Icons.Rounded.Favorite,
+                    modifier = Modifier.weight(1f, fill = false)
+                )
                 Spacer(Modifier.width(8.dp))
                 Text(
                     text = health.date.ifBlank { "Dernier relevé" },
                     style = MaterialTheme.typography.labelSmall,
                     fontFamily = bodyFontFamily,
-                    color = palette.textMuted,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color(0xFFFFFBF2),
                     maxLines = 1,
                     softWrap = false
                 )
@@ -3909,15 +3957,21 @@ private fun HealthHorizontalStrip(
                 )
             }
 
-            HorizontalDivider(color = palette.dividerColor)
-
             if (!hasAnyHealthBlock) {
-                Text(
-                    text = "Aucune donnée santé",
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontFamily = bodyFontFamily,
-                    color = palette.textMuted
-                )
+                StyledSurfaceCard(
+                    modifier = Modifier.fillMaxWidth(),
+                    border = BorderStroke(1.dp, palette.borderColor),
+                    solidColor = palette.subCardBg,
+                    gradient = palette.subCardGradient
+                ) {
+                    Text(
+                        text = "Aucune donnée santé",
+                        modifier = Modifier.padding(12.dp),
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontFamily = bodyFontFamily,
+                        color = palette.textMuted
+                    )
+                }
             } else {
                 BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
                     val stackMain = maxWidth < 680.dp
@@ -4064,7 +4118,7 @@ private fun HealthGroupCard(
 ) {
     StyledSurfaceCard(
         modifier = modifier,
-        border = BorderStroke(1.dp, palette.borderColor),
+        border = BorderStroke(1.5.dp, palette.borderColor),
         solidColor = palette.subCardBg,
         gradient = palette.subCardGradient
     ) {
@@ -4074,27 +4128,12 @@ private fun HealthGroupCard(
                 .padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Icon(
-                    imageVector = group.icon,
-                    contentDescription = null,
-                    tint = group.accentColor,
-                    modifier = Modifier.size(15.dp)
-                )
-                Text(
-                    text = group.title,
-                    style = MaterialTheme.typography.labelLarge,
-                    fontFamily = titleFontFamily,
-                    fontWeight = FontWeight.Bold,
-                    color = group.accentColor,
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
+            SectionBadgePill(
+                text = group.title,
+                accentColor = group.accentColor,
+                bodyFontFamily = titleFontFamily,
+                icon = group.icon
+            )
 
             group.items.forEachIndexed { index, entry ->
                 if (index > 0) {
@@ -4113,7 +4152,7 @@ private fun HealthGroupCard(
                             text = entry.label,
                             style = MaterialTheme.typography.bodySmall,
                             fontFamily = bodyFontFamily,
-                            fontWeight = FontWeight.Medium,
+                            fontWeight = FontWeight.SemiBold,
                             color = palette.textSecondary,
                             maxLines = 1,
                             softWrap = false,
@@ -4148,7 +4187,6 @@ private fun HealthGroupCard(
         }
     }
 }
-
 
 @Composable
 private fun ActivitiesStackColumn(
@@ -4265,7 +4303,7 @@ private fun SketchDisciplineCard(
         ) {
             StyledSurfaceCard(
                 modifier = Modifier.fillMaxWidth(),
-                border = BorderStroke(1.dp, palette.borderColor),
+                border = BorderStroke(1.5.dp, palette.borderColor),
                 solidColor = palette.subCardBg,
                 gradient = palette.subCardGradient
             ) {
@@ -4278,7 +4316,7 @@ private fun SketchDisciplineCard(
                 ) {
                     Column(
                         modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         Text(
                             text = discipline.title,
@@ -4290,14 +4328,22 @@ private fun SketchDisciplineCard(
                             overflow = TextOverflow.Ellipsis
                         )
                         if (discipline.badgeValue.isNotBlank()) {
-                            Text(
-                                text = discipline.badgeValue,
-                                style = MaterialTheme.typography.labelSmall,
-                                fontFamily = bodyFontFamily,
-                                color = palette.accentBlue,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(50))
+                                    .background(Color(0xFFFBBF24))
+                                    .padding(horizontal = 9.dp, vertical = 2.dp)
+                            ) {
+                                Text(
+                                    text = discipline.badgeValue,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontFamily = bodyFontFamily,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color(0xFF141414),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
                     }
                     Spacer(Modifier.width(10.dp))
@@ -4438,24 +4484,20 @@ private fun DerniereActiviteSubBox(
 ) {
     StyledSurfaceCard(
         modifier = modifier,
-        border = BorderStroke(1.dp, palette.borderColor),
+        border = BorderStroke(1.5.dp, palette.borderColor),
         solidColor = palette.subCardBg,
         gradient = palette.subCardGradient
     ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(10.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
+                .padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            Text(
+            SectionBadgePill(
                 text = "Dernière Activité",
-                style = MaterialTheme.typography.labelLarge,
-                fontFamily = titleFontFamily,
-                fontWeight = FontWeight.Bold,
-                color = palette.accentBlue,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                accentColor = palette.accentBlue,
+                bodyFontFamily = titleFontFamily
             )
 
             if (latest != null) {
@@ -4473,7 +4515,7 @@ private fun DerniereActiviteSubBox(
                     text = latest.title,
                     style = MaterialTheme.typography.bodyMedium,
                     fontFamily = bodyFontFamily,
-                    fontWeight = FontWeight.SemiBold,
+                    fontWeight = FontWeight.Bold,
                     color = palette.textPrimary,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
@@ -4513,7 +4555,7 @@ private fun DerniereActiviteSubBox(
                             text = "Principaux : $effectivePrimary",
                             style = MaterialTheme.typography.bodySmall,
                             fontFamily = bodyFontFamily,
-                            fontWeight = FontWeight.SemiBold,
+                            fontWeight = FontWeight.Bold,
                             color = palette.accentAmber
                         )
                     }
@@ -4578,24 +4620,20 @@ private fun SuiviParPeriodeSubBox(
 
     StyledSurfaceCard(
         modifier = modifier,
-        border = BorderStroke(1.dp, palette.borderColor),
+        border = BorderStroke(1.5.dp, palette.borderColor),
         solidColor = palette.subCardBg,
         gradient = palette.subCardGradient
     ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(10.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+                .padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Text(
+            SectionBadgePill(
                 text = "Suivi par période",
-                style = MaterialTheme.typography.labelLarge,
-                fontFamily = titleFontFamily,
-                fontWeight = FontWeight.Bold,
-                color = palette.accentBlue,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                accentColor = palette.accentBlue,
+                bodyFontFamily = titleFontFamily
             )
 
             rows.forEachIndexed { idx, total ->
@@ -4636,7 +4674,8 @@ private fun SuiviParPeriodeSubBox(
                                 text = total.secondaryValue,
                                 style = MaterialTheme.typography.labelSmall,
                                 fontFamily = bodyFontFamily,
-                                color = palette.accentBlue,
+                                fontWeight = FontWeight.Bold,
+                                color = palette.accentRed,
                                 maxLines = 1,
                                 softWrap = false
                             )
@@ -4645,7 +4684,7 @@ private fun SuiviParPeriodeSubBox(
                             text = total.primaryValue,
                             style = MaterialTheme.typography.bodySmall,
                             fontFamily = bodyFontFamily,
-                            fontWeight = FontWeight.SemiBold,
+                            fontWeight = FontWeight.Bold,
                             color = palette.textPrimary,
                             maxLines = 1,
                             softWrap = false
@@ -4761,27 +4800,22 @@ private fun MuscleMapCard(
 
     StyledSurfaceCard(
         modifier = modifier.fillMaxWidth(),
-        border = BorderStroke(1.dp, palette.borderColor),
+        border = BorderStroke(1.5.dp, palette.borderColor),
         solidColor = palette.deepSubCardBg,
         gradient = palette.deepSubCardGradient
     ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(8.dp),
+                .padding(10.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Text(
+            SectionBadgePill(
                 text = "Carte musculaire",
-                style = MaterialTheme.typography.labelSmall,
-                fontFamily = titleFontFamily,
-                fontWeight = FontWeight.SemiBold,
-                color = palette.textSecondary,
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.fillMaxWidth()
+                accentColor = palette.accentRed,
+                bodyFontFamily = titleFontFamily,
+                modifier = Modifier.align(Alignment.Start)
             )
 
             if (hasAnyVisual) {
@@ -4822,7 +4856,7 @@ private fun MuscleMapCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(mapHeight)
-                        .clip(RoundedCornerShape(10.dp))
+                        .clip(RoundedCornerShape(12.dp))
                         .background(palette.subCardBg)
                 ) {
                     Text(
@@ -4849,6 +4883,7 @@ private fun MuscleMapCard(
                         text = "Principaux",
                         fontSize = 10.sp,
                         fontFamily = bodyFontFamily,
+                        fontWeight = FontWeight.SemiBold,
                         color = palette.textPrimary,
                         maxLines = 1,
                         softWrap = false
@@ -4865,6 +4900,7 @@ private fun MuscleMapCard(
                         text = "Secondaires",
                         fontSize = 10.sp,
                         fontFamily = bodyFontFamily,
+                        fontWeight = FontWeight.SemiBold,
                         color = palette.textPrimary,
                         maxLines = 1,
                         softWrap = false
