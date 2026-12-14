@@ -1023,8 +1023,8 @@ private fun FastingTachometerGauge(
 
     val maxScaleHours = 24.0
     val clampedForNeedle = elapsedHours.coerceIn(0.0, maxScaleHours)
-    val startAngleDeg = -210f
-    val totalSweepDeg = 240f
+    val startAngleDeg = -225f
+    val totalSweepDeg = 270f
     val needleAngleDeg = startAngleDeg + ((clampedForNeedle / maxScaleHours).toFloat() * totalSweepDeg)
     val hasActiveStage = elapsedMs > 0L
 
@@ -1167,17 +1167,19 @@ private fun FastingTachometerGauge(
                         drawCircle(color = Color(0xFF141414), radius = 4.5f, center = Offset(cx, cy))
                     }
 
-                    val targetRad = Math.toRadians(
-                        (startAngleDeg + ((targetHours.coerceIn(0, 24) / maxScaleHours).toFloat() * totalSweepDeg)).toDouble()
-                    )
-                    drawCircle(
-                        color = Color(0xFFDC2626),
-                        radius = 5.5f,
-                        center = Offset(
-                            cx + (cos(targetRad) * (outerR * 0.86f)).toFloat(),
-                            cy + (sin(targetRad) * (outerR * 0.86f)).toFloat()
+                    if (hasActiveStage) {
+                        val targetRad = Math.toRadians(
+                            (startAngleDeg + ((targetHours.coerceIn(0, 24) / maxScaleHours).toFloat() * totalSweepDeg)).toDouble()
                         )
-                    )
+                        drawCircle(
+                            color = Color(0xFFDC2626),
+                            radius = 5.5f,
+                            center = Offset(
+                                cx + (cos(targetRad) * (outerR * 0.86f)).toFloat(),
+                                cy + (sin(targetRad) * (outerR * 0.86f)).toFloat()
+                            )
+                        )
+                    }
                 }
             }
 
