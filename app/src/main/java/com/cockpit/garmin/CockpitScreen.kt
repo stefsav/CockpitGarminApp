@@ -357,30 +357,44 @@ private fun overlapDurationMs(
     return max(0L, end - start)
 }
 
-private fun computeCurrentWeekFastingMs(
+private data class WeekDayFastingCell(
+    val shortLetter: String,
+    val durationMs: Long
+)
+
+private fun computeCurrentWeekDayCells(
     state: FastingPersistedState,
     nowEpochMs: Long
-): Long {
+): List<WeekDayFastingCell> {
     val zone = ZoneId.systemDefault()
     val today = Instant.ofEpochMilli(nowEpochMs).atZone(zone).toLocalDate()
     val weekStart = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
-    val weekEndExclusive = weekStart.plusWeeks(1)
-    val weekStartMs = weekStart.atStartOfDay(zone).toInstant().toEpochMilli()
-    val weekEndMs = weekEndExclusive.atStartOfDay(zone).toInstant().toEpochMilli()
+    val letters = listOf("L", "M", "M", "J", "V", "S", "D")
 
-    var total = 0L
-    for (rec in state.history) {
-        total += overlapDurationMs(rec.startEpochMs, rec.endEpochMs, weekStartMs, weekEndMs)
-    }
-    if (state.isRunning && state.startEpochMs != null && state.startEpochMs > 0L) {
-        val alreadyLogged = state.history.any {
-            it.startEpochMs == state.startEpochMs && it.endEpochMs >= nowEpochMs - 5_000L
+    val allIntervals = buildList {
+        for (rec in state.history) {
+            add(rec.startEpochMs to rec.endEpochMs)
         }
-        if (!alreadyLogged) {
-            total += overlapDurationMs(state.startEpochMs, max(nowEpochMs, state.startEpochMs), weekStartMs, weekEndMs)
+        if (state.isRunning && state.startEpochMs != null && state.startEpochMs > 0L) {
+            val safeNow = max(nowEpochMs, state.startEpochMs)
+            val alreadyLogged = state.history.any {
+                it.startEpochMs == state.startEpochMs && it.endEpochMs >= safeNow - 5_000L
+            }
+            if (!alreadyLogged) {
+                add(state.startEpochMs to safeNow)
+            }
         }
     }
-    return total
+
+    return letters.mapIndexed { idx, letter ->
+        val dayDate = weekStart.plusDays(idx.toLong())
+        val dayStartMs = dayDate.atStartOfDay(zone).toInstant().toEpochMilli()
+        val dayEndMs = dayDate.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
+        val daySumMs = allIntervals.sumOf { (s, e) ->
+            overlapDurationMs(s, e, dayStartMs, dayEndMs)
+        }
+        WeekDayFastingCell(shortLetter = letter, durationMs = daySumMs)
+    }
 }
 
 private fun computeTodayFastingSummary(
@@ -966,7 +980,7 @@ private fun FastingTachometerGauge(
     elapsedHours: Double,
     targetHours: Int,
     isRunning: Boolean,
-    weekFastingMs: Long,
+    weekDayCells: List<WeekDayFastingCell>,
     palette: CockpitPalette,
     titleFontFamily: FontFamily,
     bodyFontFamily: FontFamily,
@@ -977,6 +991,13 @@ private fun FastingTachometerGauge(
     val startAngleDeg = -210f
     val totalSweepDeg = 240f
     val needleAngleDeg = startAngleDeg + ((clampedForNeedle / maxScaleHours).toFloat() * totalSweepDeg)
+
+    val activeDays = weekDayCells.filter { it.durationMs > 0L }
+    val avgMs = if (activeDays.isNotEmpty()) {
+        activeDays.sumOf { it.durationMs } / activeDays.size
+    } else {
+        0L
+    }
 
     StyledSurfaceCard(
         modifier = modifier.fillMaxWidth(),
@@ -1231,40 +1252,96 @@ private fun FastingTachometerGauge(
                 solidColor = palette.deepSubCardBg,
                 gradient = palette.deepSubCardGradient
             ) {
-                Row(
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                        .padding(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
-                        Text(
-                            text = "TEMPS DE JEÛNE • SEMAINE EN COURS",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontFamily = bodyFontFamily,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = palette.accentRed
-                        )
-                        Text(
-                            text = "Lundi à aujourd'hui",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontFamily = bodyFontFamily,
-                            color = palette.textMuted
-                        )
+                        weekDayCells.forEach { cell ->
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(Color(0xFFFBBF24))
+                                    .padding(vertical = 3.dp)
+                            ) {
+                                Text(
+                                    text = cell.shortLetter,
+                                    fontSize = 10.sp,
+                                    fontFamily = bodyFontFamily,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = Color(0xFF141414),
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
+                        }
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .weight(1.25f)
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(palette.accentRed)
+                                .padding(vertical = 3.dp)
+                        ) {
+                            Text(
+                                text = "MOY",
+                                fontSize = 10.sp,
+                                fontFamily = bodyFontFamily,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = Color(0xFFFFFBF2),
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
                     }
-                    Text(
-                        text = formatDurationHoursMinutes(weekFastingMs),
-                        style = MaterialTheme.typography.titleMedium,
-                        fontFamily = titleFontFamily,
-                        fontWeight = FontWeight.ExtraBold,
-                        color = palette.accentGreen,
-                        maxLines = 1,
-                        softWrap = false
-                    )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        weekDayCells.forEach { cell ->
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(vertical = 4.dp)
+                            ) {
+                                Text(
+                                    text = if (cell.durationMs > 0L) formatDurationHoursMinutes(cell.durationMs) else "-",
+                                    fontSize = 9.sp,
+                                    fontFamily = bodyFontFamily,
+                                    fontWeight = if (cell.durationMs > 0L) FontWeight.Bold else FontWeight.Normal,
+                                    color = if (cell.durationMs > 0L) palette.textPrimary else palette.textMuted,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
+                        }
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .weight(1.25f)
+                                .padding(vertical = 4.dp)
+                        ) {
+                            Text(
+                                text = if (avgMs > 0L) formatDurationHoursMinutes(avgMs) else "-",
+                                fontSize = 9.sp,
+                                fontFamily = bodyFontFamily,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = palette.accentGreen,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -1302,8 +1379,8 @@ private fun IntermittentFastingPage(
 
     val elapsedHours = elapsedMs / 3_600_000.0
     val currentStage = FASTING_STAGES.lastOrNull { elapsedHours >= it.startHours } ?: FASTING_STAGES.first()
-    val weekFastingMs = remember(fastingState, nowEpochMs) {
-        computeCurrentWeekFastingMs(fastingState, nowEpochMs)
+    val weekDayCells = remember(fastingState, nowEpochMs) {
+        computeCurrentWeekDayCells(fastingState, nowEpochMs)
     }
 
     Column(
@@ -1388,7 +1465,7 @@ private fun IntermittentFastingPage(
                     elapsedHours = elapsedHours,
                     targetHours = fastingState.targetHours,
                     isRunning = fastingState.isRunning,
-                    weekFastingMs = weekFastingMs,
+                    weekDayCells = weekDayCells,
                     palette = palette,
                     titleFontFamily = titleFontFamily,
                     bodyFontFamily = bodyFontFamily
