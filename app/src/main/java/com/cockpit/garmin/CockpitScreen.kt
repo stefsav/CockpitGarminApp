@@ -129,12 +129,14 @@ import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 import java.text.Normalizer
+import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.DateTimeParseException
+import java.time.temporal.TemporalAdjusters
 import java.util.Locale
 import kotlin.math.cos
 import kotlin.math.ln
@@ -342,6 +344,69 @@ private fun saveFastingState(context: Context, state: FastingPersistedState) {
             .putString("history_json", arr.toString())
             .apply()
     }
+}
+
+private fun overlapDurationMs(
+    intervalStartMs: Long,
+    intervalEndMs: Long,
+    windowStartMs: Long,
+    windowEndMs: Long
+): Long {
+    val start = max(intervalStartMs, windowStartMs)
+    val end = min(intervalEndMs, windowEndMs)
+    return max(0L, end - start)
+}
+
+private fun computeCurrentWeekFastingMs(
+    state: FastingPersistedState,
+    nowEpochMs: Long
+): Long {
+    val zone = ZoneId.systemDefault()
+    val today = Instant.ofEpochMilli(nowEpochMs).atZone(zone).toLocalDate()
+    val weekStart = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+    val weekEndExclusive = weekStart.plusWeeks(1)
+    val weekStartMs = weekStart.atStartOfDay(zone).toInstant().toEpochMilli()
+    val weekEndMs = weekEndExclusive.atStartOfDay(zone).toInstant().toEpochMilli()
+
+    var total = 0L
+    for (rec in state.history) {
+        total += overlapDurationMs(rec.startEpochMs, rec.endEpochMs, weekStartMs, weekEndMs)
+    }
+    if (state.isRunning && state.startEpochMs != null && state.startEpochMs > 0L) {
+        val alreadyLogged = state.history.any {
+            it.startEpochMs == state.startEpochMs && it.endEpochMs >= nowEpochMs - 5_000L
+        }
+        if (!alreadyLogged) {
+            total += overlapDurationMs(state.startEpochMs, max(nowEpochMs, state.startEpochMs), weekStartMs, weekEndMs)
+        }
+    }
+    return total
+}
+
+private fun computeTodayFastingSummary(
+    state: FastingPersistedState,
+    nowEpochMs: Long
+): String {
+    val zone = ZoneId.systemDefault()
+    val today = Instant.ofEpochMilli(nowEpochMs).atZone(zone).toLocalDate()
+    val dayStartMs = today.atStartOfDay(zone).toInstant().toEpochMilli()
+    val dayEndMs = today.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
+
+    var totalMs = 0L
+    for (rec in state.history) {
+        totalMs += overlapDurationMs(rec.startEpochMs, rec.endEpochMs, dayStartMs, dayEndMs)
+    }
+    if (state.isRunning && state.startEpochMs != null && state.startEpochMs > 0L) {
+        val alreadyLogged = state.history.any {
+            it.startEpochMs == state.startEpochMs && it.endEpochMs >= nowEpochMs - 5_000L
+        }
+        if (!alreadyLogged) {
+            totalMs += overlapDurationMs(state.startEpochMs, max(nowEpochMs, state.startEpochMs), dayStartMs, dayEndMs)
+        }
+    }
+
+    val durLabel = formatDurationHoursMinutes(totalMs)
+    return if (state.isRunning) "$durLabel (en cours)" else durLabel
 }
 
 private fun getMedalRotationDeg(context: Context, raceId: String): Int {
@@ -901,7 +966,7 @@ private fun FastingTachometerGauge(
     elapsedHours: Double,
     targetHours: Int,
     isRunning: Boolean,
-    currentStage: FastingStageInfo,
+    weekFastingMs: Long,
     palette: CockpitPalette,
     titleFontFamily: FontFamily,
     bodyFontFamily: FontFamily,
@@ -909,7 +974,6 @@ private fun FastingTachometerGauge(
 ) {
     val maxScaleHours = 24.0
     val clampedForNeedle = elapsedHours.coerceIn(0.0, maxScaleHours)
-    // Arc de 240° centré en haut : -210° (gauche bas) jusqu'à +30° (droite bas) en passant par -90° (12h en haut)
     val startAngleDeg = -210f
     val totalSweepDeg = 240f
     val needleAngleDeg = startAngleDeg + ((clampedForNeedle / maxScaleHours).toFloat() * totalSweepDeg)
@@ -952,7 +1016,6 @@ private fun FastingTachometerGauge(
                     val bandWidth = outerR * 0.22f
                     val bandMidR = outerR - bandWidth * 0.5f
 
-                    // Cadre extérieur style compteur vintage
                     drawCircle(
                         color = Color(0xFF7F1D1D),
                         radius = outerR + 8f,
@@ -970,12 +1033,11 @@ private fun FastingTachometerGauge(
                         center = Offset(cx, cy)
                     )
 
-                    // Secteurs de paliers sur l'arc 0h -> 24h
                     val segments = listOf(
-                        Triple(0.0, 12.0, Color(0xFF0284C7)),   // 0-12h Digestion (bleu)
-                        Triple(12.0, 16.0, Color(0xFF16A34A)),  // 12-16h Graisses (vert)
-                        Triple(16.0, 18.0, Color(0xFFF59E0B)),  // 16-18h Autophagie (ambre)
-                        Triple(18.0, 24.0, Color(0xFF7E22CE))   // 18-24h Cétose (violet)
+                        Triple(0.0, 12.0, Color(0xFF0284C7)),
+                        Triple(12.0, 16.0, Color(0xFF16A34A)),
+                        Triple(16.0, 18.0, Color(0xFFF59E0B)),
+                        Triple(18.0, 24.0, Color(0xFF7E22CE))
                     )
 
                     for ((hStart, hEnd, segColor) in segments) {
@@ -992,7 +1054,6 @@ private fun FastingTachometerGauge(
                         )
                     }
 
-                    // Graduations fines sur la couronne
                     val totalTicks = 48
                     for (i in 0..totalTicks) {
                         val frac = i.toFloat() / totalTicks.toFloat()
@@ -1015,7 +1076,6 @@ private fun FastingTachometerGauge(
                         )
                     }
 
-                    // Repère d'objectif (14h / 16h / 18h / 20h)
                     val targetRad = Math.toRadians(
                         (startAngleDeg + ((targetHours.coerceIn(0, 24) / maxScaleHours).toFloat() * totalSweepDeg)).toDouble()
                     )
@@ -1028,7 +1088,6 @@ private fun FastingTachometerGauge(
                         )
                     )
 
-                    // Médaillon central
                     val innerR = outerR - bandWidth - 6f
                     drawCircle(
                         color = Color(0xFF2B1115),
@@ -1042,7 +1101,6 @@ private fun FastingTachometerGauge(
                         style = Stroke(width = 3f)
                     )
 
-                    // Aiguille du compteur
                     val needleRad = Math.toRadians(needleAngleDeg.toDouble())
                     val tipLen = outerR - 6f
                     val tailLen = 14f
@@ -1078,7 +1136,6 @@ private fun FastingTachometerGauge(
                         )
                     )
 
-                    // Pivot central de l'aiguille
                     drawCircle(
                         color = Color(0xFFFBBF24),
                         radius = 11f,
@@ -1091,7 +1148,6 @@ private fun FastingTachometerGauge(
                     )
                 }
 
-                // Lecture centrale superposée au-dessus du pivot
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(1.dp),
@@ -1117,7 +1173,6 @@ private fun FastingTachometerGauge(
                     )
                 }
 
-                // Repères d'heures autour du cadran
                 Text(
                     text = "0h",
                     fontSize = 11.sp,
@@ -1176,25 +1231,39 @@ private fun FastingTachometerGauge(
                 solidColor = palette.deepSubCardBg,
                 gradient = palette.deepSubCardGradient
             ) {
-                Column(
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(10.dp),
-                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text(
+                            text = "TEMPS DE JEÛNE • SEMAINE EN COURS",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontFamily = bodyFontFamily,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = palette.accentRed
+                        )
+                        Text(
+                            text = "Lundi à aujourd'hui",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontFamily = bodyFontFamily,
+                            color = palette.textMuted
+                        )
+                    }
                     Text(
-                        text = "PALIER ACTIF : ${currentStage.title}",
-                        style = MaterialTheme.typography.labelSmall,
-                        fontFamily = bodyFontFamily,
+                        text = formatDurationHoursMinutes(weekFastingMs),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontFamily = titleFontFamily,
                         fontWeight = FontWeight.ExtraBold,
-                        color = palette.accentRed
-                    )
-                    Text(
-                        text = currentStage.subtitle,
-                        style = MaterialTheme.typography.labelSmall,
-                        fontFamily = bodyFontFamily,
-                        fontWeight = FontWeight.SemiBold,
-                        color = palette.textPrimary
+                        color = palette.accentGreen,
+                        maxLines = 1,
+                        softWrap = false
                     )
                 }
             }
@@ -1231,9 +1300,11 @@ private fun IntermittentFastingPage(
         0L
     }
 
-
     val elapsedHours = elapsedMs / 3_600_000.0
     val currentStage = FASTING_STAGES.lastOrNull { elapsedHours >= it.startHours } ?: FASTING_STAGES.first()
+    val weekFastingMs = remember(fastingState, nowEpochMs) {
+        computeCurrentWeekFastingMs(fastingState, nowEpochMs)
+    }
 
     Column(
         modifier = modifier.fillMaxWidth(),
@@ -1317,7 +1388,7 @@ private fun IntermittentFastingPage(
                     elapsedHours = elapsedHours,
                     targetHours = fastingState.targetHours,
                     isRunning = fastingState.isRunning,
-                    currentStage = currentStage,
+                    weekFastingMs = weekFastingMs,
                     palette = palette,
                     titleFontFamily = titleFontFamily,
                     bodyFontFamily = bodyFontFamily
@@ -5104,6 +5175,16 @@ private fun HealthHorizontalStrip(
     bodyFontFamily: FontFamily,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
+    val fastingState = remember(context) { loadFastingState(context) }
+    val todayFastingLabel = remember(fastingState) {
+        computeTodayFastingSummary(fastingState, System.currentTimeMillis())
+    }
+    val todayShortDate = remember {
+        val now = LocalDate.now()
+        String.format(Locale.FRANCE, "%02d/%02d", now.dayOfMonth, now.monthValue)
+    }
+
     val sleepMetrics = buildList {
         if (health.sleepHours.isNotBlank()) {
             val formattedSleep = formatSleepHoursMinutes(health.sleepHours)
@@ -5196,6 +5277,13 @@ private fun HealthHorizontalStrip(
                 label = "Écart cible",
                 value = targetDiffText,
                 dateLabel = health.nutritionDate.ifBlank { targetDateLabel }
+            )
+        )
+        add(
+            HealthMetricEntry(
+                label = "Jeûne du jour",
+                value = todayFastingLabel,
+                dateLabel = todayShortDate
             )
         )
         val macroParts = listOfNotNull(
