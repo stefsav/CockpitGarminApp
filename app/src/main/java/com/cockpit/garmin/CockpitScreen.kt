@@ -1026,7 +1026,7 @@ private fun FastingTachometerGauge(
     val clampedForNeedle = elapsedHours.coerceIn(0.0, maxScaleHours)
     val totalSweepDeg = 270f
     val needleRotationDeg = ((clampedForNeedle / maxScaleHours).toFloat() * totalSweepDeg)
-    val needleScale = 0.72f
+    val needleScale = 1.0f
     val hasActiveStage = elapsedMs > 0L
 
     StyledSurfaceCard(
