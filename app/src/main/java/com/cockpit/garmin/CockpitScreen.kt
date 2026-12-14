@@ -1222,13 +1222,15 @@ private fun IntermittentFastingPage(
     }
 
     val activeStartMs = fastingState.startEpochMs
+    val lastEndMs = fastingState.lastEndEpochMs
     val elapsedMs = if (fastingState.isRunning && activeStartMs != null) {
         max(0L, nowEpochMs - activeStartMs)
-    } else if (activeStartMs != null && fastingState.lastEndEpochMs != null && fastingState.lastEndEpochMs >= activeStartMs) {
-        fastingState.lastEndEpochMs - activeStartMs
+    } else if (activeStartMs != null && lastEndMs != null && lastEndMs >= activeStartMs) {
+        lastEndMs - activeStartMs
     } else {
         0L
     }
+
 
     val elapsedHours = elapsedMs / 3_600_000.0
     val currentStage = FASTING_STAGES.lastOrNull { elapsedHours >= it.startHours } ?: FASTING_STAGES.first()
