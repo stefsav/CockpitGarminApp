@@ -976,6 +976,15 @@ private fun SectionBadgePill(
     }
 }
 
+private fun findDrawableByCandidates(context: Context, vararg candidates: String): Int {
+    for (name in candidates) {
+        val clean = name.trim().lowercase(Locale.ROOT)
+        val id = context.resources.getIdentifier(clean, "drawable", context.packageName)
+        if (id != 0) return id
+    }
+    return 0
+}
+
 @Composable
 private fun FastingTachometerGauge(
     elapsedHours: Double,
@@ -990,10 +999,21 @@ private fun FastingTachometerGauge(
 ) {
     val context = LocalContext.current
     val bgResId = remember(context) {
-        context.resources.getIdentifier("cadran_jeune_fond", "drawable", context.packageName)
+        findDrawableByCandidates(
+            context,
+            "jeune_cadran_fond",
+            "cadran_jeune_fond",
+            "cadran_jeune",
+            "jeune_cadran"
+        )
     }
     val needleResId = remember(context) {
-        context.resources.getIdentifier("aiguille_jeune", "drawable", context.packageName)
+        findDrawableByCandidates(
+            context,
+            "jeune_aiguille",
+            "aiguille_jeune",
+            "aiguille"
+        )
     }
     val needleBitmap = remember(context, needleResId) {
         if (needleResId != 0) {
@@ -1116,7 +1136,7 @@ private fun FastingTachometerGauge(
                                 filterQuality = FilterQuality.High
                             )
                         }
-                    } else {
+                    } else if (bgResId == 0) {
                         val needleRad = Math.toRadians(needleAngleDeg.toDouble())
                         val tipLen = outerR * 0.68f
                         val tailLen = 14f
