@@ -494,6 +494,158 @@ private fun cockpitPalette(isDark: Boolean): CockpitPalette = if (isDark) {
     )
 }
 
+private fun agendaWeatherCacheFile(context: Context): File =
+    File(context.filesDir, "agenda_weather_cache.json")
+
+private fun saveAgendaAndWeatherCache(
+    context: Context,
+    agenda: AgendaContext,
+    weatherLeft: WeatherLocationBlock,
+    weatherRight: WeatherLocationBlock
+) {
+    runCatching {
+        val hasAgenda = agenda.dateLabel.isNotBlank() ||
+            agenda.nameDay.isNotBlank() ||
+            agenda.schoolHolidays.isNotBlank() ||
+            agenda.goals.isNotEmpty()
+        val hasLeft = weatherLeft.city.isNotBlank() || weatherLeft.slots.isNotEmpty()
+        val hasRight = weatherRight.city.isNotBlank() || weatherRight.slots.isNotEmpty()
+        if (!hasAgenda && !hasLeft && !hasRight) return
+
+        val existing = runCatching {
+            val f = agendaWeatherCacheFile(context)
+            if (f.exists()) JSONObject(f.readText()) else JSONObject()
+        }.getOrDefault(JSONObject())
+
+        if (hasAgenda) {
+            val goalsArr = JSONArray()
+            for (g in agenda.goals) {
+                goalsArr.put(
+                    JSONObject().apply {
+                        put("title", g.title)
+                        put("countdown", g.countdown)
+                        put("dateTime", g.dateTime)
+                        put("location", g.location)
+                        put("description", g.description)
+                    }
+                )
+            }
+            existing.put(
+                "agenda",
+                JSONObject().apply {
+                    put("dateLabel", agenda.dateLabel)
+                    put("nameDay", agenda.nameDay)
+                    put("schoolHolidays", agenda.schoolHolidays)
+                    put("goals", goalsArr)
+                }
+            )
+        }
+
+        fun encodeWeather(block: WeatherLocationBlock): JSONObject {
+            val slotsArr = JSONArray()
+            for (s in block.slots) {
+                slotsArr.put(
+                    JSONObject().apply {
+                        put("hour", s.hour)
+                        put("condition", s.condition)
+                        put("tempC", s.tempC)
+                        put("rainPct", s.rainPct)
+                    }
+                )
+            }
+            return JSONObject().apply {
+                put("city", block.city)
+                put("slots", slotsArr)
+            }
+        }
+
+        if (hasLeft) existing.put("weatherLeft", encodeWeather(weatherLeft))
+        if (hasRight) existing.put("weatherRight", encodeWeather(weatherRight))
+
+        agendaWeatherCacheFile(context).writeText(existing.toString())
+    }
+}
+
+private data class CachedAgendaWeather(
+    val agenda: AgendaContext,
+    val weatherLeft: WeatherLocationBlock,
+    val weatherRight: WeatherLocationBlock
+)
+
+private fun loadAgendaAndWeatherCache(context: Context): CachedAgendaWeather {
+    return runCatching {
+        val f = agendaWeatherCacheFile(context)
+        if (!f.exists()) {
+            return@runCatching CachedAgendaWeather(
+                agenda = AgendaContext(),
+                weatherLeft = WeatherLocationBlock(),
+                weatherRight = WeatherLocationBlock()
+            )
+        }
+        val root = JSONObject(f.readText())
+        val agObj = root.optJSONObject("agenda")
+        val goals = buildList {
+            val arr = agObj?.optJSONArray("goals")
+            if (arr != null) {
+                for (i in 0 until arr.length()) {
+                    val go = arr.optJSONObject(i) ?: continue
+                    add(
+                        RaceGoal(
+                            title = go.optString("title", ""),
+                            countdown = go.optString("countdown", ""),
+                            dateTime = go.optString("dateTime", ""),
+                            location = go.optString("location", ""),
+                            description = go.optString("description", "")
+                        )
+                    )
+                }
+            }
+        }
+        val agenda = AgendaContext(
+            dateLabel = agObj?.optString("dateLabel", "").orEmpty(),
+            nameDay = agObj?.optString("nameDay", "").orEmpty(),
+            schoolHolidays = agObj?.optString("schoolHolidays", "").orEmpty(),
+            goals = goals
+        )
+
+        fun decodeWeather(obj: JSONObject?): WeatherLocationBlock {
+            if (obj == null) return WeatherLocationBlock()
+            val slots = buildList {
+                val sArr = obj.optJSONArray("slots")
+                if (sArr != null) {
+                    for (i in 0 until sArr.length()) {
+                        val so = sArr.optJSONObject(i) ?: continue
+                        add(
+                            WeatherSlot(
+                                hour = so.optString("hour", ""),
+                                condition = so.optString("condition", ""),
+                                tempC = so.optString("tempC", ""),
+                                rainPct = so.optString("rainPct", "")
+                            )
+                        )
+                    }
+                }
+            }
+            return WeatherLocationBlock(
+                city = obj.optString("city", ""),
+                slots = slots
+            )
+        }
+
+        CachedAgendaWeather(
+            agenda = agenda,
+            weatherLeft = decodeWeather(root.optJSONObject("weatherLeft")),
+            weatherRight = decodeWeather(root.optJSONObject("weatherRight"))
+        )
+    }.getOrDefault(
+        CachedAgendaWeather(
+            agenda = AgendaContext(),
+            weatherLeft = WeatherLocationBlock(),
+            weatherRight = WeatherLocationBlock()
+        )
+    )
+}
+
 @Composable
 private fun StyledSurfaceCard(
     modifier: Modifier = Modifier,
@@ -2073,7 +2225,7 @@ private fun OfficialRacesPage(
 ) {
     val context = LocalContext.current
     val playClick = rememberCustomClickSound("clic_cockpit")
-    var expandedRaceId by remember { mutableStateOf<String?>(null) }
+    var expandedRaceId by rememberSaveable { mutableStateOf<String?>(null) }
     var backupStatusMessage by remember { mutableStateOf<String?>(null) }
 
     val exportBackupLauncher = rememberLauncherForActivityResult(
@@ -2554,7 +2706,7 @@ fun CockpitScreen(
     val context = LocalContext.current
     val playClick = rememberCustomClickSound("clic_cockpit")
     val prefs = remember { context.getSharedPreferences("cockpit_prefs", Context.MODE_PRIVATE) }
-    var isDarkMode by remember {
+    var isDarkMode by rememberSaveable {
         mutableStateOf(prefs.getBoolean("cockpit_dark_mode", true))
     }
     val palette = remember(isDarkMode) { cockpitPalette(isDarkMode) }
@@ -2566,10 +2718,13 @@ fun CockpitScreen(
     var tracesByDiscipline by remember(context) {
         mutableStateOf(loadTracesFromCache(context))
     }
+    var cachedAgendaWeather by remember(context) {
+        mutableStateOf(loadAgendaAndWeatherCache(context))
+    }
     var officialRaces by remember(context) {
         mutableStateOf(loadOrRestoreOfficialRaces(context))
     }
-    var showOfficialRacePage by remember { mutableStateOf(false) }
+    var showOfficialRacePage by rememberSaveable { mutableStateOf(false) }
     var currentPage by rememberSaveable { mutableStateOf(CockpitPage.FETE_METEO) }
 
     if (!showOfficialRacePage && currentPage != CockpitPage.FETE_METEO) {
@@ -2593,6 +2748,24 @@ fun CockpitScreen(
         }
     }
 
+    LaunchedEffect(state.payload.agenda, state.payload.weatherSaintMaurice, state.payload.weatherGrasse) {
+        saveAgendaAndWeatherCache(
+            context = context,
+            agenda = state.payload.agenda,
+            weatherLeft = state.payload.weatherSaintMaurice,
+            weatherRight = state.payload.weatherGrasse
+        )
+        val refreshedCache = loadAgendaAndWeatherCache(context)
+        if (refreshedCache.agenda.nameDay.isNotBlank() ||
+            refreshedCache.agenda.schoolHolidays.isNotBlank() ||
+            refreshedCache.agenda.goals.isNotEmpty() ||
+            refreshedCache.weatherLeft.slots.isNotEmpty() ||
+            refreshedCache.weatherRight.slots.isNotEmpty()
+        ) {
+            cachedAgendaWeather = refreshedCache
+        }
+    }
+
     suspend fun refreshWeekly() {
         val fetched = fetchWeeklyWeatherForDevice(context)
         if (fetched.isNotEmpty()) {
@@ -2608,30 +2781,47 @@ fun CockpitScreen(
         }
     }
 
+    fun triggerFullSync() {
+        viewModel.reloadFromCache()
+        val cachedTraces = loadTracesFromCache(context)
+        if (cachedTraces.isNotEmpty()) {
+            tracesByDiscipline = cachedTraces
+        }
+        val cachedWeekly = loadWeeklyWeatherFromCache(context)
+        if (cachedWeekly.isNotEmpty()) {
+            weeklyDays = cachedWeekly
+        }
+        val restoredAgendaWeather = loadAgendaAndWeatherCache(context)
+        if (restoredAgendaWeather.agenda.nameDay.isNotBlank() ||
+            restoredAgendaWeather.agenda.schoolHolidays.isNotBlank() ||
+            restoredAgendaWeather.agenda.goals.isNotEmpty() ||
+            restoredAgendaWeather.weatherLeft.slots.isNotEmpty() ||
+            restoredAgendaWeather.weatherRight.slots.isNotEmpty()
+        ) {
+            cachedAgendaWeather = restoredAgendaWeather
+        }
+        val restoredRaces = loadOrRestoreOfficialRaces(context)
+        if (restoredRaces.isNotEmpty()) {
+            officialRaces = mergeRacesParallel(officialRaces, restoredRaces)
+        }
+
+        if (endpointUrl.isNotBlank()) {
+            viewModel.refresh(endpointUrl)
+        }
+        coroutineScope.launch {
+            refreshWeekly()
+            refreshTraces()
+        }
+    }
+
+    LaunchedEffect(context) {
+        triggerFullSync()
+    }
+
     DisposableEffect(lifecycleOwner, endpointUrl, context) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
-                viewModel.reloadFromCache()
-                val cachedTraces = loadTracesFromCache(context)
-                if (cachedTraces.isNotEmpty()) {
-                    tracesByDiscipline = cachedTraces
-                }
-                val cachedWeekly = loadWeeklyWeatherFromCache(context)
-                if (cachedWeekly.isNotEmpty()) {
-                    weeklyDays = cachedWeekly
-                }
-                val restoredRaces = loadOrRestoreOfficialRaces(context)
-                if (restoredRaces.isNotEmpty()) {
-                    officialRaces = mergeRacesParallel(officialRaces, restoredRaces)
-                }
-
-                if (endpointUrl.isNotBlank()) {
-                    viewModel.refresh(endpointUrl)
-                }
-                coroutineScope.launch {
-                    refreshWeekly()
-                    refreshTraces()
-                }
+                triggerFullSync()
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -2641,8 +2831,6 @@ fun CockpitScreen(
     }
 
     LaunchedEffect(endpointUrl, autoRefreshMinutes) {
-        refreshWeekly()
-        refreshTraces()
         if (endpointUrl.isBlank() || autoRefreshMinutes <= 0L) return@LaunchedEffect
         while (true) {
             delay(autoRefreshMinutes * 60_000L)
@@ -2684,6 +2872,33 @@ fun CockpitScreen(
     }
 
     val payload = state.payload
+    val effectiveAgenda = remember(payload.agenda, cachedAgendaWeather.agenda) {
+        val pAgenda = payload.agenda
+        val cAgenda = cachedAgendaWeather.agenda
+        AgendaContext(
+            dateLabel = pAgenda.dateLabel.ifBlank { cAgenda.dateLabel },
+            nameDay = pAgenda.nameDay.ifBlank { cAgenda.nameDay },
+            schoolHolidays = pAgenda.schoolHolidays.ifBlank { cAgenda.schoolHolidays },
+            goals = pAgenda.goals.ifEmpty { cAgenda.goals }
+        )
+    }
+    val effectiveWeatherLeft = remember(payload.weatherSaintMaurice, cachedAgendaWeather.weatherLeft) {
+        val pLeft = payload.weatherSaintMaurice
+        val cLeft = cachedAgendaWeather.weatherLeft
+        WeatherLocationBlock(
+            city = pLeft.city.ifBlank { cLeft.city.ifBlank { "Saint-Maurice" } },
+            slots = pLeft.slots.ifEmpty { cLeft.slots }
+        )
+    }
+    val effectiveWeatherRight = remember(payload.weatherGrasse, cachedAgendaWeather.weatherRight) {
+        val pRight = payload.weatherGrasse
+        val cRight = cachedAgendaWeather.weatherRight
+        WeatherLocationBlock(
+            city = pRight.city.ifBlank { cRight.city.ifBlank { "Grasse" } },
+            slots = pRight.slots.ifEmpty { cRight.slots }
+        )
+    }
+
     val health = payload.health
     val activities = payload.activities
     val sortedDisciplines = remember(payload.disciplines) {
@@ -2694,10 +2909,16 @@ fun CockpitScreen(
         health.sleepHours.isNotBlank() ||
         health.nutritionCaloriesKcal.isNotBlank() ||
         activities.isNotEmpty() ||
-        sortedDisciplines.isNotEmpty()
+        sortedDisciplines.isNotEmpty() ||
+        effectiveAgenda.nameDay.isNotBlank() ||
+        effectiveAgenda.schoolHolidays.isNotBlank() ||
+        effectiveAgenda.goals.isNotEmpty() ||
+        effectiveWeatherLeft.slots.isNotEmpty() ||
+        effectiveWeatherRight.slots.isNotEmpty() ||
+        weeklyDays.isNotEmpty()
 
     val todayFormatted = remember { formatFrenchDayMonthYear() }
-    val dateLabelText = payload.agenda.dateLabel.ifBlank { todayFormatted }
+    val dateLabelText = effectiveAgenda.dateLabel.ifBlank { todayFormatted }
 
     ModalNavigationDrawer(
         drawerState = drawerState,
@@ -3016,7 +3237,7 @@ fun CockpitScreen(
                 } else {
                     if (currentPage == CockpitPage.FETE_METEO) {
                         TopFeteVacancesObjectifRow(
-                            agenda = payload.agenda,
+                            agenda = effectiveAgenda,
                             dateDisplay = dateLabelText,
                             palette = palette,
                             titleFontFamily = titleFontFamily,
@@ -3024,8 +3245,8 @@ fun CockpitScreen(
                         )
 
                         WeatherSplitRow(
-                            weatherLeft = payload.weatherSaintMaurice,
-                            weatherRight = payload.weatherGrasse,
+                            weatherLeft = effectiveWeatherLeft,
+                            weatherRight = effectiveWeatherRight,
                             weeklyDays = weeklyDays,
                             palette = palette,
                             titleFontFamily = titleFontFamily,
@@ -3115,7 +3336,7 @@ private fun TopFeteVacancesObjectifRow(
     modifier: Modifier = Modifier
 ) {
     val playClick = rememberCustomClickSound("clic_cockpit")
-    var goalIndex by remember { mutableIntStateOf(0) }
+    var goalIndex by rememberSaveable { mutableIntStateOf(0) }
     val safeGoal = agenda.goals.getOrNull(goalIndex.coerceIn(0, (agenda.goals.size - 1).coerceAtLeast(0)))
 
     StyledSurfaceCard(
