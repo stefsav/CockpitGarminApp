@@ -6,7 +6,10 @@ import android.content.pm.PackageManager
 import android.graphics.BitmapFactory
 import android.location.Location
 import android.location.LocationManager
+import android.media.AudioAttributes
+import android.media.SoundPool
 import android.net.Uri
+import android.view.SoundEffectConstants
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -89,6 +92,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
@@ -131,6 +135,50 @@ private const val GARMIN_TRACES_RAW_URL =
     "https://raw.githubusercontent.com/stefsav/CockpitGarminApp/main/garmin_traces.json"
 private val ATHLETE_BIRTH_DATE: LocalDate = LocalDate.of(1964, 10, 3)
 private const val ATHLETE_GENDER_CODE = "H"
+
+@Composable
+private fun rememberCustomClickSound(
+    rawResName: String = "clic_cockpit"
+): () -> Unit {
+    val context = LocalContext.current
+    val view = LocalView.current
+
+    val soundPoolState = remember(context, rawResName) {
+        val resId = context.resources.getIdentifier(rawResName, "raw", context.packageName)
+        if (resId == 0) {
+            null to 0
+        } else {
+            val attrs = AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                .build()
+            val pool = SoundPool.Builder()
+                .setMaxStreams(4)
+                .setAudioAttributes(attrs)
+                .build()
+            val soundId = pool.load(context, resId, 1)
+            pool to soundId
+        }
+    }
+
+    DisposableEffect(soundPoolState.first) {
+        onDispose {
+            soundPoolState.first?.release()
+        }
+    }
+
+    return remember(soundPoolState, view) {
+        {
+            val pool = soundPoolState.first
+            val soundId = soundPoolState.second
+            if (pool != null && soundId != 0) {
+                pool.play(soundId, 1f, 1f, 1, 0, 1f)
+            } else {
+                view.playSoundEffect(SoundEffectConstants.CLICK)
+            }
+        }
+    }
+}
 
 private data class TracePoint(
     val lat: Double,
@@ -1523,6 +1571,7 @@ private fun RacePhotoSelectorCard(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val playClick = rememberCustomClickSound("clic_cockpit")
     var showSourceDialog by remember { mutableStateOf(false) }
     var pendingCameraUri by remember { mutableStateOf<Uri?>(null) }
 
@@ -1574,6 +1623,7 @@ private fun RacePhotoSelectorCard(
             confirmButton = {
                 TextButton(
                     onClick = {
+                        playClick()
                         showSourceDialog = false
                         launchCamera()
                     }
@@ -1584,6 +1634,7 @@ private fun RacePhotoSelectorCard(
             dismissButton = {
                 TextButton(
                     onClick = {
+                        playClick()
                         showSourceDialog = false
                         launchFilePicker()
                     }
@@ -1617,7 +1668,12 @@ private fun RacePhotoSelectorCard(
                     bodyFontFamily = titleFontFamily
                 )
                 if (!photoPath.isNullOrBlank()) {
-                    TextButton(onClick = onRemovePhoto) {
+                    TextButton(
+                        onClick = {
+                            playClick()
+                            onRemovePhoto()
+                        }
+                    ) {
                         Text(
                             text = "Retirer",
                             style = MaterialTheme.typography.labelSmall,
@@ -1640,7 +1696,10 @@ private fun RacePhotoSelectorCard(
                         .height(200.dp)
                         .clip(RoundedCornerShape(12.dp))
                         .background(palette.deepSubCardBg)
-                        .clickable { showSourceDialog = true }
+                        .clickable {
+                            playClick()
+                            showSourceDialog = true
+                        }
                 )
             } else {
                 Box(
@@ -1650,7 +1709,10 @@ private fun RacePhotoSelectorCard(
                         .height(104.dp)
                         .clip(RoundedCornerShape(12.dp))
                         .background(palette.deepSubCardBg)
-                        .clickable { showSourceDialog = true }
+                        .clickable {
+                            playClick()
+                            showSourceDialog = true
+                        }
                 ) {
                     Text(
                         text = "Aucune photo enregistrée",
@@ -1666,7 +1728,10 @@ private fun RacePhotoSelectorCard(
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Button(
-                    onClick = { launchCamera() },
+                    onClick = {
+                        playClick()
+                        launchCamera()
+                    },
                     shape = RoundedCornerShape(50),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = Color(0xFFFBBF24),
@@ -1683,7 +1748,10 @@ private fun RacePhotoSelectorCard(
                     )
                 }
                 OutlinedButton(
-                    onClick = { launchFilePicker() },
+                    onClick = {
+                        playClick()
+                        launchFilePicker()
+                    },
                     shape = RoundedCornerShape(50),
                     modifier = Modifier.weight(1f)
                 ) {
@@ -1710,6 +1778,7 @@ private fun OfficialRaceDetailEditor(
     onSaveRace: (OfficialRace) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val playClick = rememberCustomClickSound("clic_cockpit")
     var name by remember(race.id) { mutableStateOf(race.name) }
     var dateLabel by remember(race.id) { mutableStateOf(race.dateLabel) }
     var bibNumber by remember(race.id) { mutableStateOf(race.bibNumber) }
@@ -1928,6 +1997,7 @@ private fun OfficialRaceDetailEditor(
 
                 Button(
                     onClick = {
+                        playClick()
                         onSaveRace(buildUpdatedRace())
                         autoSavedTick += 1
                     },
@@ -2002,6 +2072,7 @@ private fun OfficialRacesPage(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val playClick = rememberCustomClickSound("clic_cockpit")
     var expandedRaceId by remember { mutableStateOf<String?>(null) }
     var backupStatusMessage by remember { mutableStateOf<String?>(null) }
 
@@ -2060,7 +2131,10 @@ private fun OfficialRacesPage(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Button(
-                    onClick = onBack,
+                    onClick = {
+                        playClick()
+                        onBack()
+                    },
                     shape = RoundedCornerShape(50),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = Color(0xFFFBBF24),
@@ -2134,6 +2208,7 @@ private fun OfficialRacesPage(
                     ) {
                         Button(
                             onClick = {
+                                playClick()
                                 exportBackupLauncher.launch("cockpit_courses_secours.json")
                             },
                             shape = RoundedCornerShape(50),
@@ -2153,6 +2228,7 @@ private fun OfficialRacesPage(
                         }
                         Button(
                             onClick = {
+                                playClick()
                                 importBackupLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
                             },
                             shape = RoundedCornerShape(50),
@@ -2235,6 +2311,7 @@ private fun OfficialRacesPage(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clickable {
+                                playClick()
                                 expandedRaceId = if (isExpanded) null else targetId
                             },
                         border = BorderStroke(
@@ -2475,6 +2552,7 @@ fun CockpitScreen(
     val coroutineScope = rememberCoroutineScope()
     val lifecycleOwner = LocalLifecycleOwner.current
     val context = LocalContext.current
+    val playClick = rememberCustomClickSound("clic_cockpit")
     val prefs = remember { context.getSharedPreferences("cockpit_prefs", Context.MODE_PRIVATE) }
     var isDarkMode by remember {
         mutableStateOf(prefs.getBoolean("cockpit_dark_mode", true))
@@ -2496,6 +2574,7 @@ fun CockpitScreen(
 
     if (!showOfficialRacePage && currentPage != CockpitPage.FETE_METEO) {
         BackHandler(enabled = true) {
+            playClick()
             currentPage = CockpitPage.FETE_METEO
         }
     }
@@ -2575,6 +2654,7 @@ fun CockpitScreen(
 
     if (showOfficialRacePage) {
         BackHandler(enabled = true) {
+            playClick()
             showOfficialRacePage = false
         }
 
@@ -2687,6 +2767,7 @@ fun CockpitScreen(
                         },
                         selected = false,
                         onClick = {
+                            playClick()
                             coroutineScope.launch { drawerState.close() }
                             showOfficialRacePage = true
                         },
@@ -2725,6 +2806,7 @@ fun CockpitScreen(
                             },
                             selected = isSelected,
                             onClick = {
+                                playClick()
                                 currentPage = page
                                 coroutineScope.launch { drawerState.close() }
                             },
@@ -2756,6 +2838,7 @@ fun CockpitScreen(
                         },
                         selected = false,
                         onClick = {
+                            playClick()
                             val next = !isDarkMode
                             isDarkMode = next
                             prefs.edit().putBoolean("cockpit_dark_mode", next).apply()
@@ -2785,6 +2868,7 @@ fun CockpitScreen(
                         },
                         selected = false,
                         onClick = {
+                            playClick()
                             if (!state.isLoading) {
                                 viewModel.refresh(endpointUrl)
                                 coroutineScope.launch {
@@ -2845,6 +2929,7 @@ fun CockpitScreen(
                         HeaderAppAvatar(
                             palette = palette,
                             onClick = {
+                                playClick()
                                 coroutineScope.launch { drawerState.open() }
                             }
                         )
@@ -2882,6 +2967,7 @@ fun CockpitScreen(
                                 .clip(RoundedCornerShape(50))
                                 .background(Color(0xFFFBBF24))
                                 .clickable {
+                                    playClick()
                                     coroutineScope.launch { drawerState.open() }
                                 }
                                 .padding(horizontal = 10.dp, vertical = 6.dp)
@@ -3028,6 +3114,7 @@ private fun TopFeteVacancesObjectifRow(
     bodyFontFamily: FontFamily,
     modifier: Modifier = Modifier
 ) {
+    val playClick = rememberCustomClickSound("clic_cockpit")
     var goalIndex by remember { mutableIntStateOf(0) }
     val safeGoal = agenda.goals.getOrNull(goalIndex.coerceIn(0, (agenda.goals.size - 1).coerceAtLeast(0)))
 
@@ -3064,6 +3151,7 @@ private fun TopFeteVacancesObjectifRow(
                         totalGoals = agenda.goals.size,
                         goalIndex = goalIndex,
                         onNextGoal = {
+                            playClick()
                             if (agenda.goals.isNotEmpty()) {
                                 goalIndex = (goalIndex + 1) % agenda.goals.size
                             }
@@ -3099,6 +3187,7 @@ private fun TopFeteVacancesObjectifRow(
                         totalGoals = agenda.goals.size,
                         goalIndex = goalIndex,
                         onNextGoal = {
+                            playClick()
                             if (agenda.goals.isNotEmpty()) {
                                 goalIndex = (goalIndex + 1) % agenda.goals.size
                             }
@@ -3362,6 +3451,7 @@ private fun WeatherSplitRow(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val playClick = rememberCustomClickSound("clic_cockpit")
     val prefs = remember { context.getSharedPreferences("cockpit_prefs", Context.MODE_PRIVATE) }
     var showCityDialog by remember { mutableStateOf(false) }
     var cityInput by remember {
@@ -3387,7 +3477,12 @@ private fun WeatherSplitRow(
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         quickCities.take(3).forEach { c ->
-                            TextButton(onClick = { cityInput = c }) {
+                            TextButton(
+                                onClick = {
+                                    playClick()
+                                    cityInput = c
+                                }
+                            ) {
                                 Text(c, fontFamily = bodyFontFamily, maxLines = 1, softWrap = false)
                             }
                         }
@@ -3397,7 +3492,12 @@ private fun WeatherSplitRow(
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         quickCities.drop(3).forEach { c ->
-                            TextButton(onClick = { cityInput = c }) {
+                            TextButton(
+                                onClick = {
+                                    playClick()
+                                    cityInput = c
+                                }
+                            ) {
                                 Text(c, fontFamily = bodyFontFamily, maxLines = 1, softWrap = false)
                             }
                         }
@@ -3407,6 +3507,7 @@ private fun WeatherSplitRow(
             confirmButton = {
                 TextButton(
                     onClick = {
+                        playClick()
                         val clean = cityInput.trim().ifBlank { "Grasse" }
                         prefs.edit().putString("selected_weather_city", clean).apply()
                         showCityDialog = false
@@ -3417,7 +3518,12 @@ private fun WeatherSplitRow(
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showCityDialog = false }) {
+                TextButton(
+                    onClick = {
+                        playClick()
+                        showCityDialog = false
+                    }
+                ) {
                     Text("Annuler", fontFamily = bodyFontFamily)
                 }
             }
@@ -3449,6 +3555,7 @@ private fun WeatherSplitRow(
                         titleFontFamily = titleFontFamily,
                         bodyFontFamily = bodyFontFamily,
                         onEditCity2 = {
+                            playClick()
                             cityInput = prefs.getString("selected_weather_city", "Grasse") ?: "Grasse"
                             showCityDialog = true
                         },
@@ -3478,6 +3585,7 @@ private fun WeatherSplitRow(
                         titleFontFamily = titleFontFamily,
                         bodyFontFamily = bodyFontFamily,
                         onEditCity2 = {
+                            playClick()
                             cityInput = prefs.getString("selected_weather_city", "Grasse") ?: "Grasse"
                             showCityDialog = true
                         },
