@@ -989,11 +989,9 @@ private fun findDrawableByCandidates(context: Context, vararg candidates: String
 private fun FastingTachometerGauge(
     elapsedHours: Double,
     targetHours: Int,
-    isRunning: Boolean,
     elapsedMs: Long,
     currentStage: FastingStageInfo,
     palette: CockpitPalette,
-    titleFontFamily: FontFamily,
     bodyFontFamily: FontFamily,
     modifier: Modifier = Modifier
 ) {
@@ -1072,7 +1070,7 @@ private fun FastingTachometerGauge(
                     val w = size.width
                     val h = size.height
                     val cx = w * 0.5f
-                    val cy = h * 0.50f
+                    val cy = h * 0.48f
                     val outerR = min(w * 0.44f, h * 0.44f)
 
                     if (bgResId == 0) {
@@ -1168,30 +1166,17 @@ private fun FastingTachometerGauge(
                         drawCircle(color = Color(0xFFFBBF24), radius = 11f, center = Offset(cx, cy))
                         drawCircle(color = Color(0xFF141414), radius = 4.5f, center = Offset(cx, cy))
                     }
-                }
 
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(1.dp),
-                    modifier = Modifier.padding(top = 56.dp)
-                ) {
-                    Text(
-                        text = formatDurationHoursMinutes((elapsedHours * 3_600_000.0).toLong()),
-                        style = MaterialTheme.typography.titleLarge,
-                        fontFamily = titleFontFamily,
-                        fontWeight = FontWeight.ExtraBold,
-                        color = Color(0xFFFBBF24),
-                        maxLines = 1,
-                        softWrap = false
+                    val targetRad = Math.toRadians(
+                        (startAngleDeg + ((targetHours.coerceIn(0, 24) / maxScaleHours).toFloat() * totalSweepDeg)).toDouble()
                     )
-                    Text(
-                        text = if (isRunning) "JEÛNE EN COURS" else "JEÛNE",
-                        fontSize = 9.sp,
-                        fontFamily = bodyFontFamily,
-                        fontWeight = FontWeight.Bold,
-                        color = Color(0xFFFFFBF2),
-                        maxLines = 1,
-                        softWrap = false
+                    drawCircle(
+                        color = Color(0xFFDC2626),
+                        radius = 5.5f,
+                        center = Offset(
+                            cx + (cos(targetRad) * (outerR * 0.86f)).toFloat(),
+                            cy + (sin(targetRad) * (outerR * 0.86f)).toFloat()
+                        )
                     )
                 }
             }
@@ -1280,9 +1265,12 @@ private fun IntermittentFastingPage(
     val weekDayCells = remember(fastingState, nowEpochMs) {
         computeCurrentWeekDayCells(fastingState, nowEpochMs)
     }
+    val weekTotalMs = remember(weekDayCells) {
+        weekDayCells.sumOf { it.durationMs }
+    }
     val activeDays = weekDayCells.filter { it.durationMs > 0L }
     val avgMs = if (activeDays.isNotEmpty()) {
-        activeDays.sumOf { it.durationMs } / activeDays.size
+        weekTotalMs / activeDays.size
     } else {
         0L
     }
@@ -1368,11 +1356,9 @@ private fun IntermittentFastingPage(
                 FastingTachometerGauge(
                     elapsedHours = elapsedHours,
                     targetHours = fastingState.targetHours,
-                    isRunning = fastingState.isRunning,
                     elapsedMs = elapsedMs,
                     currentStage = currentStage,
                     palette = palette,
-                    titleFontFamily = titleFontFamily,
                     bodyFontFamily = bodyFontFamily
                 )
 
@@ -1513,12 +1499,27 @@ private fun IntermittentFastingPage(
                     .padding(12.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                SectionBadgePill(
-                    text = "SEMAINE EN COURS",
-                    accentColor = palette.accentBlue,
-                    bodyFontFamily = titleFontFamily,
-                    icon = Icons.Rounded.DateRange
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    SectionBadgePill(
+                        text = "SEMAINE EN COURS",
+                        accentColor = palette.accentBlue,
+                        bodyFontFamily = titleFontFamily,
+                        icon = Icons.Rounded.DateRange
+                    )
+                    Text(
+                        text = "Total : ${formatDurationHoursMinutes(weekTotalMs)}",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontFamily = bodyFontFamily,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = palette.accentRed,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
 
                 Column(
                     modifier = Modifier
