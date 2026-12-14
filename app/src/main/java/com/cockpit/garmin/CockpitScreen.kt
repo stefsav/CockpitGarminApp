@@ -108,7 +108,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
-import androidx.exifinterface.media.ExifInterface
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import coil.compose.AsyncImage
@@ -1750,25 +1749,10 @@ private fun rememberLocalPhotoBitmap(
             val rawBitmap = BitmapFactory.decodeFile(file.absolutePath, options)
                 ?: return@remember null
 
-            val exif = ExifInterface(file.absolutePath)
-            val orientation = exif.getAttributeInt(
-                ExifInterface.TAG_ORIENTATION,
-                ExifInterface.ORIENTATION_NORMAL
-            )
-
-            val matrix = Matrix()
-            when (orientation) {
-                ExifInterface.ORIENTATION_ROTATE_90 -> matrix.postRotate(90f)
-                ExifInterface.ORIENTATION_ROTATE_180 -> matrix.postRotate(180f)
-                ExifInterface.ORIENTATION_ROTATE_270 -> matrix.postRotate(270f)
-                ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> matrix.preScale(-1f, 1f)
-                ExifInterface.ORIENTATION_FLIP_VERTICAL -> matrix.preScale(1f, -1f)
-            }
-            if (normalizedExtra != 0) {
-                matrix.postRotate(normalizedExtra.toFloat())
-            }
-
-            val finalBitmap = if (!matrix.isIdentity) {
+            val finalBitmap = if (normalizedExtra != 0) {
+                val matrix = Matrix().apply {
+                    postRotate(normalizedExtra.toFloat())
+                }
                 Bitmap.createBitmap(
                     rawBitmap,
                     0,
