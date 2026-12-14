@@ -2392,46 +2392,45 @@ private fun OfficialRacesPage(
                                         }
                                     }
                                 }
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(74.dp)
-                ) {
-                    StyledSurfaceCard(
-                        modifier = Modifier.size(72.dp),
-                        shape = CircleShape,
-                        border = BorderStroke(1.5.dp, palette.borderColor),
-                        solidColor = palette.deepSubCardBg,
-                        gradient = palette.deepSubCardGradient
-                    ) {
-                        if (medalBmp != null) {
-                            Image(
-                                bitmap = medalBmp,
-                                contentDescription = "Médaille",
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .clip(CircleShape)
-                            )
-                        } else {
-                            Box(
-                                contentAlignment = Alignment.Center,
-                                modifier = Modifier.fillMaxSize()
-                            ) {
-                                Text(
-                                    text = "Médaille",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontFamily = bodyFontFamily,
-                                    color = palette.textMuted,
-                                    maxLines = 1,
-                                    softWrap = false
-                                )
-                            }
-                        }
-                    }
-                }
 
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(74.dp)
+                                ) {
+                                    StyledSurfaceCard(
+                                        modifier = Modifier.size(72.dp),
+                                        shape = CircleShape,
+                                        border = BorderStroke(1.5.dp, palette.borderColor),
+                                        solidColor = palette.deepSubCardBg,
+                                        gradient = palette.deepSubCardGradient
+                                    ) {
+                                        if (medalBmp != null) {
+                                            Image(
+                                                bitmap = medalBmp,
+                                                contentDescription = "Médaille",
+                                                contentScale = ContentScale.Crop,
+                                                modifier = Modifier
+                                                    .fillMaxSize()
+                                                    .clip(CircleShape)
+                                            )
+                                        } else {
+                                            Box(
+                                                contentAlignment = Alignment.Center,
+                                                modifier = Modifier.fillMaxSize()
+                                            ) {
+                                                Text(
+                                                    text = "Médaille",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    fontFamily = bodyFontFamily,
+                                                    color = palette.textMuted,
+                                                    maxLines = 1,
+                                                    softWrap = false
+                                                )
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }
