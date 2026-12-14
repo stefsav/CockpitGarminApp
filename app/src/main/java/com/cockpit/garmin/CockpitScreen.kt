@@ -992,6 +992,7 @@ private fun FastingTachometerGauge(
     val startAngleDeg = -210f
     val totalSweepDeg = 240f
     val needleAngleDeg = startAngleDeg + ((clampedForNeedle / maxScaleHours).toFloat() * totalSweepDeg)
+    val hasActiveStage = elapsedMs > 0L
 
     StyledSurfaceCard(
         modifier = modifier.fillMaxWidth(),
@@ -1246,79 +1247,44 @@ private fun FastingTachometerGauge(
                 solidColor = palette.deepSubCardBg,
                 gradient = palette.deepSubCardGradient
             ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(10.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    FASTING_STAGES.forEachIndexed { idx, stage ->
-                        if (idx > 0) {
-                            HorizontalDivider(color = palette.dividerColor)
-                        }
-                        val isCurrent = stage == currentStage && elapsedMs > 0L
-                        val isReached = elapsedHours >= stage.startHours && elapsedMs > 0L
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(
-                                    when {
-                                        isCurrent -> Color(0xFFFBBF24).copy(alpha = 0.25f)
-                                        isReached -> palette.subCardBg
-                                        else -> Color.Transparent
-                                    }
-                                )
-                                .padding(horizontal = 8.dp, vertical = 5.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(
-                                modifier = Modifier.weight(1f),
-                                verticalArrangement = Arrangement.spacedBy(1.dp)
-                            ) {
-                                Text(
-                                    text = stage.title,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontFamily = bodyFontFamily,
-                                    fontWeight = FontWeight.Bold,
-                                    color = palette.textPrimary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    text = stage.subtitle,
-                                    fontSize = 10.sp,
-                                    fontFamily = bodyFontFamily,
-                                    color = palette.textSecondary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                            Spacer(Modifier.width(6.dp))
-                            if (isCurrent) {
-                                Text(
-                                    text = "ACTIF",
-                                    fontSize = 10.sp,
-                                    fontFamily = bodyFontFamily,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    color = palette.accentRed,
-                                    maxLines = 1,
-                                    softWrap = false
-                                )
-                            } else if (isReached) {
-                                Text(
-                                    text = "ATTEINT",
-                                    fontSize = 10.sp,
-                                    fontFamily = bodyFontFamily,
-                                    fontWeight = FontWeight.Bold,
-                                    color = palette.accentGreen,
-                                    maxLines = 1,
-                                    softWrap = false
-                                )
-                            }
-                        }
+                if (hasActiveStage) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text(
+                            text = currentStage.title,
+                            style = MaterialTheme.typography.bodySmall,
+                            fontFamily = bodyFontFamily,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = palette.accentRed
+                        )
+                        Text(
+                            text = currentStage.subtitle,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontFamily = bodyFontFamily,
+                            fontWeight = FontWeight.SemiBold,
+                            color = palette.textPrimary
+                        )
+                        Text(
+                            text = currentStage.detail,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontFamily = bodyFontFamily,
+                            color = palette.textMuted
+                        )
                     }
+                } else {
+                    Text(
+                        text = "Aucun stade en cours — appuie sur Démarrer pour lancer le suivi.",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontFamily = bodyFontFamily,
+                        color = palette.textMuted,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(10.dp)
+                    )
                 }
             }
         }
