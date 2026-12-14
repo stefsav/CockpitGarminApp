@@ -3,7 +3,9 @@ package com.cockpit.garmin
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Matrix
 import android.location.Location
 import android.location.LocationManager
 import android.media.AudioAttributes
@@ -81,6 +83,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
@@ -105,6 +108,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
+import androidx.exifinterface.media.ExifInterface
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import coil.compose.AsyncImage
@@ -143,41 +147,74 @@ private fun rememberCustomClickSound(
     val context = LocalContext.current
     val view = LocalView.current
 
-    val soundPoolState = remember(context, rawResName) {
+    val soundState = remember(context, rawResName) {
         val resId = context.resources.getIdentifier(rawResName, "raw", context.packageName)
         if (resId == 0) {
-            null to 0
+            null
         } else {
             val attrs = AudioAttributes.Builder()
-                .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
+                .setUsage(AudioAttributes.USAGE_MEDIA)
                 .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
                 .build()
             val pool = SoundPool.Builder()
                 .setMaxStreams(4)
                 .setAudioAttributes(attrs)
                 .build()
-            val soundId = pool.load(context, resId, 1)
-            pool to soundId
+            var loaded = false
+            var pendingPlay = false
+            var soundId = 0
+
+            pool.setOnLoadCompleteListener { loadedPool, sampleId, status ->
+                if (status == 0 && sampleId == soundId) {
+                    loaded = true
+                    if (pendingPlay) {
+                        pendingPlay = false
+                        loadedPool.play(soundId, 1f, 1f, 1, 0, 1f)
+                    }
+                }
+            }
+            soundId = pool.load(context, resId, 1)
+            Triple(pool, soundId) {
+                if (loaded && soundId != 0) {
+                    pendingPlay = false
+                    pool.play(soundId, 1f, 1f, 1, 0, 1f)
+                } else if (soundId != 0) {
+                    pendingPlay = true
+                }
+            }
         }
     }
 
-    DisposableEffect(soundPoolState.first) {
+    DisposableEffect(soundState) {
         onDispose {
-            soundPoolState.first?.release()
+            soundState?.first?.release()
         }
     }
 
-    return remember(soundPoolState, view) {
+    return remember(soundState, view) {
         {
-            val pool = soundPoolState.first
-            val soundId = soundPoolState.second
-            if (pool != null && soundId != 0) {
-                pool.play(soundId, 1f, 1f, 1, 0, 1f)
+            if (soundState != null) {
+                soundState.third()
             } else {
                 view.playSoundEffect(SoundEffectConstants.CLICK)
             }
         }
     }
+}
+
+private fun getMedalRotationDeg(context: Context, raceId: String): Int {
+    if (raceId.isBlank()) return 0
+    val prefs = context.getSharedPreferences("cockpit_medal_rotations", Context.MODE_PRIVATE)
+    return ((prefs.getInt("rot_$raceId", 0) % 360) + 360) % 360
+}
+
+private fun setMedalRotationDeg(context: Context, raceId: String, deg: Int) {
+    if (raceId.isBlank()) return
+    val normalized = ((deg % 360) + 360) % 360
+    context.getSharedPreferences("cockpit_medal_rotations", Context.MODE_PRIVATE)
+        .edit()
+        .putInt("rot_$raceId", normalized)
+        .apply()
 }
 
 private data class TracePoint(
@@ -1696,16 +1733,60 @@ private fun DisciplineCircleBadge(
 }
 
 @Composable
-private fun rememberLocalPhotoBitmap(photoPath: String?): ImageBitmap? {
-    return remember(photoPath) {
+private fun rememberLocalPhotoBitmap(
+    photoPath: String?,
+    extraRotationDeg: Int = 0
+): ImageBitmap? {
+    val normalizedExtra = ((extraRotationDeg % 360) + 360) % 360
+    return remember(photoPath, normalizedExtra) {
         if (photoPath.isNullOrBlank()) return@remember null
         runCatching {
             val file = File(photoPath)
             if (!file.exists() || file.length() <= 0L) return@remember null
+
             val options = BitmapFactory.Options().apply {
                 inSampleSize = 2
             }
-            BitmapFactory.decodeFile(file.absolutePath, options)?.asImageBitmap()
+            val rawBitmap = BitmapFactory.decodeFile(file.absolutePath, options)
+                ?: return@remember null
+
+            val exif = ExifInterface(file.absolutePath)
+            val orientation = exif.getAttributeInt(
+                ExifInterface.TAG_ORIENTATION,
+                ExifInterface.ORIENTATION_NORMAL
+            )
+
+            val matrix = Matrix()
+            when (orientation) {
+                ExifInterface.ORIENTATION_ROTATE_90 -> matrix.postRotate(90f)
+                ExifInterface.ORIENTATION_ROTATE_180 -> matrix.postRotate(180f)
+                ExifInterface.ORIENTATION_ROTATE_270 -> matrix.postRotate(270f)
+                ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> matrix.preScale(-1f, 1f)
+                ExifInterface.ORIENTATION_FLIP_VERTICAL -> matrix.preScale(1f, -1f)
+            }
+            if (normalizedExtra != 0) {
+                matrix.postRotate(normalizedExtra.toFloat())
+            }
+
+            val finalBitmap = if (!matrix.isIdentity) {
+                Bitmap.createBitmap(
+                    rawBitmap,
+                    0,
+                    0,
+                    rawBitmap.width,
+                    rawBitmap.height,
+                    matrix,
+                    true
+                ).also { created ->
+                    if (created != rawBitmap) {
+                        rawBitmap.recycle()
+                    }
+                }
+            } else {
+                rawBitmap
+            }
+
+            finalBitmap.asImageBitmap()
         }.getOrNull()
     }
 }
@@ -1720,7 +1801,9 @@ private fun RacePhotoSelectorCard(
     bodyFontFamily: FontFamily,
     onPhotoSelected: (String) -> Unit,
     onRemovePhoto: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    extraRotationDeg: Int = 0,
+    onRotatePhoto: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
     val playClick = rememberCustomClickSound("clic_cockpit")
@@ -1819,21 +1902,44 @@ private fun RacePhotoSelectorCard(
                     accentColor = palette.accentRed,
                     bodyFontFamily = titleFontFamily
                 )
-                if (!photoPath.isNullOrBlank()) {
-                    TextButton(
-                        onClick = {
-                            playClick()
-                            onRemovePhoto()
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    if (!photoPath.isNullOrBlank() && onRotatePhoto != null) {
+                        TextButton(
+                            onClick = {
+                                playClick()
+                                onRotatePhoto()
+                            }
+                        ) {
+                            Text(
+                                text = "↻ 90°",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontFamily = bodyFontFamily,
+                                fontWeight = FontWeight.Bold,
+                                color = palette.accentRed,
+                                maxLines = 1,
+                                softWrap = false
+                            )
                         }
-                    ) {
-                        Text(
-                            text = "Retirer",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontFamily = bodyFontFamily,
-                            color = palette.textMuted,
-                            maxLines = 1,
-                            softWrap = false
-                        )
+                    }
+                    if (!photoPath.isNullOrBlank()) {
+                        TextButton(
+                            onClick = {
+                                playClick()
+                                onRemovePhoto()
+                            }
+                        ) {
+                            Text(
+                                text = "Retirer",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontFamily = bodyFontFamily,
+                                color = palette.textMuted,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
                     }
                 }
             }
@@ -1846,6 +1952,7 @@ private fun RacePhotoSelectorCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(200.dp)
+                        .rotate(extraRotationDeg.toFloat())
                         .clip(RoundedCornerShape(12.dp))
                         .background(palette.deepSubCardBg)
                         .clickable {
@@ -1928,8 +2035,10 @@ private fun OfficialRaceDetailEditor(
     titleFontFamily: FontFamily,
     bodyFontFamily: FontFamily,
     onSaveRace: (OfficialRace) -> Unit,
+    onMedalRotationChanged: ((Int) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
     val playClick = rememberCustomClickSound("clic_cockpit")
     var name by remember(race.id) { mutableStateOf(race.name) }
     var dateLabel by remember(race.id) { mutableStateOf(race.dateLabel) }
@@ -1941,6 +2050,9 @@ private fun OfficialRaceDetailEditor(
     var notes by remember(race.id) { mutableStateOf(race.notes) }
     var bibPhotoPath by remember(race.id) { mutableStateOf(race.bibPhotoPath) }
     var medalPhotoPath by remember(race.id) { mutableStateOf(race.medalPhotoPath) }
+    var medalRotationDeg by remember(race.id) {
+        mutableIntStateOf(getMedalRotationDeg(context, race.id))
+    }
     var autoSavedTick by remember(race.id) { mutableIntStateOf(0) }
     var hasUserEditedText by remember(race.id) { mutableStateOf(false) }
 
@@ -1959,6 +2071,7 @@ private fun OfficialRaceDetailEditor(
         notes = race.notes
         bibPhotoPath = race.bibPhotoPath
         medalPhotoPath = race.medalPhotoPath
+        medalRotationDeg = getMedalRotationDeg(context, race.id)
         hasUserEditedText = false
     }
 
@@ -2197,13 +2310,27 @@ private fun OfficialRaceDetailEditor(
             palette = palette,
             titleFontFamily = titleFontFamily,
             bodyFontFamily = bodyFontFamily,
+            extraRotationDeg = medalRotationDeg,
+            onRotatePhoto = {
+                val nextDeg = (medalRotationDeg + 90) % 360
+                medalRotationDeg = nextDeg
+                setMedalRotationDeg(context, race.id, nextDeg)
+                onMedalRotationChanged?.invoke(nextDeg)
+                autoSavedTick += 1
+            },
             onPhotoSelected = { savedPath ->
                 medalPhotoPath = savedPath
+                medalRotationDeg = 0
+                setMedalRotationDeg(context, race.id, 0)
+                onMedalRotationChanged?.invoke(0)
                 onSaveRace(buildUpdatedRace(newMedalPhoto = savedPath))
                 autoSavedTick += 1
             },
             onRemovePhoto = {
                 medalPhotoPath = null
+                medalRotationDeg = 0
+                setMedalRotationDeg(context, race.id, 0)
+                onMedalRotationChanged?.invoke(0)
                 onSaveRace(buildUpdatedRace(newMedalPhoto = null))
                 autoSavedTick += 1
             }
@@ -2227,6 +2354,7 @@ private fun OfficialRacesPage(
     val playClick = rememberCustomClickSound("clic_cockpit")
     var expandedRaceId by rememberSaveable { mutableStateOf<String?>(null) }
     var backupStatusMessage by remember { mutableStateOf<String?>(null) }
+    var rotationVersion by remember { mutableIntStateOf(0) }
 
     val exportBackupLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/json")
@@ -2436,8 +2564,14 @@ private fun OfficialRacesPage(
                     }
                     val targetId = linkedRace?.id ?: actKey
                     val isExpanded = expandedRaceId == targetId
+                    val currentMedalRot = remember(targetId, rotationVersion) {
+                        getMedalRotationDeg(context, targetId)
+                    }
                     val bibBmp = rememberLocalPhotoBitmap(linkedRace?.bibPhotoPath)
-                    val medalBmp = rememberLocalPhotoBitmap(linkedRace?.medalPhotoPath)
+                    val medalBmp = rememberLocalPhotoBitmap(
+                        photoPath = linkedRace?.medalPhotoPath,
+                        extraRotationDeg = currentMedalRot
+                    )
                     val effectiveDate = linkedRace?.dateLabel?.takeIf { it.isNotBlank() } ?: act.date
                     val categoryLine = formatCategoryAndRankLabel(
                         raceDateRaw = effectiveDate,
@@ -2671,7 +2805,8 @@ private fun OfficialRacesPage(
                             palette = palette,
                             titleFontFamily = titleFontFamily,
                             bodyFontFamily = bodyFontFamily,
-                            onSaveRace = onSaveRace
+                            onSaveRace = onSaveRace,
+                            onMedalRotationChanged = { rotationVersion += 1 }
                         )
                     }
                 }
