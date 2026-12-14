@@ -19,6 +19,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.DrawableRes
 import androidx.annotation.FontRes
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -75,6 +76,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -84,12 +86,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -121,7 +129,10 @@ import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 import java.text.Normalizer
+import java.time.Instant
 import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.DateTimeParseException
 import java.util.Locale
@@ -131,6 +142,7 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
 import kotlin.math.roundToInt
+import kotlin.math.sin
 import kotlin.math.tan
 
 private const val GARMIN_BASE_CALORIES_KCAL = 2196
@@ -198,6 +210,137 @@ private fun rememberCustomClickSound(
                 view.playSoundEffect(SoundEffectConstants.CLICK)
             }
         }
+    }
+}
+
+private data class FastingStageInfo(
+    val startHours: Double,
+    val endHours: Double,
+    val title: String,
+    val subtitle: String,
+    val detail: String
+)
+
+private data class FastingSessionRecord(
+    val startEpochMs: Long,
+    val endEpochMs: Long
+)
+
+private data class FastingPersistedState(
+    val isRunning: Boolean,
+    val startEpochMs: Long?,
+    val lastEndEpochMs: Long?,
+    val targetHours: Int,
+    val history: List<FastingSessionRecord>
+)
+
+private val FASTING_STAGES: List<FastingStageInfo> = listOf(
+    FastingStageInfo(
+        startHours = 0.0,
+        endHours = 12.0,
+        title = "0–12H • DIGESTION",
+        subtitle = "Absorption des nutriments & baisse progressive de l'insuline",
+        detail = "L'organisme termine la digestion du dernier repas et utilise le glucose circulant."
+    ),
+    FastingStageInfo(
+        startHours = 12.0,
+        endHours = 16.0,
+        title = "12–16H • BRÛLAGE DES GRAISSES",
+        subtitle = "Oxydation lipidique & bascule métabolique (fenêtre 16:8)",
+        detail = "Les réserves de glycogène diminuent et la lipolyse s'active davantage."
+    ),
+    FastingStageInfo(
+        startHours = 16.0,
+        endHours = 18.0,
+        title = "16–18H • AUTOPHAGIE",
+        subtitle = "Processus de réparation & renouvellement cellulaire",
+        detail = "Le renouvellement autophagique s'installe progressivement sur cette fenêtre."
+    ),
+    FastingStageInfo(
+        startHours = 18.0,
+        endHours = 24.0,
+        title = "18–24H • CÉTOSE",
+        subtitle = "Production soutenue de corps cétoniques",
+        detail = "Les corps cétoniques prennent une part plus importante comme carburant énergétique."
+    )
+)
+
+private fun formatEpochDateTimeFr(epochMs: Long?): String {
+    if (epochMs == null || epochMs <= 0L) return "—"
+    val dt = LocalDateTime.ofInstant(Instant.ofEpochMilli(epochMs), ZoneId.systemDefault())
+    return dt.format(DateTimeFormatter.ofPattern("EEE dd/MM • HH:mm", Locale.FRANCE))
+}
+
+private fun formatEpochHourMinute(epochMs: Long?): String {
+    if (epochMs == null || epochMs <= 0L) return "--:--"
+    val dt = LocalDateTime.ofInstant(Instant.ofEpochMilli(epochMs), ZoneId.systemDefault())
+    return dt.format(DateTimeFormatter.ofPattern("HH:mm", Locale.FRANCE))
+}
+
+private fun formatDurationHoursMinutes(durationMs: Long): String {
+    val safeMs = max(0L, durationMs)
+    val totalMinutes = safeMs / 60_000L
+    val hours = totalMinutes / 60L
+    val minutes = totalMinutes % 60L
+    return String.format(Locale.FRANCE, "%dh%02d", hours, minutes)
+}
+
+private fun loadFastingState(context: Context): FastingPersistedState {
+    return runCatching {
+        val prefs = context.getSharedPreferences("cockpit_fasting_prefs", Context.MODE_PRIVATE)
+        val isRunning = prefs.getBoolean("is_running", false)
+        val startRaw = prefs.getLong("start_epoch_ms", -1L).takeIf { it > 0L }
+        val endRaw = prefs.getLong("last_end_epoch_ms", -1L).takeIf { it > 0L }
+        val targetHours = prefs.getInt("target_hours", 16).coerceIn(12, 36)
+        val histJson = prefs.getString("history_json", "[]") ?: "[]"
+        val arr = JSONArray(histJson)
+        val hist = buildList {
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val s = obj.optLong("start", -1L)
+                val e = obj.optLong("end", -1L)
+                if (s > 0L && e >= s) {
+                    add(FastingSessionRecord(startEpochMs = s, endEpochMs = e))
+                }
+            }
+        }
+        FastingPersistedState(
+            isRunning = isRunning,
+            startEpochMs = startRaw,
+            lastEndEpochMs = endRaw,
+            targetHours = targetHours,
+            history = hist
+        )
+    }.getOrDefault(
+        FastingPersistedState(
+            isRunning = false,
+            startEpochMs = null,
+            lastEndEpochMs = null,
+            targetHours = 16,
+            history = emptyList()
+        )
+    )
+}
+
+private fun saveFastingState(context: Context, state: FastingPersistedState) {
+    runCatching {
+        val arr = JSONArray()
+        for (rec in state.history.take(15)) {
+            arr.put(
+                JSONObject().apply {
+                    put("start", rec.startEpochMs)
+                    put("end", rec.endEpochMs)
+                }
+            )
+        }
+        context.getSharedPreferences("cockpit_fasting_prefs", Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean("is_running", state.isRunning)
+            .putLong("start_epoch_ms", state.startEpochMs ?: -1L)
+            .putLong("last_end_epoch_ms", state.lastEndEpochMs ?: -1L)
+            .putInt("target_hours", state.targetHours)
+            .putString("history_json", arr.toString())
+            .apply()
     }
 }
 
@@ -749,6 +892,701 @@ private fun SectionBadgePill(
                 softWrap = false,
                 overflow = TextOverflow.Ellipsis
             )
+        }
+    }
+}
+
+@Composable
+private fun FastingTachometerGauge(
+    elapsedHours: Double,
+    targetHours: Int,
+    isRunning: Boolean,
+    currentStage: FastingStageInfo,
+    palette: CockpitPalette,
+    titleFontFamily: FontFamily,
+    bodyFontFamily: FontFamily,
+    modifier: Modifier = Modifier
+) {
+    val maxScaleHours = 24.0
+    val clampedForNeedle = elapsedHours.coerceIn(0.0, maxScaleHours)
+    // Arc de 240° centré en haut : -210° (gauche bas) jusqu'à +30° (droite bas) en passant par -90° (12h en haut)
+    val startAngleDeg = -210f
+    val totalSweepDeg = 240f
+    val needleAngleDeg = startAngleDeg + ((clampedForNeedle / maxScaleHours).toFloat() * totalSweepDeg)
+
+    StyledSurfaceCard(
+        modifier = modifier.fillMaxWidth(),
+        border = BorderStroke(1.5.dp, palette.borderColor),
+        solidColor = palette.subCardBg,
+        gradient = palette.subCardGradient
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                text = "COMPTE-TOUR • PALIERS DU JEÛNE",
+                style = MaterialTheme.typography.labelSmall,
+                fontFamily = bodyFontFamily,
+                fontWeight = FontWeight.ExtraBold,
+                color = palette.accentRed,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(250.dp)
+            ) {
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val w = size.width
+                    val h = size.height
+                    val cx = w * 0.5f
+                    val cy = h * 0.56f
+                    val outerR = min(w * 0.45f, h * 0.44f)
+                    val bandWidth = outerR * 0.22f
+                    val bandMidR = outerR - bandWidth * 0.5f
+
+                    // Cadre extérieur style compteur vintage
+                    drawCircle(
+                        color = Color(0xFF7F1D1D),
+                        radius = outerR + 8f,
+                        center = Offset(cx, cy)
+                    )
+                    drawCircle(
+                        color = Color(0xFFFBBF24),
+                        radius = outerR + 8f,
+                        center = Offset(cx, cy),
+                        style = Stroke(width = 4f)
+                    )
+                    drawCircle(
+                        color = Color(0xFFFFFBF2),
+                        radius = outerR,
+                        center = Offset(cx, cy)
+                    )
+
+                    // Secteurs de paliers sur l'arc 0h -> 24h
+                    val segments = listOf(
+                        Triple(0.0, 12.0, Color(0xFF0284C7)),   // 0-12h Digestion (bleu)
+                        Triple(12.0, 16.0, Color(0xFF16A34A)),  // 12-16h Graisses (vert)
+                        Triple(16.0, 18.0, Color(0xFFF59E0B)),  // 16-18h Autophagie (ambre)
+                        Triple(18.0, 24.0, Color(0xFF7E22CE))   // 18-24h Cétose (violet)
+                    )
+
+                    for ((hStart, hEnd, segColor) in segments) {
+                        val a0 = startAngleDeg + ((hStart / maxScaleHours).toFloat() * totalSweepDeg)
+                        val sweep = (((hEnd - hStart) / maxScaleHours).toFloat() * totalSweepDeg)
+                        drawArc(
+                            color = segColor.copy(alpha = 0.85f),
+                            startAngle = a0,
+                            sweepAngle = sweep,
+                            useCenter = false,
+                            topLeft = Offset(cx - bandMidR, cy - bandMidR),
+                            size = Size(bandMidR * 2f, bandMidR * 2f),
+                            style = Stroke(width = bandWidth, cap = StrokeCap.Butt)
+                        )
+                    }
+
+                    // Graduations fines sur la couronne
+                    val totalTicks = 48
+                    for (i in 0..totalTicks) {
+                        val frac = i.toFloat() / totalTicks.toFloat()
+                        val rad = Math.toRadians((startAngleDeg + frac * totalSweepDeg).toDouble())
+                        val isMajor = i % 4 == 0
+                        val rInner = outerR - (if (isMajor) 16f else 10f)
+                        val rOuter = outerR - 2f
+                        drawLine(
+                            color = Color(0xFF1F1612).copy(alpha = if (isMajor) 0.9f else 0.5f),
+                            start = Offset(
+                                cx + (cos(rad) * rInner).toFloat(),
+                                cy + (sin(rad) * rInner).toFloat()
+                            ),
+                            end = Offset(
+                                cx + (cos(rad) * rOuter).toFloat(),
+                                cy + (sin(rad) * rOuter).toFloat()
+                            ),
+                            strokeWidth = if (isMajor) 2.5f else 1.2f,
+                            cap = StrokeCap.Round
+                        )
+                    }
+
+                    // Repère d'objectif (14h / 16h / 18h / 20h)
+                    val targetRad = Math.toRadians(
+                        (startAngleDeg + ((targetHours.coerceIn(0, 24) / maxScaleHours).toFloat() * totalSweepDeg)).toDouble()
+                    )
+                    drawCircle(
+                        color = Color(0xFFDC2626),
+                        radius = 6f,
+                        center = Offset(
+                            cx + (cos(targetRad) * (outerR - bandWidth * 0.5f)).toFloat(),
+                            cy + (sin(targetRad) * (outerR - bandWidth * 0.5f)).toFloat()
+                        )
+                    )
+
+                    // Médaillon central
+                    val innerR = outerR - bandWidth - 6f
+                    drawCircle(
+                        color = Color(0xFF2B1115),
+                        radius = innerR,
+                        center = Offset(cx, cy)
+                    )
+                    drawCircle(
+                        color = Color(0xFFFBBF24),
+                        radius = innerR,
+                        center = Offset(cx, cy),
+                        style = Stroke(width = 3f)
+                    )
+
+                    // Aiguille du compteur
+                    val needleRad = Math.toRadians(needleAngleDeg.toDouble())
+                    val tipLen = outerR - 6f
+                    val tailLen = 14f
+                    val perpRad = needleRad + Math.PI * 0.5
+                    val halfBase = 5.5f
+
+                    val tipX = cx + (cos(needleRad) * tipLen).toFloat()
+                    val tipY = cy + (sin(needleRad) * tipLen).toFloat()
+                    val tailX = cx - (cos(needleRad) * tailLen).toFloat()
+                    val tailY = cy - (sin(needleRad) * tailLen).toFloat()
+                    val leftX = cx + (cos(perpRad) * halfBase).toFloat()
+                    val leftY = cy + (sin(perpRad) * halfBase).toFloat()
+                    val rightX = cx - (cos(perpRad) * halfBase).toFloat()
+                    val rightY = cy - (sin(perpRad) * halfBase).toFloat()
+
+                    val needlePath = Path().apply {
+                        moveTo(tipX, tipY)
+                        lineTo(leftX, leftY)
+                        lineTo(tailX, tailY)
+                        lineTo(rightX, rightY)
+                        close()
+                    }
+                    drawPath(
+                        path = needlePath,
+                        color = Color(0xFFFBBF24)
+                    )
+                    drawPath(
+                        path = needlePath,
+                        color = Color(0xFF141414),
+                        style = Stroke(
+                            width = 1.5f,
+                            join = StrokeJoin.Round
+                        )
+                    )
+
+                    // Pivot central de l'aiguille
+                    drawCircle(
+                        color = Color(0xFFFBBF24),
+                        radius = 11f,
+                        center = Offset(cx, cy)
+                    )
+                    drawCircle(
+                        color = Color(0xFF141414),
+                        radius = 4.5f,
+                        center = Offset(cx, cy)
+                    )
+                }
+
+                // Lecture centrale superposée au-dessus du pivot
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(1.dp),
+                    modifier = Modifier.padding(top = 42.dp)
+                ) {
+                    Text(
+                        text = formatDurationHoursMinutes((elapsedHours * 3_600_000.0).toLong()),
+                        style = MaterialTheme.typography.titleLarge,
+                        fontFamily = titleFontFamily,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = Color(0xFFFBBF24),
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                    Text(
+                        text = if (isRunning) "JEÛNE EN COURS" else "JEÛNE",
+                        fontSize = 10.sp,
+                        fontFamily = bodyFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        color = Color(0xFFFFFBF2),
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+
+                // Repères d'heures autour du cadran
+                Text(
+                    text = "0h",
+                    fontSize = 11.sp,
+                    fontFamily = bodyFontFamily,
+                    fontWeight = FontWeight.Bold,
+                    color = palette.textPrimary,
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .padding(start = 28.dp, bottom = 26.dp)
+                )
+                Text(
+                    text = "12h",
+                    fontSize = 11.sp,
+                    fontFamily = bodyFontFamily,
+                    fontWeight = FontWeight.Bold,
+                    color = palette.textPrimary,
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(start = 42.dp, top = 46.dp)
+                )
+                Text(
+                    text = "16h",
+                    fontSize = 11.sp,
+                    fontFamily = bodyFontFamily,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = palette.accentRed,
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .padding(top = 4.dp)
+                )
+                Text(
+                    text = "18h",
+                    fontSize = 11.sp,
+                    fontFamily = bodyFontFamily,
+                    fontWeight = FontWeight.Bold,
+                    color = palette.textPrimary,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(end = 42.dp, top = 46.dp)
+                )
+                Text(
+                    text = "24h",
+                    fontSize = 11.sp,
+                    fontFamily = bodyFontFamily,
+                    fontWeight = FontWeight.Bold,
+                    color = palette.textPrimary,
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(end = 26.dp, bottom = 26.dp)
+                )
+            }
+
+            StyledSurfaceCard(
+                modifier = Modifier.fillMaxWidth(),
+                border = BorderStroke(1.dp, palette.borderColor),
+                solidColor = palette.deepSubCardBg,
+                gradient = palette.deepSubCardGradient
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Text(
+                        text = "PALIER ACTIF : ${currentStage.title}",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontFamily = bodyFontFamily,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = palette.accentRed
+                    )
+                    Text(
+                        text = currentStage.subtitle,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontFamily = bodyFontFamily,
+                        fontWeight = FontWeight.SemiBold,
+                        color = palette.textPrimary
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun IntermittentFastingPage(
+    palette: CockpitPalette,
+    titleFontFamily: FontFamily,
+    bodyFontFamily: FontFamily,
+    playClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    var fastingState by remember(context) { mutableStateOf(loadFastingState(context)) }
+    var nowEpochMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+
+    LaunchedEffect(fastingState.isRunning) {
+        while (true) {
+            nowEpochMs = System.currentTimeMillis()
+            delay(if (fastingState.isRunning) 1_000L else 15_000L)
+        }
+    }
+
+    val activeStartMs = fastingState.startEpochMs
+    val elapsedMs = if (fastingState.isRunning && activeStartMs != null) {
+        max(0L, nowEpochMs - activeStartMs)
+    } else if (activeStartMs != null && fastingState.lastEndEpochMs != null && fastingState.lastEndEpochMs >= activeStartMs) {
+        fastingState.lastEndEpochMs - activeStartMs
+    } else {
+        0L
+    }
+
+    val elapsedHours = elapsedMs / 3_600_000.0
+    val currentStage = FASTING_STAGES.lastOrNull { elapsedHours >= it.startHours } ?: FASTING_STAGES.first()
+
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        StyledSurfaceCard(
+            modifier = Modifier.fillMaxWidth(),
+            border = BorderStroke(1.5.dp, palette.borderColor),
+            solidColor = palette.cardBg,
+            gradient = palette.cardGradient
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    SectionBadgePill(
+                        text = "SUIVI JEÛNE INTERMITTENT",
+                        accentColor = palette.accentGreen,
+                        bodyFontFamily = titleFontFamily,
+                        icon = Icons.Rounded.Favorite
+                    )
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(if (fastingState.isRunning) Color(0xFFFBBF24) else palette.subCardBg)
+                            .padding(horizontal = 9.dp, vertical = 3.dp)
+                    ) {
+                        Text(
+                            text = if (fastingState.isRunning) "En cours" else "Terminé / Prêt",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontFamily = bodyFontFamily,
+                            fontWeight = FontWeight.Bold,
+                            color = palette.textPrimary,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    listOf(14, 16, 18, 20).forEach { hoursOption ->
+                        val selected = fastingState.targetHours == hoursOption
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(50))
+                                .background(if (selected) Color(0xFFFBBF24) else palette.subCardBg)
+                                .clickable {
+                                    playClick()
+                                    val updated = fastingState.copy(targetHours = hoursOption)
+                                    fastingState = updated
+                                    saveFastingState(context, updated)
+                                }
+                                .padding(vertical = 6.dp)
+                        ) {
+                            Text(
+                                text = "${hoursOption}h",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontFamily = bodyFontFamily,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = palette.textPrimary,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                    }
+                }
+
+                FastingTachometerGauge(
+                    elapsedHours = elapsedHours,
+                    targetHours = fastingState.targetHours,
+                    isRunning = fastingState.isRunning,
+                    currentStage = currentStage,
+                    palette = palette,
+                    titleFontFamily = titleFontFamily,
+                    bodyFontFamily = bodyFontFamily
+                )
+
+                StyledSurfaceCard(
+                    modifier = Modifier.fillMaxWidth(),
+                    border = BorderStroke(1.dp, palette.borderColor),
+                    solidColor = palette.subCardBg,
+                    gradient = palette.subCardGradient
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Heure de début",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontFamily = bodyFontFamily,
+                                    color = palette.textMuted
+                                )
+                                Text(
+                                    text = formatEpochDateTimeFr(fastingState.startEpochMs),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontFamily = bodyFontFamily,
+                                    fontWeight = FontWeight.Bold,
+                                    color = palette.textPrimary
+                                )
+                            }
+                            Button(
+                                onClick = {
+                                    playClick()
+                                    val now = System.currentTimeMillis()
+                                    nowEpochMs = now
+                                    val updated = fastingState.copy(
+                                        isRunning = true,
+                                        startEpochMs = now
+                                    )
+                                    fastingState = updated
+                                    saveFastingState(context, updated)
+                                },
+                                shape = RoundedCornerShape(50),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = Color(0xFFFBBF24),
+                                    contentColor = Color(0xFF141414)
+                                )
+                            ) {
+                                Text(
+                                    text = "Démarrer",
+                                    fontFamily = bodyFontFamily,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
+                        }
+
+                        HorizontalDivider(color = palette.dividerColor)
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Heure de fin",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontFamily = bodyFontFamily,
+                                    color = palette.textMuted
+                                )
+                                Text(
+                                    text = formatEpochDateTimeFr(fastingState.lastEndEpochMs),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontFamily = bodyFontFamily,
+                                    fontWeight = FontWeight.Bold,
+                                    color = palette.textPrimary
+                                )
+                            }
+                            Button(
+                                onClick = {
+                                    playClick()
+                                    val now = System.currentTimeMillis()
+                                    nowEpochMs = now
+                                    val startVal = fastingState.startEpochMs ?: now
+                                    val safeEnd = max(now, startVal)
+                                    val newHistory = listOf(
+                                        FastingSessionRecord(
+                                            startEpochMs = startVal,
+                                            endEpochMs = safeEnd
+                                        )
+                                    ) + fastingState.history
+                                    val updated = fastingState.copy(
+                                        isRunning = false,
+                                        startEpochMs = startVal,
+                                        lastEndEpochMs = safeEnd,
+                                        history = newHistory.take(15)
+                                    )
+                                    fastingState = updated
+                                    saveFastingState(context, updated)
+                                },
+                                enabled = fastingState.isRunning || fastingState.startEpochMs != null,
+                                shape = RoundedCornerShape(50),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = palette.accentRed,
+                                    contentColor = Color(0xFFFFFBF2)
+                                )
+                            ) {
+                                Text(
+                                    text = "Terminé",
+                                    fontFamily = bodyFontFamily,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        StyledSurfaceCard(
+            modifier = Modifier.fillMaxWidth(),
+            border = BorderStroke(1.5.dp, palette.borderColor),
+            solidColor = palette.subCardBg,
+            gradient = palette.subCardGradient
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                SectionBadgePill(
+                    text = "STADES DU JEÛNE",
+                    accentColor = palette.accentBlue,
+                    bodyFontFamily = titleFontFamily,
+                    icon = Icons.Rounded.Info
+                )
+
+                FASTING_STAGES.forEachIndexed { idx, stage ->
+                    if (idx > 0) {
+                        HorizontalDivider(color = palette.dividerColor)
+                    }
+                    val isCurrent = stage == currentStage && elapsedMs > 0L
+                    val isReached = elapsedHours >= stage.startHours && elapsedMs > 0L
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(
+                                when {
+                                    isCurrent -> Color(0xFFFBBF24).copy(alpha = 0.25f)
+                                    isReached -> palette.deepSubCardBg
+                                    else -> Color.Transparent
+                                }
+                            )
+                            .padding(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = stage.title,
+                                style = MaterialTheme.typography.bodySmall,
+                                fontFamily = bodyFontFamily,
+                                fontWeight = FontWeight.Bold,
+                                color = palette.textPrimary,
+                                modifier = Modifier.weight(1f)
+                            )
+                            if (isCurrent) {
+                                Text(
+                                    text = "ACTIF",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontFamily = bodyFontFamily,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = palette.accentRed,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            } else if (isReached) {
+                                Text(
+                                    text = "ATTEINT",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontFamily = bodyFontFamily,
+                                    fontWeight = FontWeight.Bold,
+                                    color = palette.accentGreen,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
+                        }
+                        Text(
+                            text = stage.subtitle,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontFamily = bodyFontFamily,
+                            fontWeight = FontWeight.SemiBold,
+                            color = palette.textSecondary
+                        )
+                        Text(
+                            text = stage.detail,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontFamily = bodyFontFamily,
+                            color = palette.textMuted
+                        )
+                    }
+                }
+            }
+        }
+
+        if (fastingState.history.isNotEmpty()) {
+            StyledSurfaceCard(
+                modifier = Modifier.fillMaxWidth(),
+                border = BorderStroke(1.5.dp, palette.borderColor),
+                solidColor = palette.subCardBg,
+                gradient = palette.subCardGradient
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    SectionBadgePill(
+                        text = "DERNIERS JEÛNES TERMINÉS",
+                        accentColor = palette.accentPurple,
+                        bodyFontFamily = titleFontFamily,
+                        icon = Icons.Rounded.DateRange
+                    )
+                    fastingState.history.take(5).forEachIndexed { idx, rec ->
+                        if (idx > 0) {
+                            HorizontalDivider(color = palette.dividerColor)
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "${formatEpochDateTimeFr(rec.startEpochMs)} → ${formatEpochHourMinute(rec.endEpochMs)}",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontFamily = bodyFontFamily,
+                                fontWeight = FontWeight.SemiBold,
+                                color = palette.textPrimary,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Text(
+                                text = formatDurationHoursMinutes(rec.endEpochMs - rec.startEpochMs),
+                                style = MaterialTheme.typography.bodySmall,
+                                fontFamily = bodyFontFamily,
+                                fontWeight = FontWeight.Bold,
+                                color = palette.accentGreen,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
 }
@@ -1404,7 +2242,7 @@ private fun TraceMapCard(
                 }
 
                 val bundle = mapBundle
-                androidx.compose.foundation.Canvas(modifier = Modifier.fillMaxSize()) {
+                Canvas(modifier = Modifier.fillMaxSize()) {
                     val canvasW = size.width
                     val canvasH = size.height
                     if (canvasW <= 1f || canvasH <= 1f) return@Canvas
@@ -1431,8 +2269,8 @@ private fun TraceMapCard(
                         val canvasMidX = canvasW * 0.5f
                         val canvasMidY = canvasH * 0.5f
 
-                        fun worldToCanvas(wx: Double, wy: Double): androidx.compose.ui.geometry.Offset =
-                            androidx.compose.ui.geometry.Offset(
+                        fun worldToCanvas(wx: Double, wy: Double): Offset =
+                            Offset(
                                 x = canvasMidX + (wx.toFloat() - traceMidX) * fitScale,
                                 y = canvasMidY + (wy.toFloat() - traceMidY) * fitScale
                             )
@@ -1457,7 +2295,7 @@ private fun TraceMapCard(
 
                         val screenPts = traceWorldPts.map { (wx, wy) -> worldToCanvas(wx, wy) }
                         if (screenPts.size >= 2) {
-                            val haloPath = androidx.compose.ui.graphics.Path().apply {
+                            val haloPath = Path().apply {
                                 moveTo(screenPts.first().x, screenPts.first().y)
                                 for (i in 1 until screenPts.size) {
                                     lineTo(screenPts[i].x, screenPts[i].y)
@@ -1466,19 +2304,19 @@ private fun TraceMapCard(
                             drawPath(
                                 path = haloPath,
                                 color = Color.White.copy(alpha = 0.85f),
-                                style = androidx.compose.ui.graphics.drawscope.Stroke(
+                                style = Stroke(
                                     width = 11f,
-                                    cap = androidx.compose.ui.graphics.StrokeCap.Round,
-                                    join = androidx.compose.ui.graphics.StrokeJoin.Round
+                                    cap = StrokeCap.Round,
+                                    join = StrokeJoin.Round
                                 )
                             )
                             drawPath(
                                 path = haloPath,
                                 color = routeColor,
-                                style = androidx.compose.ui.graphics.drawscope.Stroke(
+                                style = Stroke(
                                     width = 6.5f,
-                                    cap = androidx.compose.ui.graphics.StrokeCap.Round,
-                                    join = androidx.compose.ui.graphics.StrokeJoin.Round
+                                    cap = StrokeCap.Round,
+                                    join = StrokeJoin.Round
                                 )
                             )
                             drawCircle(color = Color(0xFF16A34A), radius = 9f, center = screenPts.first())
@@ -1505,13 +2343,13 @@ private fun TraceMapCard(
                         val pts = trace.points.map { pt ->
                             val nx = ((pt.lon - minLon) * geoScale).toFloat()
                             val ny = ((maxLat - pt.lat) * geoScale).toFloat()
-                            androidx.compose.ui.geometry.Offset(
+                            Offset(
                                 x = startX + nx,
                                 y = startY + ny
                             )
                         }
                         if (pts.size >= 2) {
-                            val path = androidx.compose.ui.graphics.Path().apply {
+                            val path = Path().apply {
                                 moveTo(pts.first().x, pts.first().y)
                                 for (i in 1 until pts.size) {
                                     lineTo(pts[i].x, pts[i].y)
@@ -1520,10 +2358,10 @@ private fun TraceMapCard(
                             drawPath(
                                 path = path,
                                 color = routeColor,
-                                style = androidx.compose.ui.graphics.drawscope.Stroke(
+                                style = Stroke(
                                     width = 6f,
-                                    cap = androidx.compose.ui.graphics.StrokeCap.Round,
-                                    join = androidx.compose.ui.graphics.StrokeJoin.Round
+                                    cap = StrokeCap.Round,
+                                    join = StrokeJoin.Round
                                 )
                             )
                             drawCircle(color = Color(0xFF16A34A), radius = 8f, center = pts.first())
@@ -2803,6 +3641,7 @@ private fun OfficialRacesPage(
 
 private enum class CockpitPage(val menuLabel: String) {
     FETE_METEO("Fête, Objectif & Météo"),
+    JEUNE("Jeûne intermittent"),
     SANTE("Santé & Biométrie"),
     COURSE("Course à pied"),
     VELO("Vélo"),
@@ -3121,6 +3960,7 @@ fun CockpitScreen(
                         val isSelected = currentPage == page
                         val pageIcon = when (page) {
                             CockpitPage.FETE_METEO -> Icons.Rounded.DateRange
+                            CockpitPage.JEUNE -> Icons.Rounded.Favorite
                             CockpitPage.SANTE -> Icons.Rounded.Favorite
                             CockpitPage.COURSE -> Icons.Rounded.PlayArrow
                             CockpitPage.VELO -> Icons.Rounded.Refresh
@@ -3325,7 +4165,15 @@ fun CockpitScreen(
                     }
                 }
 
-                if (state.isLoading && !hasAnyData) {
+                if (currentPage == CockpitPage.JEUNE) {
+                    IntermittentFastingPage(
+                        palette = palette,
+                        titleFontFamily = titleFontFamily,
+                        bodyFontFamily = bodyFontFamily,
+                        playClick = playClick,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                } else if (state.isLoading && !hasAnyData) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -3337,9 +4185,7 @@ fun CockpitScreen(
                             color = if (palette.isDark) Color(0xFFFFFBF2) else palette.textSecondary
                         )
                     }
-                }
-
-                if (!hasAnyData) {
+                } else if (!hasAnyData) {
                     StyledSurfaceCard(
                         modifier = Modifier.fillMaxWidth(),
                         border = BorderStroke(1.5.dp, palette.borderColor),
