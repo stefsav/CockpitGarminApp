@@ -980,7 +980,8 @@ private fun FastingTachometerGauge(
     elapsedHours: Double,
     targetHours: Int,
     isRunning: Boolean,
-    weekDayCells: List<WeekDayFastingCell>,
+    elapsedMs: Long,
+    currentStage: FastingStageInfo,
     palette: CockpitPalette,
     titleFontFamily: FontFamily,
     bodyFontFamily: FontFamily,
@@ -991,13 +992,6 @@ private fun FastingTachometerGauge(
     val startAngleDeg = -210f
     val totalSweepDeg = 240f
     val needleAngleDeg = startAngleDeg + ((clampedForNeedle / maxScaleHours).toFloat() * totalSweepDeg)
-
-    val activeDays = weekDayCells.filter { it.durationMs > 0L }
-    val avgMs = if (activeDays.isNotEmpty()) {
-        activeDays.sumOf { it.durationMs } / activeDays.size
-    } else {
-        0L
-    }
 
     StyledSurfaceCard(
         modifier = modifier.fillMaxWidth(),
@@ -1255,91 +1249,74 @@ private fun FastingTachometerGauge(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(8.dp),
+                        .padding(10.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(2.dp)
-                    ) {
-                        weekDayCells.forEach { cell ->
-                            Box(
-                                contentAlignment = Alignment.Center,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .background(Color(0xFFFBBF24))
-                                    .padding(vertical = 3.dp)
+                    FASTING_STAGES.forEachIndexed { idx, stage ->
+                        if (idx > 0) {
+                            HorizontalDivider(color = palette.dividerColor)
+                        }
+                        val isCurrent = stage == currentStage && elapsedMs > 0L
+                        val isReached = elapsedHours >= stage.startHours && elapsedMs > 0L
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(
+                                    when {
+                                        isCurrent -> Color(0xFFFBBF24).copy(alpha = 0.25f)
+                                        isReached -> palette.subCardBg
+                                        else -> Color.Transparent
+                                    }
+                                )
+                                .padding(horizontal = 8.dp, vertical = 5.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(1.dp)
                             ) {
                                 Text(
-                                    text = cell.shortLetter,
+                                    text = stage.title,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontFamily = bodyFontFamily,
+                                    fontWeight = FontWeight.Bold,
+                                    color = palette.textPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = stage.subtitle,
+                                    fontSize = 10.sp,
+                                    fontFamily = bodyFontFamily,
+                                    color = palette.textSecondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Spacer(Modifier.width(6.dp))
+                            if (isCurrent) {
+                                Text(
+                                    text = "ACTIF",
                                     fontSize = 10.sp,
                                     fontFamily = bodyFontFamily,
                                     fontWeight = FontWeight.ExtraBold,
-                                    color = Color(0xFF141414),
+                                    color = palette.accentRed,
                                     maxLines = 1,
                                     softWrap = false
                                 )
-                            }
-                        }
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier
-                                .weight(1.25f)
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(palette.accentRed)
-                                .padding(vertical = 3.dp)
-                        ) {
-                            Text(
-                                text = "MOY",
-                                fontSize = 10.sp,
-                                fontFamily = bodyFontFamily,
-                                fontWeight = FontWeight.ExtraBold,
-                                color = Color(0xFFFFFBF2),
-                                maxLines = 1,
-                                softWrap = false
-                            )
-                        }
-                    }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(2.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        weekDayCells.forEach { cell ->
-                            Box(
-                                contentAlignment = Alignment.Center,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .padding(vertical = 4.dp)
-                            ) {
+                            } else if (isReached) {
                                 Text(
-                                    text = if (cell.durationMs > 0L) formatDurationHoursMinutes(cell.durationMs) else "-",
-                                    fontSize = 9.sp,
+                                    text = "ATTEINT",
+                                    fontSize = 10.sp,
                                     fontFamily = bodyFontFamily,
-                                    fontWeight = if (cell.durationMs > 0L) FontWeight.Bold else FontWeight.Normal,
-                                    color = if (cell.durationMs > 0L) palette.textPrimary else palette.textMuted,
+                                    fontWeight = FontWeight.Bold,
+                                    color = palette.accentGreen,
                                     maxLines = 1,
                                     softWrap = false
                                 )
                             }
-                        }
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier
-                                .weight(1.25f)
-                                .padding(vertical = 4.dp)
-                        ) {
-                            Text(
-                                text = if (avgMs > 0L) formatDurationHoursMinutes(avgMs) else "-",
-                                fontSize = 9.sp,
-                                fontFamily = bodyFontFamily,
-                                fontWeight = FontWeight.ExtraBold,
-                                color = palette.accentGreen,
-                                maxLines = 1,
-                                softWrap = false
-                            )
                         }
                     }
                 }
@@ -1381,6 +1358,12 @@ private fun IntermittentFastingPage(
     val currentStage = FASTING_STAGES.lastOrNull { elapsedHours >= it.startHours } ?: FASTING_STAGES.first()
     val weekDayCells = remember(fastingState, nowEpochMs) {
         computeCurrentWeekDayCells(fastingState, nowEpochMs)
+    }
+    val activeDays = weekDayCells.filter { it.durationMs > 0L }
+    val avgMs = if (activeDays.isNotEmpty()) {
+        activeDays.sumOf { it.durationMs } / activeDays.size
+    } else {
+        0L
     }
 
     Column(
@@ -1465,7 +1448,8 @@ private fun IntermittentFastingPage(
                     elapsedHours = elapsedHours,
                     targetHours = fastingState.targetHours,
                     isRunning = fastingState.isRunning,
-                    weekDayCells = weekDayCells,
+                    elapsedMs = elapsedMs,
+                    currentStage = currentStage,
                     palette = palette,
                     titleFontFamily = titleFontFamily,
                     bodyFontFamily = bodyFontFamily
@@ -1606,83 +1590,106 @@ private fun IntermittentFastingPage(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 SectionBadgePill(
-                    text = "STADES DU JEÛNE",
+                    text = "SEMAINE EN COURS",
                     accentColor = palette.accentBlue,
                     bodyFontFamily = titleFontFamily,
-                    icon = Icons.Rounded.Info
+                    icon = Icons.Rounded.DateRange
                 )
 
-                FASTING_STAGES.forEachIndexed { idx, stage ->
-                    if (idx > 0) {
-                        HorizontalDivider(color = palette.dividerColor)
-                    }
-                    val isCurrent = stage == currentStage && elapsedMs > 0L
-                    val isReached = elapsedHours >= stage.startHours && elapsedMs > 0L
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(
-                                when {
-                                    isCurrent -> Color(0xFFFBBF24).copy(alpha = 0.25f)
-                                    isReached -> palette.deepSubCardBg
-                                    else -> Color.Transparent
-                                }
-                            )
-                            .padding(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(palette.deepSubCardBg)
+                        .padding(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = stage.title,
-                                style = MaterialTheme.typography.bodySmall,
-                                fontFamily = bodyFontFamily,
-                                fontWeight = FontWeight.Bold,
-                                color = palette.textPrimary,
-                                modifier = Modifier.weight(1f)
-                            )
-                            if (isCurrent) {
+                        weekDayCells.forEach { cell ->
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(Color(0xFFFBBF24))
+                                    .padding(vertical = 3.dp)
+                            ) {
                                 Text(
-                                    text = "ACTIF",
-                                    style = MaterialTheme.typography.labelSmall,
+                                    text = cell.shortLetter,
+                                    fontSize = 10.sp,
                                     fontFamily = bodyFontFamily,
                                     fontWeight = FontWeight.ExtraBold,
-                                    color = palette.accentRed,
-                                    maxLines = 1,
-                                    softWrap = false
-                                )
-                            } else if (isReached) {
-                                Text(
-                                    text = "ATTEINT",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontFamily = bodyFontFamily,
-                                    fontWeight = FontWeight.Bold,
-                                    color = palette.accentGreen,
+                                    color = Color(0xFF141414),
                                     maxLines = 1,
                                     softWrap = false
                                 )
                             }
                         }
-                        Text(
-                            text = stage.subtitle,
-                            style = MaterialTheme.typography.labelSmall,
-                            fontFamily = bodyFontFamily,
-                            fontWeight = FontWeight.SemiBold,
-                            color = palette.textSecondary
-                        )
-                        Text(
-                            text = stage.detail,
-                            style = MaterialTheme.typography.labelSmall,
-                            fontFamily = bodyFontFamily,
-                            color = palette.textMuted
-                        )
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .weight(1.25f)
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(palette.accentRed)
+                                .padding(vertical = 3.dp)
+                        ) {
+                            Text(
+                                text = "MOY",
+                                fontSize = 10.sp,
+                                fontFamily = bodyFontFamily,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = Color(0xFFFFFBF2),
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        weekDayCells.forEach { cell ->
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(vertical = 4.dp)
+                            ) {
+                                Text(
+                                    text = if (cell.durationMs > 0L) formatDurationHoursMinutes(cell.durationMs) else "-",
+                                    fontSize = 9.sp,
+                                    fontFamily = bodyFontFamily,
+                                    fontWeight = if (cell.durationMs > 0L) FontWeight.Bold else FontWeight.Normal,
+                                    color = if (cell.durationMs > 0L) palette.textPrimary else palette.textMuted,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
+                        }
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .weight(1.25f)
+                                .padding(vertical = 4.dp)
+                        ) {
+                            Text(
+                                text = if (avgMs > 0L) formatDurationHoursMinutes(avgMs) else "-",
+                                fontSize = 9.sp,
+                                fontFamily = bodyFontFamily,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = palette.accentGreen,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
                     }
                 }
             }
