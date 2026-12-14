@@ -98,6 +98,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -987,6 +988,21 @@ private fun FastingTachometerGauge(
     bodyFontFamily: FontFamily,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
+    val bgResId = remember(context) {
+        context.resources.getIdentifier("cadran_jeune_fond", "drawable", context.packageName)
+    }
+    val needleResId = remember(context) {
+        context.resources.getIdentifier("aiguille_jeune", "drawable", context.packageName)
+    }
+    val needleBitmap = remember(context, needleResId) {
+        if (needleResId != 0) {
+            BitmapFactory.decodeResource(context.resources, needleResId)?.asImageBitmap()
+        } else {
+            null
+        }
+    }
+
     val maxScaleHours = 24.0
     val clampedForNeedle = elapsedHours.coerceIn(0.0, maxScaleHours)
     val startAngleDeg = -210f
@@ -1021,153 +1037,123 @@ private fun FastingTachometerGauge(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(250.dp)
+                    .height(265.dp)
             ) {
+                if (bgResId != 0) {
+                    Image(
+                        painter = painterResource(id = bgResId),
+                        contentDescription = "Compte-tour du jeûne intermittent",
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+
                 Canvas(modifier = Modifier.fillMaxSize()) {
                     val w = size.width
                     val h = size.height
                     val cx = w * 0.5f
-                    val cy = h * 0.56f
-                    val outerR = min(w * 0.45f, h * 0.44f)
-                    val bandWidth = outerR * 0.22f
-                    val bandMidR = outerR - bandWidth * 0.5f
+                    val cy = h * 0.50f
+                    val outerR = min(w * 0.44f, h * 0.44f)
 
-                    drawCircle(
-                        color = Color(0xFF7F1D1D),
-                        radius = outerR + 8f,
-                        center = Offset(cx, cy)
-                    )
-                    drawCircle(
-                        color = Color(0xFFFBBF24),
-                        radius = outerR + 8f,
-                        center = Offset(cx, cy),
-                        style = Stroke(width = 4f)
-                    )
-                    drawCircle(
-                        color = Color(0xFFFFFBF2),
-                        radius = outerR,
-                        center = Offset(cx, cy)
-                    )
-
-                    val segments = listOf(
-                        Triple(0.0, 12.0, Color(0xFF0284C7)),
-                        Triple(12.0, 16.0, Color(0xFF16A34A)),
-                        Triple(16.0, 18.0, Color(0xFFF59E0B)),
-                        Triple(18.0, 24.0, Color(0xFF7E22CE))
-                    )
-
-                    for ((hStart, hEnd, segColor) in segments) {
-                        val a0 = startAngleDeg + ((hStart / maxScaleHours).toFloat() * totalSweepDeg)
-                        val sweep = (((hEnd - hStart) / maxScaleHours).toFloat() * totalSweepDeg)
-                        drawArc(
-                            color = segColor.copy(alpha = 0.85f),
-                            startAngle = a0,
-                            sweepAngle = sweep,
-                            useCenter = false,
-                            topLeft = Offset(cx - bandMidR, cy - bandMidR),
-                            size = Size(bandMidR * 2f, bandMidR * 2f),
-                            style = Stroke(width = bandWidth, cap = StrokeCap.Butt)
+                    if (bgResId == 0) {
+                        val bandWidth = outerR * 0.22f
+                        val bandMidR = outerR - bandWidth * 0.5f
+                        drawCircle(
+                            color = Color(0xFF7F1D1D),
+                            radius = outerR + 8f,
+                            center = Offset(cx, cy)
                         )
+                        drawCircle(
+                            color = Color(0xFFFBBF24),
+                            radius = outerR + 8f,
+                            center = Offset(cx, cy),
+                            style = Stroke(width = 4f)
+                        )
+                        drawCircle(
+                            color = Color(0xFFFFFBF2),
+                            radius = outerR,
+                            center = Offset(cx, cy)
+                        )
+                        val segments = listOf(
+                            Triple(0.0, 12.0, Color(0xFF0284C7)),
+                            Triple(12.0, 16.0, Color(0xFF16A34A)),
+                            Triple(16.0, 18.0, Color(0xFFF59E0B)),
+                            Triple(18.0, 24.0, Color(0xFF7E22CE))
+                        )
+                        for ((hStart, hEnd, segColor) in segments) {
+                            val a0 = startAngleDeg + ((hStart / maxScaleHours).toFloat() * totalSweepDeg)
+                            val sweep = (((hEnd - hStart) / maxScaleHours).toFloat() * totalSweepDeg)
+                            drawArc(
+                                color = segColor.copy(alpha = 0.85f),
+                                startAngle = a0,
+                                sweepAngle = sweep,
+                                useCenter = false,
+                                topLeft = Offset(cx - bandMidR, cy - bandMidR),
+                                size = Size(bandMidR * 2f, bandMidR * 2f),
+                                style = Stroke(width = bandWidth, cap = StrokeCap.Butt)
+                            )
+                        }
                     }
 
-                    val totalTicks = 48
-                    for (i in 0..totalTicks) {
-                        val frac = i.toFloat() / totalTicks.toFloat()
-                        val rad = Math.toRadians((startAngleDeg + frac * totalSweepDeg).toDouble())
-                        val isMajor = i % 4 == 0
-                        val rInner = outerR - (if (isMajor) 16f else 10f)
-                        val rOuter = outerR - 2f
-                        drawLine(
-                            color = Color(0xFF1F1612).copy(alpha = if (isMajor) 0.9f else 0.5f),
-                            start = Offset(
-                                cx + (cos(rad) * rInner).toFloat(),
-                                cy + (sin(rad) * rInner).toFloat()
-                            ),
-                            end = Offset(
-                                cx + (cos(rad) * rOuter).toFloat(),
-                                cy + (sin(rad) * rOuter).toFloat()
-                            ),
-                            strokeWidth = if (isMajor) 2.5f else 1.2f,
-                            cap = StrokeCap.Round
+                    val bmp = needleBitmap
+                    if (bmp != null) {
+                        val needleLength = outerR * 0.72f
+                        val needleWidth = needleLength * (bmp.width.toFloat() / max(1, bmp.height).toFloat())
+                        val pivotOffsetFromBottom = needleLength * 0.10f
+                        val dstW = needleWidth.roundToInt().coerceAtLeast(12)
+                        val dstH = needleLength.roundToInt().coerceAtLeast(24)
+                        val left = (cx - dstW * 0.5f).roundToInt()
+                        val top = (cy - (dstH - pivotOffsetFromBottom)).roundToInt()
+
+                        rotate(
+                            degrees = needleAngleDeg + 90f,
+                            pivot = Offset(cx, cy)
+                        ) {
+                            drawImage(
+                                image = bmp,
+                                dstOffset = IntOffset(left, top),
+                                dstSize = IntSize(dstW, dstH),
+                                filterQuality = FilterQuality.High
+                            )
+                        }
+                    } else {
+                        val needleRad = Math.toRadians(needleAngleDeg.toDouble())
+                        val tipLen = outerR * 0.68f
+                        val tailLen = 14f
+                        val perpRad = needleRad + Math.PI * 0.5
+                        val halfBase = 5.5f
+
+                        val tipX = cx + (cos(needleRad) * tipLen).toFloat()
+                        val tipY = cy + (sin(needleRad) * tipLen).toFloat()
+                        val tailX = cx - (cos(needleRad) * tailLen).toFloat()
+                        val tailY = cy - (sin(needleRad) * tailLen).toFloat()
+                        val leftX = cx + (cos(perpRad) * halfBase).toFloat()
+                        val leftY = cy + (sin(perpRad) * halfBase).toFloat()
+                        val rightX = cx - (cos(perpRad) * halfBase).toFloat()
+                        val rightY = cy - (sin(perpRad) * halfBase).toFloat()
+
+                        val needlePath = Path().apply {
+                            moveTo(tipX, tipY)
+                            lineTo(leftX, leftY)
+                            lineTo(tailX, tailY)
+                            lineTo(rightX, rightY)
+                            close()
+                        }
+                        drawPath(path = needlePath, color = Color(0xFFFBBF24))
+                        drawPath(
+                            path = needlePath,
+                            color = Color(0xFF141414),
+                            style = Stroke(width = 1.5f, join = StrokeJoin.Round)
                         )
+                        drawCircle(color = Color(0xFFFBBF24), radius = 11f, center = Offset(cx, cy))
+                        drawCircle(color = Color(0xFF141414), radius = 4.5f, center = Offset(cx, cy))
                     }
-
-                    val targetRad = Math.toRadians(
-                        (startAngleDeg + ((targetHours.coerceIn(0, 24) / maxScaleHours).toFloat() * totalSweepDeg)).toDouble()
-                    )
-                    drawCircle(
-                        color = Color(0xFFDC2626),
-                        radius = 6f,
-                        center = Offset(
-                            cx + (cos(targetRad) * (outerR - bandWidth * 0.5f)).toFloat(),
-                            cy + (sin(targetRad) * (outerR - bandWidth * 0.5f)).toFloat()
-                        )
-                    )
-
-                    val innerR = outerR - bandWidth - 6f
-                    drawCircle(
-                        color = Color(0xFF2B1115),
-                        radius = innerR,
-                        center = Offset(cx, cy)
-                    )
-                    drawCircle(
-                        color = Color(0xFFFBBF24),
-                        radius = innerR,
-                        center = Offset(cx, cy),
-                        style = Stroke(width = 3f)
-                    )
-
-                    val needleRad = Math.toRadians(needleAngleDeg.toDouble())
-                    val tipLen = outerR - 6f
-                    val tailLen = 14f
-                    val perpRad = needleRad + Math.PI * 0.5
-                    val halfBase = 5.5f
-
-                    val tipX = cx + (cos(needleRad) * tipLen).toFloat()
-                    val tipY = cy + (sin(needleRad) * tipLen).toFloat()
-                    val tailX = cx - (cos(needleRad) * tailLen).toFloat()
-                    val tailY = cy - (sin(needleRad) * tailLen).toFloat()
-                    val leftX = cx + (cos(perpRad) * halfBase).toFloat()
-                    val leftY = cy + (sin(perpRad) * halfBase).toFloat()
-                    val rightX = cx - (cos(perpRad) * halfBase).toFloat()
-                    val rightY = cy - (sin(perpRad) * halfBase).toFloat()
-
-                    val needlePath = Path().apply {
-                        moveTo(tipX, tipY)
-                        lineTo(leftX, leftY)
-                        lineTo(tailX, tailY)
-                        lineTo(rightX, rightY)
-                        close()
-                    }
-                    drawPath(
-                        path = needlePath,
-                        color = Color(0xFFFBBF24)
-                    )
-                    drawPath(
-                        path = needlePath,
-                        color = Color(0xFF141414),
-                        style = Stroke(
-                            width = 1.5f,
-                            join = StrokeJoin.Round
-                        )
-                    )
-
-                    drawCircle(
-                        color = Color(0xFFFBBF24),
-                        radius = 11f,
-                        center = Offset(cx, cy)
-                    )
-                    drawCircle(
-                        color = Color(0xFF141414),
-                        radius = 4.5f,
-                        center = Offset(cx, cy)
-                    )
                 }
 
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(1.dp),
-                    modifier = Modifier.padding(top = 42.dp)
+                    modifier = Modifier.padding(top = 56.dp)
                 ) {
                     Text(
                         text = formatDurationHoursMinutes((elapsedHours * 3_600_000.0).toLong()),
@@ -1180,7 +1166,7 @@ private fun FastingTachometerGauge(
                     )
                     Text(
                         text = if (isRunning) "JEÛNE EN COURS" else "JEÛNE",
-                        fontSize = 10.sp,
+                        fontSize = 9.sp,
                         fontFamily = bodyFontFamily,
                         fontWeight = FontWeight.Bold,
                         color = Color(0xFFFFFBF2),
@@ -1188,57 +1174,6 @@ private fun FastingTachometerGauge(
                         softWrap = false
                     )
                 }
-
-                Text(
-                    text = "0h",
-                    fontSize = 11.sp,
-                    fontFamily = bodyFontFamily,
-                    fontWeight = FontWeight.Bold,
-                    color = palette.textPrimary,
-                    modifier = Modifier
-                        .align(Alignment.BottomStart)
-                        .padding(start = 28.dp, bottom = 26.dp)
-                )
-                Text(
-                    text = "12h",
-                    fontSize = 11.sp,
-                    fontFamily = bodyFontFamily,
-                    fontWeight = FontWeight.Bold,
-                    color = palette.textPrimary,
-                    modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .padding(start = 42.dp, top = 46.dp)
-                )
-                Text(
-                    text = "16h",
-                    fontSize = 11.sp,
-                    fontFamily = bodyFontFamily,
-                    fontWeight = FontWeight.ExtraBold,
-                    color = palette.accentRed,
-                    modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .padding(top = 4.dp)
-                )
-                Text(
-                    text = "18h",
-                    fontSize = 11.sp,
-                    fontFamily = bodyFontFamily,
-                    fontWeight = FontWeight.Bold,
-                    color = palette.textPrimary,
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(end = 42.dp, top = 46.dp)
-                )
-                Text(
-                    text = "24h",
-                    fontSize = 11.sp,
-                    fontFamily = bodyFontFamily,
-                    fontWeight = FontWeight.Bold,
-                    color = palette.textPrimary,
-                    modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .padding(end = 26.dp, bottom = 26.dp)
-                )
             }
 
             StyledSurfaceCard(
