@@ -1987,7 +1987,7 @@ private fun buildStoryLinesForPeriod(
                 )
             }
 
-                        // 3. Calories dépensé / Calories repas / Calories cible / Différence Calories
+            // 3. Calories dépensé / Calories repas / Calories cible / Différence Calories
             val kcalOut = health.caloriesKcal
                 .takeIf { it.isNotBlank() && (health.caloriesDate.isBlank() || isTodayDateLabel(health.caloriesDate, today)) }
             val kcalIn = health.nutritionCaloriesKcal
@@ -2010,8 +2010,6 @@ private fun buildStoryLinesForPeriod(
             }
             add(StoryHighlightLine("Calories cible", "$targetKcal kcal", palette.accentBlue))
             add(StoryHighlightLine("Différence Calories", diffFormatted, palette.accentGreen))
-
-            }
 
             // 4. Macros
             if (health.nutritionDate.isBlank() || isTodayDateLabel(health.nutritionDate, today)) {
