@@ -87,17 +87,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -986,6 +984,146 @@ private fun findDrawableByCandidates(context: Context, vararg candidates: String
     return 0
 }
 
+/**
+ * Dessine une aiguille boussole bicolore (or / bordeaux) en Canvas Compose.
+ */
+private fun DrawScope.drawCompassFastingNeedle(
+    center: Offset,
+    radius: Float,
+    angleDegrees: Float
+) {
+    val needleLength = radius * 0.78f
+    val tailLength = radius * 0.22f
+    val halfWidth = (radius * 0.068f).coerceIn(6.dp.toPx(), 14.dp.toPx())
+    val borderStroke = 2.dp.toPx()
+
+    val colorGoldLight = Color(0xFFFFE066)
+    val colorGoldMain = Color(0xFFF4B400)
+    val colorBurgundyLight = Color(0xFFC62828)
+    val colorBurgundyDark = Color(0xFF8E1418)
+    val colorInk = Color(0xFF1E140E)
+    val colorCream = Color(0xFFFAF2E1)
+
+    rotate(degrees = angleDegrees, pivot = center) {
+        val tip = Offset(center.x, center.y - needleLength)
+        val tail = Offset(center.x, center.y + tailLength)
+        val left = Offset(center.x - halfWidth, center.y)
+        val right = Offset(center.x + halfWidth, center.y)
+
+        // 1. Ombre portée
+        val shadowOffset = Offset(3.dp.toPx(), 4.dp.toPx())
+        val shadowPath = Path().apply {
+            moveTo(tip.x + shadowOffset.x, tip.y + shadowOffset.y)
+            lineTo(right.x + shadowOffset.x, right.y + shadowOffset.y)
+            lineTo(tail.x + shadowOffset.x, tail.y + shadowOffset.y)
+            lineTo(left.x + shadowOffset.x, left.y + shadowOffset.y)
+            close()
+        }
+        drawPath(path = shadowPath, color = Color.Black.copy(alpha = 0.28f))
+
+        // 2. Facette gauche : Or vif
+        val leftHalfPath = Path().apply {
+            moveTo(tip.x, tip.y)
+            lineTo(center.x, center.y)
+            lineTo(tail.x, tail.y)
+            lineTo(left.x, left.y)
+            close()
+        }
+        drawPath(
+            path = leftHalfPath,
+            brush = Brush.verticalGradient(
+                colors = listOf(colorGoldLight, colorGoldMain),
+                startY = tip.y,
+                endY = tail.y
+            )
+        )
+
+        // 3. Facette droite : Rouge bordeaux
+        val rightHalfPath = Path().apply {
+            moveTo(tip.x, tip.y)
+            lineTo(right.x, right.y)
+            lineTo(tail.x, tail.y)
+            lineTo(center.x, center.y)
+            close()
+        }
+        drawPath(
+            path = rightHalfPath,
+            brush = Brush.verticalGradient(
+                colors = listOf(colorBurgundyLight, colorBurgundyDark),
+                startY = tip.y,
+                endY = tail.y
+            )
+        )
+
+        // 4. Arête centrale claire
+        drawLine(
+            color = colorCream.copy(alpha = 0.78f),
+            start = Offset(center.x, tip.y + 4.dp.toPx()),
+            end = Offset(center.x, tail.y - 4.dp.toPx()),
+            strokeWidth = 1.2.dp.toPx()
+        )
+
+        // 5. Contour extérieur noir net
+        val outlinePath = Path().apply {
+            moveTo(tip.x, tip.y)
+            lineTo(right.x, right.y)
+            lineTo(tail.x, tail.y)
+            lineTo(left.x, left.y)
+            close()
+        }
+        drawPath(
+            path = outlinePath,
+            color = colorInk,
+            style = Stroke(width = borderStroke)
+        )
+
+        // 6. Contrepoids arrière doré
+        drawCircle(
+            color = colorGoldMain,
+            radius = halfWidth * 0.45f,
+            center = tail
+        )
+        drawCircle(
+            color = colorInk,
+            radius = halfWidth * 0.45f,
+            center = tail,
+            style = Stroke(width = 1.6.dp.toPx())
+        )
+    }
+
+    // 7. Moyeu central métallique
+    val hubOuterRadius = (radius * 0.085f).coerceIn(8.dp.toPx(), 16.dp.toPx())
+    drawCircle(
+        color = Color.Black.copy(alpha = 0.25f),
+        radius = hubOuterRadius,
+        center = center + Offset(1.5.dp.toPx(), 2.5.dp.toPx())
+    )
+    drawCircle(
+        color = colorInk,
+        radius = hubOuterRadius,
+        center = center
+    )
+    drawCircle(
+        brush = Brush.radialGradient(
+            colors = listOf(colorGoldLight, colorGoldMain),
+            center = center - Offset(hubOuterRadius * 0.25f, hubOuterRadius * 0.25f),
+            radius = hubOuterRadius * 1.1f
+        ),
+        radius = hubOuterRadius - borderStroke,
+        center = center
+    )
+    drawCircle(
+        color = colorBurgundyDark,
+        radius = hubOuterRadius * 0.36f,
+        center = center
+    )
+    drawCircle(
+        color = colorCream,
+        radius = hubOuterRadius * 0.14f,
+        center = center - Offset(hubOuterRadius * 0.12f, hubOuterRadius * 0.12f)
+    )
+}
+
 @Composable
 private fun FastingTachometerGauge(
     elapsedHours: Double,
@@ -1006,27 +1144,11 @@ private fun FastingTachometerGauge(
             "jeune_cadran"
         )
     }
-    val needleResId = remember(context) {
-        findDrawableByCandidates(
-            context,
-            "jeune_aiguille",
-            "aiguille_jeune",
-            "aiguille"
-        )
-    }
-    val needleBitmap = remember(context, needleResId) {
-        if (needleResId != 0) {
-            BitmapFactory.decodeResource(context.resources, needleResId)?.asImageBitmap()
-        } else {
-            null
-        }
-    }
 
     val maxScaleHours = 24.0
     val clampedForNeedle = elapsedHours.coerceIn(0.0, maxScaleHours)
     val totalSweepDeg = 270f
     val needleRotationDeg = ((clampedForNeedle / maxScaleHours).toFloat() * totalSweepDeg)
-    val needleScale = 1.0f
     val hasActiveStage = elapsedMs > 0L
 
     StyledSurfaceCard(
@@ -1072,29 +1194,15 @@ private fun FastingTachometerGauge(
                     val h = size.height
                     val cx = w * 0.5f
                     val cy = h * 0.5f
+                    val dialRadius = min(w, h) * 0.44f
 
-                    val bmp = needleBitmap
-                    if (bmp != null) {
-                        val boxSide = (min(w, h) * needleScale).roundToInt().coerceAtLeast(24)
-                        val left = (cx - boxSide * 0.5f).roundToInt()
-                        val top = (cy - boxSide * 0.5f).roundToInt()
-
-                        rotate(
-                            degrees = needleRotationDeg,
-                            pivot = Offset(cx, cy)
-                        ) {
-                            drawImage(
-                                image = bmp,
-                                dstOffset = IntOffset(left, top),
-                                dstSize = IntSize(boxSide, boxSide),
-                                blendMode = BlendMode.Lighten,
-                                filterQuality = FilterQuality.High
-                            )
-                        }
-                    }
+                    drawCompassFastingNeedle(
+                        center = Offset(cx, cy),
+                        radius = dialRadius,
+                        angleDegrees = needleRotationDeg
+                    )
 
                     if (hasActiveStage) {
-                        val outerR = min(w, h) * 0.44f
                         val startAngleDeg = -225f
                         val targetRad = Math.toRadians(
                             (startAngleDeg + ((targetHours.coerceIn(0, 24) / maxScaleHours).toFloat() * totalSweepDeg)).toDouble()
@@ -1103,8 +1211,8 @@ private fun FastingTachometerGauge(
                             color = Color(0xFFDC2626),
                             radius = 5.5f,
                             center = Offset(
-                                cx + (cos(targetRad) * (outerR * 0.86f)).toFloat(),
-                                cy + (sin(targetRad) * (outerR * 0.86f)).toFloat()
+                                cx + (cos(targetRad) * (dialRadius * 0.86f)).toFloat(),
+                                cy + (sin(targetRad) * (dialRadius * 0.86f)).toFloat()
                             )
                         )
                     }
