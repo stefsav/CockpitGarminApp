@@ -1987,17 +1987,30 @@ private fun buildStoryLinesForPeriod(
                 )
             }
 
-            // 3. Kcal dépensées / Kcal mangées
+                        // 3. Calories dépensé / Calories repas / Calories cible / Différence Calories
             val kcalOut = health.caloriesKcal
                 .takeIf { it.isNotBlank() && (health.caloriesDate.isBlank() || isTodayDateLabel(health.caloriesDate, today)) }
             val kcalIn = health.nutritionCaloriesKcal
                 .takeIf { it.isNotBlank() && (health.nutritionDate.isBlank() || isTodayDateLabel(health.nutritionDate, today)) }
-            if (kcalOut != null || kcalIn != null) {
-                val calParts = listOfNotNull(
-                    kcalOut?.let { "Dépensées : $it kcal" },
-                    kcalIn?.let { "Mangées : $it kcal" }
-                )
-                add(StoryHighlightLine("Calories", calParts.joinToString(" • "), palette.accentRed))
+
+            val activeKcalToday = activities
+                .filter { isTodayDateLabel(it.date, today) }
+                .sumOf { parseNumberFrench(it.caloriesKcal) ?: 0.0 }
+                .roundToInt()
+            val targetKcal = GARMIN_BASE_CALORIES_KCAL + activeKcalToday
+            val repasKcalInt = parseNumberFrench(kcalIn.orEmpty())?.roundToInt() ?: 0
+            val diffKcal = repasKcalInt - targetKcal
+            val diffFormatted = if (diffKcal > 0) "+$diffKcal kcal" else "$diffKcal kcal"
+
+            if (kcalOut != null) {
+                add(StoryHighlightLine("Calories dépensé", "$kcalOut kcal", palette.accentRed))
+            }
+            if (kcalIn != null) {
+                add(StoryHighlightLine("Calories repas", "$kcalIn kcal", palette.accentAmber))
+            }
+            add(StoryHighlightLine("Calories cible", "$targetKcal kcal", palette.accentBlue))
+            add(StoryHighlightLine("Différence Calories", diffFormatted, palette.accentGreen))
+
             }
 
             // 4. Macros
