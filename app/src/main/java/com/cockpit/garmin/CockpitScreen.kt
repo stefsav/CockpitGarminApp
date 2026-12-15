@@ -1955,7 +1955,6 @@ private fun buildStoryLinesForPeriod(
     activities: List<ActivityItem>,
     disciplines: List<DisciplineSummary>,
     fastingState: FastingPersistedState,
-    fastingSummary: String,
     nowEpochMs: Long,
     palette: CockpitPalette
 ): List<StoryHighlightLine> {
@@ -1966,31 +1965,76 @@ private fun buildStoryLinesForPeriod(
 
     return when (period) {
         StoryPeriod.JOUR -> buildList {
-            if (health.steps.isNotBlank() && (health.stepsDate.isBlank() || isTodayDateLabel(health.stepsDate, today))) {
-                add(StoryHighlightLine("Pas du jour", health.steps, palette.accentAmber))
-            }
-            if (health.caloriesKcal.isNotBlank() && (health.caloriesDate.isBlank() || isTodayDateLabel(health.caloriesDate, today))) {
-                add(StoryHighlightLine("Dépense active", "${health.caloriesKcal} kcal", palette.accentRed))
-            }
+            // 1. Sommeil (durée uniquement)
             if (health.sleepHours.isNotBlank() && (health.sleepDate.isBlank() || isTodayDateLabel(health.sleepDate, today))) {
-                val s = formatSleepHoursMinutes(health.sleepHours)
-                add(StoryHighlightLine("Sommeil", if (health.sleepScore.isNotBlank()) "$s • ${health.sleepScore}" else s, palette.accentPurple))
+                val sleepDuration = formatSleepHoursMinutes(health.sleepHours)
+                if (sleepDuration.isNotBlank()) {
+                    add(StoryHighlightLine("Sommeil", sleepDuration, palette.accentPurple))
+                }
             }
-            if (health.restingHrBpm.isNotBlank() && (health.restingHrDate.isBlank() || isTodayDateLabel(health.restingHrDate, today))) {
-                add(StoryHighlightLine("FC repos", "${health.restingHrBpm} bpm", palette.accentRed))
+
+            // 2. Jeûne (temps écoulé uniquement)
+            if (fastingState.isRunning && fastingState.startEpochMs != null && fastingState.startEpochMs > 0L) {
+                val elapsedMs = max(0L, nowEpochMs - fastingState.startEpochMs)
+                add(StoryHighlightLine("Jeûne", formatDurationHoursMinutes(elapsedMs), palette.accentGreen))
+            } else if (fastingState.startEpochMs != null && fastingState.lastEndEpochMs != null && fastingState.lastEndEpochMs >= fastingState.startEpochMs) {
+                add(
+                    StoryHighlightLine(
+                        "Jeûne",
+                        formatDurationHoursMinutes(fastingState.lastEndEpochMs - fastingState.startEpochMs),
+                        palette.accentGreen
+                    )
+                )
             }
-            if (fastingState.isRunning || fastingState.startEpochMs != null) {
-                add(StoryHighlightLine("Jeûne", fastingSummary, palette.accentGreen))
+
+            // 3. Kcal dépensées / Kcal mangées
+            val kcalOut = health.caloriesKcal
+                .takeIf { it.isNotBlank() && (health.caloriesDate.isBlank() || isTodayDateLabel(health.caloriesDate, today)) }
+            val kcalIn = health.nutritionCaloriesKcal
+                .takeIf { it.isNotBlank() && (health.nutritionDate.isBlank() || isTodayDateLabel(health.nutritionDate, today)) }
+            if (kcalOut != null || kcalIn != null) {
+                val calParts = listOfNotNull(
+                    kcalOut?.let { "Dépensées : $it kcal" },
+                    kcalIn?.let { "Mangées : $it kcal" }
+                )
+                add(StoryHighlightLine("Calories", calParts.joinToString(" • "), palette.accentRed))
             }
+
+            // 4. Macros
+            if (health.nutritionDate.isBlank() || isTodayDateLabel(health.nutritionDate, today)) {
+                val macroParts = listOfNotNull(
+                    health.nutritionCarbsG.takeIf { it.isNotBlank() }?.let { "G ${it}g" },
+                    health.nutritionProteinG.takeIf { it.isNotBlank() }?.let { "P ${it}g" },
+                    health.nutritionFatG.takeIf { it.isNotBlank() }?.let { "L ${it}g" }
+                )
+                if (macroParts.isNotEmpty()) {
+                    add(StoryHighlightLine("Macros", macroParts.joinToString(" • "), palette.accentAmber))
+                }
+            }
+
+            // 5. Hydratation
+            if (health.hydrationL.isNotBlank() && (health.hydrationDate.isBlank() || isTodayDateLabel(health.hydrationDate, today))) {
+                add(StoryHighlightLine("Hydratation", "${health.hydrationL} L", palette.accentBlue))
+            }
+
+            // 6. Poids
+            if (health.weightKg.isNotBlank() && (health.weightDate.isBlank() || isTodayDateLabel(health.weightDate, today))) {
+                add(StoryHighlightLine("Poids", "${health.weightKg} kg", palette.accentPurple))
+            }
+
+            // 7. Activités de la journée
             val todayActivities = activities.filter { isTodayDateLabel(it.date, today) }
-            val latestTodayAct = todayActivities.firstOrNull()
-            if (latestTodayAct != null) {
-                val detail = listOfNotNull(
-                    latestTodayAct.title.takeIf { it.isNotBlank() },
-                    latestTodayAct.distanceKm.takeIf { it.isNotBlank() && it != "0,00" }?.let { "$it km" },
-                    latestTodayAct.durationSec.takeIf { it.isNotBlank() }
-                ).joinToString(" • ")
-                if (detail.isNotBlank()) add(StoryHighlightLine("Séance du jour", detail, palette.accentBlue))
+            if (todayActivities.isNotEmpty()) {
+                val actsSummary = todayActivities.joinToString(" | ") { act ->
+                    listOfNotNull(
+                        act.title.takeIf { it.isNotBlank() },
+                        act.distanceKm.takeIf { it.isNotBlank() && it != "0,00" }?.let { "$it km" },
+                        act.durationSec.takeIf { it.isNotBlank() }
+                    ).joinToString(" • ")
+                }
+                if (actsSummary.isNotBlank()) {
+                    add(StoryHighlightLine("Activités", actsSummary, palette.accentBlue))
+                }
             }
         }
 
@@ -2059,30 +2103,68 @@ private fun renderStoryBitmap9x16(
     val bgColor = if (palette.isDark) Color(0xFF1A0A0C).toArgb() else Color(0xFFFBF3E4).toArgb()
     val outerCardColor = if (palette.isDark) Color(0xFF2B1115).toArgb() else Color(0xFF991B1B).toArgb()
     val goldColor = Color(0xFFFBBF24).toArgb()
+    val goldSoft = Color(0xFFE5A91C).toArgb()
     val creamCardColor = if (palette.isDark) Color(0xFFF6EFE0).toArgb() else Color(0xFFFFFBF2).toArgb()
     val inkColor = Color(0xFF161616).toArgb()
     val mutedColor = Color(0xFF5C554B).toArgb()
     val headerLight = Color(0xFFFFFBF2).toArgb()
     val headerSub = Color(0xFFE7D8C1).toArgb()
 
-    val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = bgColor }
-    canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), bgPaint)
+    canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = bgColor
+    })
 
-    val outerCardPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = outerCardColor }
-    canvas.drawRoundRect(48f, 84f, width - 48f, height - 84f, 56f, 56f, outerCardPaint)
+    val cardLeft = 48f
+    val cardTopMain = 84f
+    val cardRight = width - 48f
+    val cardBottomMain = height - 84f
+    canvas.drawRoundRect(
+        cardLeft, cardTopMain, cardRight, cardBottomMain, 44f, 44f,
+        Paint(Paint.ANTI_ALIAS_FLAG).apply { color = outerCardColor }
+    )
 
-    val outerBorderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    canvas.drawRoundRect(
+        cardLeft, cardTopMain, cardRight, cardBottomMain, 44f, 44f,
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = goldColor
+            style = Paint.Style.STROKE
+            strokeWidth = 5f
+        }
+    )
+    canvas.drawRoundRect(
+        cardLeft + 18f, cardTopMain + 18f, cardRight - 18f, cardBottomMain - 18f, 34f, 34f,
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = goldSoft
+            style = Paint.Style.STROKE
+            strokeWidth = 2f
+        }
+    )
+
+    val cornerLen = 44f
+    val cornerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = goldColor
         style = Paint.Style.STROKE
-        strokeWidth = 4f
+        strokeWidth = 6f
+        strokeCap = Paint.Cap.ROUND
     }
-    canvas.drawRoundRect(48f, 84f, width - 48f, height - 84f, 56f, 56f, outerBorderPaint)
+    val innerL = cardLeft + 30f
+    val innerR = cardRight - 30f
+    val innerT = cardTopMain + 30f
+    val innerB = cardBottomMain - 30f
+    canvas.drawLine(innerL, innerT, innerL + cornerLen, innerT, cornerPaint)
+    canvas.drawLine(innerL, innerT, innerL, innerT + cornerLen, cornerPaint)
+    canvas.drawLine(innerR, innerT, innerR - cornerLen, innerT, cornerPaint)
+    canvas.drawLine(innerR, innerT, innerR, innerT + cornerLen, cornerPaint)
+    canvas.drawLine(innerL, innerB, innerL + cornerLen, innerB, cornerPaint)
+    canvas.drawLine(innerL, innerB, innerL, innerB - cornerLen, cornerPaint)
+    canvas.drawLine(innerR, innerB, innerR - cornerLen, innerB, cornerPaint)
+    canvas.drawLine(innerR, innerB, innerR, innerB - cornerLen, cornerPaint)
 
     val logoResId = resolveHeaderLogoRes(context)
     if (logoResId != 0) {
         val rawLogo = runCatching { BitmapFactory.decodeResource(context.resources, logoResId) }.getOrNull()
         if (rawLogo != null) {
-            val avatarRect = RectF(104f, 136f, 208f, 240f)
+            val avatarRect = RectF(104f, 134f, 204f, 234f)
             val saveCount = canvas.save()
             val clipPath = android.graphics.Path().apply {
                 addOval(avatarRect, android.graphics.Path.Direction.CW)
@@ -2095,94 +2177,115 @@ private fun renderStoryBitmap9x16(
                 Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
             )
             canvas.restoreToCount(saveCount)
-            canvas.drawOval(avatarRect, outerBorderPaint)
+            canvas.drawOval(
+                avatarRect,
+                Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = goldColor
+                    style = Paint.Style.STROKE
+                    strokeWidth = 3.5f
+                }
+            )
             rawLogo.recycle()
         }
     }
 
-    val badgeLeft = if (logoResId != 0) 228f else 104f
-    val badgePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = goldColor }
-    canvas.drawRoundRect(badgeLeft, 152f, badgeLeft + 340f, 214f, 32f, 32f, badgePaint)
-
+    val badgeLeft = if (logoResId != 0) 224f else 104f
+    canvas.drawRoundRect(
+        badgeLeft, 150f, badgeLeft + 360f, 212f, 30f, 30f,
+        Paint(Paint.ANTI_ALIAS_FLAG).apply { color = goldColor }
+    )
     val badgeTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = inkColor
-        textSize = 26f
+        textSize = 25f
         typeface = Typeface.create(appTypeface, Typeface.BOLD)
     }
     canvas.drawText(
-        ellipsizeToMaxWidth(period.badge, badgeTextPaint, 300f),
+        ellipsizeToMaxWidth(period.badge, badgeTextPaint, 320f),
         badgeLeft + 22f,
-        193f,
+        190f,
         badgeTextPaint
     )
 
     val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = headerLight
-        textSize = 58f
+        textSize = 54f
         typeface = Typeface.create(appTypeface, Typeface.BOLD)
     }
     canvas.drawText(
-        ellipsizeToMaxWidth("COCKPIT • ${period.label.uppercase(Locale.FRANCE)}", titlePaint, width - 208f),
+        ellipsizeToMaxWidth("DIPLÔME • ${period.label.uppercase(Locale.FRANCE)}", titlePaint, width - 208f),
         104f,
-        312f,
+        304f,
         titlePaint
     )
 
     val datePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = headerSub
-        textSize = 32f
+        textSize = 31f
         typeface = Typeface.create(appTypeface, Typeface.NORMAL)
     }
     canvas.drawText(
         ellipsizeToMaxWidth(dateLabel, datePaint, width - 208f),
         104f,
-        366f,
+        354f,
         datePaint
     )
 
-    val maxLines = 6
-    val visibleLines = lines.take(maxLines)
-    val topArea = 412f
-    val bottomArea = height - 210f
-    val gap = 22f
+    canvas.drawLine(
+        104f, 382f, width - 104f, 382f,
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = goldSoft
+            strokeWidth = 2f
+        }
+    )
+
+    val visibleLines = lines.take(7)
+    val topArea = 406f
+    val bottomArea = height - 235f
+    val gap = 18f
     val slotCount = max(visibleLines.size, 1)
-    val cardHeight = ((bottomArea - topArea - gap * (slotCount - 1)) / slotCount).coerceIn(135f, 195f)
+    val cardHeight = ((bottomArea - topArea - gap * (slotCount - 1)) / slotCount).coerceIn(115f, 185f)
 
     var cardTop = topArea
     val rowBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = creamCardColor }
+    val rowBorderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = goldSoft
+        style = Paint.Style.STROKE
+        strokeWidth = 1.5f
+    }
     val rowLabelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = mutedColor
-        textSize = 28f
+        textSize = 26f
         typeface = Typeface.create(appTypeface, Typeface.BOLD)
     }
     val rowValuePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = inkColor
-        textSize = 38f
+        textSize = 35f
         typeface = Typeface.create(appTypeface, Typeface.BOLD)
     }
-    val maxTextWidthInCard = (width - 104f - 166f - 28f)
+    val maxTextWidthInCard = (width - 104f - 156f - 24f)
 
     for (line in visibleLines) {
         val bottom = cardTop + cardHeight
-        canvas.drawRoundRect(104f, cardTop, width - 104f, bottom, 32f, 32f, rowBgPaint)
+        canvas.drawRoundRect(104f, cardTop, width - 104f, bottom, 26f, 26f, rowBgPaint)
+        canvas.drawRoundRect(104f, cardTop, width - 104f, bottom, 26f, 26f, rowBorderPaint)
 
-        val stripePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = line.accent.toArgb()
-        }
-        canvas.drawRoundRect(104f, cardTop, 128f, bottom, 20f, 20f, stripePaint)
+        canvas.drawRoundRect(
+            104f, cardTop, 124f, bottom, 16f, 16f,
+            Paint(Paint.ANTI_ALIAS_FLAG).apply { color = line.accent.toArgb() }
+        )
 
         val labelY = cardTop + cardHeight * 0.36f
         val valueY = cardTop + cardHeight * 0.74f
 
         canvas.drawText(
             ellipsizeToMaxWidth(line.title, rowLabelPaint, maxTextWidthInCard),
-            156f,
+            152f,
             labelY,
             rowLabelPaint
         )
         canvas.drawText(
             ellipsizeToMaxWidth(line.value, rowValuePaint, maxTextWidthInCard),
-            156f,
+            152f,
             valueY,
             rowValuePaint
         )
@@ -2190,18 +2293,26 @@ private fun renderStoryBitmap9x16(
         cardTop = bottom + gap
     }
 
-    val footerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = goldColor
-        textSize = 28f
+    val sealCenter = Offset(width * 0.5f, height - 152f)
+    canvas.drawCircle(
+        sealCenter.x, sealCenter.y, 42f,
+        Paint(Paint.ANTI_ALIAS_FLAG).apply { color = goldColor }
+    )
+    canvas.drawCircle(
+        sealCenter.x, sealCenter.y, 35f,
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = outerCardColor
+            style = Paint.Style.STROKE
+            strokeWidth = 2.5f
+        }
+    )
+    val sealTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = inkColor
+        textSize = 18f
         typeface = Typeface.create(appTypeface, Typeface.BOLD)
         textAlign = Paint.Align.CENTER
     }
-    canvas.drawText(
-        ellipsizeToMaxWidth("COCKPIT GARMIN • SUIVI ACTIF & BIOMÉTRIE", footerPaint, width - 160f),
-        width * 0.5f,
-        height - 132f,
-        footerPaint
-    )
+    canvas.drawText("COCKPIT", sealCenter.x, sealCenter.y + 6f, sealTextPaint)
 
     return bitmap
 }
@@ -2251,17 +2362,13 @@ private fun StoryShareCard(
 
     val fastingState = remember(context) { loadFastingState(context) }
     val nowEpochMs = remember { System.currentTimeMillis() }
-    val fastingSummary = remember(fastingState, nowEpochMs) {
-        computeTodayFastingSummary(fastingState, nowEpochMs)
-    }
-    val lines = remember(selectedPeriod, health, activities, disciplines, fastingState, fastingSummary, nowEpochMs, palette) {
+    val lines = remember(selectedPeriod, health, activities, disciplines, fastingState, nowEpochMs, palette) {
         buildStoryLinesForPeriod(
             period = selectedPeriod,
             health = health,
             activities = activities,
             disciplines = disciplines,
             fastingState = fastingState,
-            fastingSummary = fastingSummary,
             nowEpochMs = nowEpochMs,
             palette = palette
         )
@@ -2345,7 +2452,7 @@ private fun StoryShareCard(
                         .padding(10.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    lines.take(5).forEachIndexed { idx, item ->
+                    lines.take(7).forEachIndexed { idx, item ->
                         if (idx > 0) HorizontalDivider(color = palette.dividerColor)
                         Row(
                             modifier = Modifier.fillMaxWidth(),
