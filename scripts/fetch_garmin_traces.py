@@ -5,54 +5,37 @@ from garminconnect import Garmin
 
 
 def get_garmin_client() -> Garmin:
-    token_json = os.environ.get("GARMIN_TOKEN", "").strip()
-    token_dir = os.environ.get("GARMIN_TOKEN_DIR", ".garmin_tokens")
-    email = os.environ.get("GARMIN_EMAIL", "").strip()
-    password = os.environ.get("GARMIN_PASSWORD", "").strip()
-
-    has_valid_tokens = False
-    if token_json:
-        os.makedirs(token_dir, exist_ok=True)
-        parsed = json.loads(token_json)
-        if isinstance(parsed, dict):
-            # Cas 1 : bundle {"garmin_tokens.json": "{\"di_token\":...}"} ou {"oauth1_token.json": ...}
-            for fname, content in parsed.items():
-                target = fname if fname.endswith(".json") else f"{fname}.json"
-                with open(os.path.join(token_dir, target), "w", encoding="utf-8") as f:
-                    if isinstance(content, str):
-                        f.write(content)
-                    else:
-                        json.dump(content, f)
-
-            # Cas 2 : JSON direct {"di_token": "..."}
-            if "di_token" in parsed and not os.path.exists(os.path.join(token_dir, "garmin_tokens.json")):
-                with open(os.path.join(token_dir, "garmin_tokens.json"), "w", encoding="utf-8") as f:
-                    json.dump(parsed, f)
-
-            has_valid_tokens = (
-                os.path.exists(os.path.join(token_dir, "garmin_tokens.json"))
-                or (
-                    os.path.exists(os.path.join(token_dir, "oauth1_token.json"))
-                    and os.path.exists(os.path.join(token_dir, "oauth2_token.json"))
-                )
-            )
-
-    if has_valid_tokens:
-        client = Garmin()
-        client.login(token_dir)
-        return client
-
-    if email and password:
-        client = Garmin(email, password)
-        try:
-            client.login(token_dir)
-        except TypeError:
-            client.login()
-        return client
-
-    raise RuntimeError(
-        "Aucun token valide dans GARMIN_TOKEN et GARMIN_EMAIL/GARMIN_PASSWORD absents."
+    token_json = (
+        os.environ.get("GARMIN_TOKEN", "").strip()
+        or os.environ.get("GARMIN_DI_TOKEN_JSON", "").strip()
     )
+    token_dir = os.environ.get("GARMIN_TOKEN_DIR", ".garmin_tokens")
+
+    if not token_json:
+        raise RuntimeError(
+            "Secret GARMIN_TOKEN (ou GARMIN_DI_TOKEN_JSON) manquant ou vide."
+        )
+
+    os.makedirs(token_dir, exist_ok=True)
+    parsed = json.loads(token_json)
+    if isinstance(parsed, dict):
+        # Cas 1 : bundle {"garmin_tokens.json": "{\"di_token\":...}"} ou {"oauth1_token.json": ...}
+        for fname, content in parsed.items():
+            target = fname if fname.endswith(".json") else f"{fname}.json"
+            with open(os.path.join(token_dir, target), "w", encoding="utf-8") as f:
+                if isinstance(content, str):
+                    f.write(content)
+                else:
+                    json.dump(content, f)
+
+        # Cas 2 : JSON direct {"di_token": "..."}
+        if "di_token" in parsed and not os.path.exists(os.path.join(token_dir, "garmin_tokens.json")):
+            with open(os.path.join(token_dir, "garmin_tokens.json"), "w", encoding="utf-8") as f:
+                json.dump(parsed, f)
+
+    client = Garmin()
+    client.login(token_dir)
+    return client
 
 
 def classify_discipline(activity: dict) -> str | None:
