@@ -2,6 +2,7 @@ package com.cockpit.garmin
 
 import android.Manifest
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -30,6 +31,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -136,6 +139,7 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.text.Normalizer
@@ -489,6 +493,19 @@ private data class MoonPhaseInfo(
     val emoji: String,
     val label: String,
     val illuminationPct: Int
+)
+
+private enum class StoryPeriod(val label: String, val badge: String) {
+    JOUR("Journée", "BILAN DU JOUR"),
+    SEMAINE("Semaine", "BILAN HEBDO"),
+    MOIS("Mois", "BILAN MENSUEL"),
+    ANNEE("Année", "BILAN ANNUEL")
+}
+
+private data class StoryHighlightLine(
+    val title: String,
+    val value: String,
+    val accent: Color
 )
 
 private fun computeMasterCategoryForRaceDate(
@@ -993,12 +1010,6 @@ private fun SectionBadgePill(
     }
 }
 
-/**
- * Dessine le cadran des paliers de jeûne en Canvas Compose :
- * - Couronne extérieure dorée / crème avec graduations régulières de 0h à 24h
- * - Secteurs colorés des paliers métaboliques (0-12h, 12-16h, 16-18h, 18-24h)
- * - Repères horaires nets et affichage de l'heure de fin prévue en bas du cadran
- */
 private fun DrawScope.drawFastingDialFaceCanvas(
     center: Offset,
     dialRadius: Float,
@@ -1156,7 +1167,6 @@ private fun DrawScope.drawFastingDialFaceCanvas(
             native.drawText("${hVal}h", tx, ty, p)
         }
 
-        // Zone dédiée en bas du cadran pour l'heure de fin selon la durée choisie
         val bottomY = center.y + dialRadius * 0.57f
         val endHeaderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color(0xFFB91C1C).toArgb()
@@ -1185,9 +1195,6 @@ private fun DrawScope.drawFastingDialFaceCanvas(
     }
 }
 
-/**
- * Dessine l'aiguille boussole bicolore (or / bordeaux) en Canvas Compose.
- */
 private fun DrawScope.drawCompassFastingNeedle(
     center: Offset,
     radius: Float,
@@ -1903,6 +1910,387 @@ private fun IntermittentFastingPage(
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+private fun buildStoryLinesForPeriod(
+    period: StoryPeriod,
+    health: HealthSnapshot,
+    activities: List<ActivityItem>,
+    disciplines: List<DisciplineSummary>,
+    fastingSummary: String,
+    palette: CockpitPalette
+): List<StoryHighlightLine> {
+    val runDisc = disciplines.firstOrNull { disciplineGroupKey(it.key, it.title) == "course" }
+    val bikeDisc = disciplines.firstOrNull { disciplineGroupKey(it.key, it.title) == "velo" }
+    val hikeDisc = disciplines.firstOrNull { disciplineGroupKey(it.key, it.title) == "randonnee" }
+    val latestAct = activities.firstOrNull()
+
+    return when (period) {
+        StoryPeriod.JOUR -> buildList {
+            if (health.steps.isNotBlank()) add(StoryHighlightLine("Pas du jour", health.steps, palette.accentAmber))
+            if (health.caloriesKcal.isNotBlank()) add(StoryHighlightLine("Dépense active", "${health.caloriesKcal} kcal", palette.accentRed))
+            if (health.sleepHours.isNotBlank()) {
+                val s = formatSleepHoursMinutes(health.sleepHours)
+                add(StoryHighlightLine("Sommeil", if (health.sleepScore.isNotBlank()) "$s • ${health.sleepScore}" else s, palette.accentPurple))
+            }
+            if (health.restingHrBpm.isNotBlank()) add(StoryHighlightLine("FC repos", "${health.restingHrBpm} bpm", palette.accentRed))
+            if (fastingSummary.isNotBlank()) add(StoryHighlightLine("Jeûne", fastingSummary, palette.accentGreen))
+            if (latestAct != null) {
+                val detail = listOfNotNull(
+                    latestAct.title.takeIf { it.isNotBlank() },
+                    latestAct.distanceKm.takeIf { it.isNotBlank() && it != "0,00" }?.let { "$it km" },
+                    latestAct.durationSec.takeIf { it.isNotBlank() }
+                ).joinToString(" • ")
+                if (detail.isNotBlank()) add(StoryHighlightLine("Dernière séance", detail, palette.accentBlue))
+            }
+        }
+
+        StoryPeriod.SEMAINE -> buildList {
+            runDisc?.weekTotal?.primaryValue?.takeIf { it.isNotBlank() }?.let {
+                add(StoryHighlightLine("Course • Semaine", "$it ${runDisc.weekTotal.secondaryValue}".trim(), palette.accentBlue))
+            }
+            bikeDisc?.weekTotal?.primaryValue?.takeIf { it.isNotBlank() }?.let {
+                add(StoryHighlightLine("Vélo • Semaine", "$it ${bikeDisc.weekTotal.secondaryValue}".trim(), palette.accentGreen))
+            }
+            hikeDisc?.weekTotal?.primaryValue?.takeIf { it.isNotBlank() }?.let {
+                add(StoryHighlightLine("Rando • Semaine", "$it ${hikeDisc.weekTotal.secondaryValue}".trim(), palette.accentAmber))
+            }
+            if (fastingSummary.isNotBlank()) add(StoryHighlightLine("Jeûne actif", fastingSummary, palette.accentPurple))
+        }
+
+        StoryPeriod.MOIS -> buildList {
+            runDisc?.monthTotal?.primaryValue?.takeIf { it.isNotBlank() }?.let {
+                add(StoryHighlightLine("Course • Mois", "$it ${runDisc.monthTotal.secondaryValue}".trim(), palette.accentBlue))
+            }
+            bikeDisc?.monthTotal?.primaryValue?.takeIf { it.isNotBlank() }?.let {
+                add(StoryHighlightLine("Vélo • Mois", "$it ${bikeDisc.monthTotal.secondaryValue}".trim(), palette.accentGreen))
+            }
+            hikeDisc?.monthTotal?.primaryValue?.takeIf { it.isNotBlank() }?.let {
+                add(StoryHighlightLine("Rando • Mois", "$it ${hikeDisc.monthTotal.secondaryValue}".trim(), palette.accentAmber))
+            }
+            if (health.weightKg.isNotBlank()) add(StoryHighlightLine("Poids", "${health.weightKg} kg", palette.accentRed))
+            if (health.vo2Max.isNotBlank()) add(StoryHighlightLine("VO2 max", health.vo2Max, palette.accentPurple))
+        }
+
+        StoryPeriod.ANNEE -> buildList {
+            runDisc?.yearTotal?.primaryValue?.takeIf { it.isNotBlank() }?.let {
+                add(StoryHighlightLine("Course • Année", "$it ${runDisc.yearTotal.secondaryValue}".trim(), palette.accentBlue))
+            }
+            bikeDisc?.yearTotal?.primaryValue?.takeIf { it.isNotBlank() }?.let {
+                add(StoryHighlightLine("Vélo • Année", "$it ${bikeDisc.yearTotal.secondaryValue}".trim(), palette.accentGreen))
+            }
+            hikeDisc?.yearTotal?.primaryValue?.takeIf { it.isNotBlank() }?.let {
+                add(StoryHighlightLine("Rando • Année", "$it ${hikeDisc.yearTotal.secondaryValue}".trim(), palette.accentAmber))
+            }
+            runDisc?.allTimeTotal?.primaryValue?.takeIf { it.isNotBlank() }?.let {
+                add(StoryHighlightLine("Cumul global", "${runDisc.allTimeTotal.primaryValue} (${runDisc.allTimeTotal.label})", palette.accentRed))
+            }
+        }
+    }.ifEmpty {
+        listOf(StoryHighlightLine("Cockpit Garmin", "Données en cours de synchronisation", palette.accentBlue))
+    }
+}
+
+private fun renderStoryBitmap9x16(
+    period: StoryPeriod,
+    dateLabel: String,
+    lines: List<StoryHighlightLine>,
+    palette: CockpitPalette
+): Bitmap {
+    val width = 1080
+    val height = 1920
+    val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+    val canvas = android.graphics.Canvas(bitmap)
+
+    val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = if (palette.isDark) Color(0xFF1A0A0C).toArgb() else Color(0xFFFBF3E4).toArgb()
+    }
+    canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), bgPaint)
+
+    val outerCardPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = if (palette.isDark) Color(0xFF2B1115).toArgb() else Color(0xFF991B1B).toArgb()
+    }
+    canvas.drawRoundRect(54f, 96f, width - 54f, height - 96f, 56f, 56f, outerCardPaint)
+
+    val goldPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color(0xFFFBBF24).toArgb()
+    }
+    canvas.drawRoundRect(104f, 150f, 560f, 224f, 38f, 38f, goldPaint)
+
+    val badgeTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color(0xFF141414).toArgb()
+        textSize = 30f
+        typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+    }
+    canvas.drawText(period.badge, 144f, 198f, badgeTextPaint)
+
+    val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color(0xFFFFFBF2).toArgb()
+        textSize = 66f
+        typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+    }
+    canvas.drawText("COCKPIT • ${period.label.uppercase(Locale.FRANCE)}", 104f, 320f, titlePaint)
+
+    val datePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color(0xFFE7D8C1).toArgb()
+        textSize = 34f
+        typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
+    }
+    canvas.drawText(dateLabel, 104f, 380f, datePaint)
+
+    var cardTop = 440f
+    val cardHeight = 185f
+    val gap = 26f
+    val rowBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color(0xFFFFFBF2).toArgb()
+    }
+    val rowLabelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color(0xFF5C554B).toArgb()
+        textSize = 30f
+        typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+    }
+    val rowValuePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color(0xFF161616).toArgb()
+        textSize = 42f
+        typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+    }
+
+    for (line in lines.take(6)) {
+        if (cardTop + cardHeight > height - 220f) break
+        val bottom = cardTop + cardHeight
+        canvas.drawRoundRect(104f, cardTop, width - 104f, bottom, 34f, 34f, rowBgPaint)
+
+        val stripePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = line.accent.toArgb()
+        }
+        canvas.drawRoundRect(104f, cardTop, 128f, bottom, 20f, 20f, stripePaint)
+
+        canvas.drawText(line.title, 158f, cardTop + 62f, rowLabelPaint)
+        canvas.drawText(line.value, 158f, cardTop + 126f, rowValuePaint)
+
+        cardTop = bottom + gap
+    }
+
+    val footerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color(0xFFFBBF24).toArgb()
+        textSize = 30f
+        typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+        textAlign = Paint.Align.CENTER
+    }
+    canvas.drawText("COCKPIT GARMIN • SUIVI ACTIF & BIOMÉTRIE", width * 0.5f, height - 138f, footerPaint)
+
+    return bitmap
+}
+
+private fun shareStoryBitmap(context: Context, bitmap: Bitmap, period: StoryPeriod): Boolean {
+    return runCatching {
+        val storiesDir = File(context.cacheDir, "stories").apply { mkdirs() }
+        val file = File(storiesDir, "story_${period.name.lowercase(Locale.ROOT)}.png")
+        FileOutputStream(file).use { out ->
+            bitmap.compress(Bitmap.CompressFormat.PNG, 95, out)
+            out.flush()
+        }
+        val uri = FileProvider.getUriForFile(
+            context,
+            "${context.packageName}.fileprovider",
+            file
+        )
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = "image/png"
+            putExtra(Intent.EXTRA_STREAM, uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        val chooser = Intent.createChooser(intent, "Partager la story (${period.label})").apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        context.startActivity(chooser)
+        true
+    }.getOrDefault(false)
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun StoryShareCard(
+    health: HealthSnapshot,
+    activities: List<ActivityItem>,
+    disciplines: List<DisciplineSummary>,
+    dateLabel: String,
+    palette: CockpitPalette,
+    titleFontFamily: FontFamily,
+    bodyFontFamily: FontFamily,
+    playClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    var selectedPeriod by rememberSaveable { mutableStateOf(StoryPeriod.JOUR) }
+    var shareStatus by remember { mutableStateOf<String?>(null) }
+
+    val fastingState = remember(context) { loadFastingState(context) }
+    val fastingSummary = remember(fastingState) {
+        computeTodayFastingSummary(fastingState, System.currentTimeMillis())
+    }
+    val lines = remember(selectedPeriod, health, activities, disciplines, fastingSummary, palette) {
+        buildStoryLinesForPeriod(
+            period = selectedPeriod,
+            health = health,
+            activities = activities,
+            disciplines = disciplines,
+            fastingSummary = fastingSummary,
+            palette = palette
+        )
+    }
+
+    StyledSurfaceCard(
+        modifier = modifier.fillMaxWidth(),
+        border = BorderStroke(1.5.dp, palette.borderColor),
+        solidColor = palette.cardBg,
+        gradient = palette.cardGradient
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                SectionBadgePill(
+                    text = "PARTAGE STORY 9:16",
+                    accentColor = palette.accentRed,
+                    bodyFontFamily = titleFontFamily,
+                    icon = Icons.Rounded.Star
+                )
+                Text(
+                    text = selectedPeriod.label,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontFamily = bodyFontFamily,
+                    fontWeight = FontWeight.Bold,
+                    color = Color(0xFFFBBF24),
+                    maxLines = 1,
+                    softWrap = false
+                )
+            }
+
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                StoryPeriod.entries.forEach { period ->
+                    val isSel = period == selectedPeriod
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(if (isSel) Color(0xFFFBBF24) else palette.subCardBg)
+                            .clickable {
+                                playClick()
+                                selectedPeriod = period
+                                shareStatus = null
+                            }
+                            .padding(horizontal = 12.dp, vertical = 6.dp)
+                    ) {
+                        Text(
+                            text = period.label,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontFamily = bodyFontFamily,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = palette.textPrimary,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                }
+            }
+
+            StyledSurfaceCard(
+                modifier = Modifier.fillMaxWidth(),
+                border = BorderStroke(1.dp, palette.borderColor),
+                solidColor = palette.subCardBg,
+                gradient = palette.subCardGradient
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    lines.take(4).forEachIndexed { idx, item ->
+                        if (idx > 0) HorizontalDivider(color = palette.dividerColor)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = item.title,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontFamily = bodyFontFamily,
+                                fontWeight = FontWeight.SemiBold,
+                                color = palette.textSecondary,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = item.value,
+                                style = MaterialTheme.typography.bodySmall,
+                                fontFamily = bodyFontFamily,
+                                fontWeight = FontWeight.Bold,
+                                color = palette.textPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+            }
+
+            Button(
+                onClick = {
+                    playClick()
+                    val bmp = renderStoryBitmap9x16(
+                        period = selectedPeriod,
+                        dateLabel = dateLabel,
+                        lines = lines,
+                        palette = palette
+                    )
+                    val ok = shareStoryBitmap(context, bmp, selectedPeriod)
+                    shareStatus = if (ok) {
+                        "Story ${selectedPeriod.label} prête au partage ✓"
+                    } else {
+                        "Impossible d'ouvrir le menu de partage"
+                    }
+                },
+                shape = RoundedCornerShape(50),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = Color(0xFFFBBF24),
+                    contentColor = Color(0xFF141414)
+                ),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    text = "Partager en Story (${selectedPeriod.label})",
+                    fontFamily = bodyFontFamily,
+                    fontWeight = FontWeight.ExtraBold,
+                    maxLines = 1,
+                    softWrap = false
+                )
+            }
+
+            if (!shareStatus.isNullOrBlank()) {
+                Text(
+                    text = shareStatus.orEmpty(),
+                    style = MaterialTheme.typography.labelSmall,
+                    fontFamily = bodyFontFamily,
+                    fontWeight = FontWeight.Bold,
+                    color = Color(0xFFFBBF24)
+                )
             }
         }
     }
@@ -4634,6 +5022,20 @@ fun CockpitScreen(
                             modifier = Modifier.fillMaxWidth()
                         )
                     }
+                }
+
+                if (hasAnyData) {
+                    StoryShareCard(
+                        health = health,
+                        activities = activities,
+                        disciplines = sortedDisciplines,
+                        dateLabel = dateLabelText,
+                        palette = palette,
+                        titleFontFamily = titleFontFamily,
+                        bodyFontFamily = bodyFontFamily,
+                        playClick = playClick,
+                        modifier = Modifier.fillMaxWidth()
+                    )
                 }
 
                 if (payload.summaryText.startsWith("Erreur")) {
