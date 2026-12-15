@@ -25,6 +25,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -77,6 +78,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -106,6 +108,7 @@ import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -146,6 +149,7 @@ import java.time.format.DateTimeParseException
 import java.time.temporal.ChronoUnit
 import java.time.temporal.TemporalAdjusters
 import java.util.Locale
+import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.ln
 import kotlin.math.max
@@ -228,7 +232,9 @@ private data class FastingStageInfo(
     val endHours: Double,
     val title: String,
     val subtitle: String,
-    val detail: String
+    val detail: String,
+    val accentColor: Color,
+    val panelTint: Color
 )
 
 private data class FastingSessionRecord(
@@ -250,28 +256,36 @@ private val FASTING_STAGES: List<FastingStageInfo> = listOf(
         endHours = 12.0,
         title = "0–12H • DIGESTION",
         subtitle = "Absorption des nutriments & baisse progressive de l'insuline",
-        detail = "L'organisme termine la digestion du dernier repas et utilise le glucose circulant."
+        detail = "L'organisme termine la digestion du dernier repas et utilise le glucose circulant.",
+        accentColor = Color(0xFF1D4ED8),
+        panelTint = Color(0xFFE8F1FE)
     ),
     FastingStageInfo(
         startHours = 12.0,
         endHours = 16.0,
         title = "12–16H • BRÛLAGE DES GRAISSES",
         subtitle = "Oxydation lipidique & bascule métabolique (fenêtre 16:8)",
-        detail = "Les réserves de glycogène diminuent et la lipolyse s'active davantage."
+        detail = "Les réserves de glycogène diminuent et la lipolyse s'active davantage.",
+        accentColor = Color(0xFF047857),
+        panelTint = Color(0xFFE5F7EE)
     ),
     FastingStageInfo(
         startHours = 16.0,
         endHours = 18.0,
         title = "16–18H • AUTOPHAGIE",
         subtitle = "Processus de réparation & renouvellement cellulaire",
-        detail = "Le renouvellement autophagique s'installe progressivement sur cette fenêtre."
+        detail = "Le renouvellement autophagique s'installe progressivement sur cette fenêtre.",
+        accentColor = Color(0xFFB45309),
+        panelTint = Color(0xFFFEF3DC)
     ),
     FastingStageInfo(
         startHours = 18.0,
         endHours = 24.0,
         title = "18–24H • CÉTOSE",
         subtitle = "Production soutenue de corps cétoniques",
-        detail = "Les corps cétoniques prennent une part plus importante comme carburant énergétique."
+        detail = "Les corps cétoniques prennent une part plus importante comme carburant énergétique.",
+        accentColor = Color(0xFF6D28D9),
+        panelTint = Color(0xFFF1E9FE)
     )
 )
 
@@ -969,8 +983,10 @@ private fun SectionBadgePill(
 }
 
 /**
- * Dessine l'intégralité du cadran des paliers de jeûne en Canvas Compose,
- * avec espacement propre entre graduations, labels horaires et secteurs métaboliques.
+ * Dessine le cadran des paliers de jeûne en Canvas Compose :
+ * - Couronne extérieure dorée / crème avec graduations régulières de 0h à 24h
+ * - Secteurs colorés des paliers métaboliques (0-12h, 12-16h, 16-18h, 18-24h)
+ * - Repères horaires nets sans texte parasite dans les secteurs
  */
 private fun DrawScope.drawFastingDialFaceCanvas(
     center: Offset,
@@ -1021,15 +1037,14 @@ private fun DrawScope.drawFastingDialFaceCanvas(
     data class StageArcSpec(
         val startH: Double,
         val endH: Double,
-        val color: Color,
-        val shortLabel: String
+        val color: Color
     )
 
     val stageArcs = listOf(
-        StageArcSpec(0.0, 12.0, Color(0xFF3B82F6), "DIGESTION"),
-        StageArcSpec(12.0, 16.0, Color(0xFF10B981), "LIPOLYSE"),
-        StageArcSpec(16.0, 18.0, Color(0xFFF59E0B), "16-18H"),
-        StageArcSpec(18.0, 24.0, Color(0xFF8B5CF6), "CÉTOSE")
+        StageArcSpec(0.0, 12.0, Color(0xFF3B82F6)),
+        StageArcSpec(12.0, 16.0, Color(0xFF10B981)),
+        StageArcSpec(16.0, 18.0, Color(0xFFF59E0B)),
+        StageArcSpec(18.0, 24.0, Color(0xFF8B5CF6))
     )
 
     for (arc in stageArcs) {
@@ -1039,7 +1054,7 @@ private fun DrawScope.drawFastingDialFaceCanvas(
         val composeStartDeg = (zeroHourAngleDeg - 90f) + startFrac * totalSweepDeg
 
         drawArc(
-            color = arc.color.copy(alpha = 0.84f),
+            color = arc.color.copy(alpha = 0.85f),
             startAngle = composeStartDeg,
             sweepAngle = sweep,
             useCenter = false,
@@ -1105,14 +1120,14 @@ private fun DrawScope.drawFastingDialFaceCanvas(
 
         val hourPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = inkColor.toArgb()
-            textSize = (dialRadius * 0.092f).coerceIn(15f, 28f)
+            textSize = (dialRadius * 0.095f).coerceIn(16f, 29f)
             typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
             textAlign = Paint.Align.CENTER
         }
 
         val highlightHourPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color(0xFFB91C1C).toArgb()
-            textSize = (dialRadius * 0.098f).coerceIn(16f, 30f)
+            textSize = (dialRadius * 0.102f).coerceIn(17f, 31f)
             typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
             textAlign = Paint.Align.CENTER
         }
@@ -1125,23 +1140,6 @@ private fun DrawScope.drawFastingDialFaceCanvas(
             val ty = center.y + (sin(rad) * labelR).toFloat() + (hourPaint.textSize * 0.35f)
             val p = if (hVal == 0 || hVal == 16 || hVal == 24) highlightHourPaint else hourPaint
             native.drawText("${hVal}h", tx, ty, p)
-        }
-
-        val stageTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color(0xFFFAF2E1).toArgb()
-            textSize = (dialRadius * 0.058f).coerceIn(10f, 18f)
-            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-            textAlign = Paint.Align.CENTER
-        }
-
-        for (arc in stageArcs) {
-            val midH = (arc.startH + arc.endH) * 0.5
-            val frac = (midH / maxScaleHours).toFloat().coerceIn(0f, 1f)
-            val angleFromTopDeg = zeroHourAngleDeg + frac * totalSweepDeg
-            val rad = Math.toRadians((angleFromTopDeg - 90f).toDouble())
-            val tx = center.x + (cos(rad) * bandMidR).toFloat()
-            val ty = center.y + (sin(rad) * bandMidR).toFloat() + (stageTextPaint.textSize * 0.35f)
-            native.drawText(arc.shortLabel, tx, ty, stageTextPaint)
         }
     }
 }
@@ -1364,9 +1362,12 @@ private fun FastingTachometerGauge(
 
             StyledSurfaceCard(
                 modifier = Modifier.fillMaxWidth(),
-                border = BorderStroke(1.dp, palette.borderColor),
-                solidColor = palette.deepSubCardBg,
-                gradient = palette.deepSubCardGradient
+                border = BorderStroke(
+                    width = 1.5.dp,
+                    color = if (hasActiveStage) currentStage.accentColor else palette.borderColor
+                ),
+                solidColor = if (hasActiveStage) currentStage.panelTint else palette.deepSubCardBg,
+                gradient = null
             ) {
                 if (hasActiveStage) {
                     Column(
@@ -1380,7 +1381,7 @@ private fun FastingTachometerGauge(
                             style = MaterialTheme.typography.bodySmall,
                             fontFamily = bodyFontFamily,
                             fontWeight = FontWeight.ExtraBold,
-                            color = palette.accentRed
+                            color = currentStage.accentColor
                         )
                         Text(
                             text = currentStage.subtitle,
@@ -3945,6 +3946,16 @@ fun CockpitScreen(
     var showOfficialRacePage by rememberSaveable { mutableStateOf(false) }
     var currentPage by rememberSaveable { mutableStateOf(CockpitPage.FETE_METEO) }
 
+    fun navigatePageByOffset(delta: Int) {
+        val pages = CockpitPage.entries
+        val currentIdx = pages.indexOf(currentPage).coerceAtLeast(0)
+        val nextIdx = (currentIdx + delta).coerceIn(0, pages.lastIndex)
+        if (nextIdx != currentIdx) {
+            playClick()
+            currentPage = pages[nextIdx]
+        }
+    }
+
     if (!showOfficialRacePage && currentPage != CockpitPage.FETE_METEO) {
         BackHandler(enabled = true) {
             playClick()
@@ -4137,6 +4148,12 @@ fun CockpitScreen(
 
     val todayFormatted = remember { formatFrenchDayMonthYear() }
     val dateLabelText = effectiveAgenda.dateLabel.ifBlank { todayFormatted }
+
+    val density = LocalDensity.current
+    val swipeThresholdPx = remember(density) { with(density) { 56.dp.toPx() } }
+    var horizontalDragTotal by remember { mutableFloatStateOf(0f) }
+    var verticalDragTotal by remember { mutableFloatStateOf(0f) }
+    var swipeTriggeredInGesture by remember { mutableStateOf(false) }
 
     ModalNavigationDrawer(
         drawerState = drawerState,
@@ -4349,6 +4366,40 @@ fun CockpitScreen(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
+                    .pointerInput(currentPage, swipeThresholdPx) {
+                        detectHorizontalDragGestures(
+                            onDragStart = {
+                                horizontalDragTotal = 0f
+                                verticalDragTotal = 0f
+                                swipeTriggeredInGesture = false
+                            },
+                            onDragEnd = {
+                                horizontalDragTotal = 0f
+                                verticalDragTotal = 0f
+                                swipeTriggeredInGesture = false
+                            },
+                            onDragCancel = {
+                                horizontalDragTotal = 0f
+                                verticalDragTotal = 0f
+                                swipeTriggeredInGesture = false
+                            },
+                            onHorizontalDrag = { change, dragAmount ->
+                                horizontalDragTotal += dragAmount
+                                verticalDragTotal += abs(change.position.y - change.previousPosition.y)
+                                if (!swipeTriggeredInGesture &&
+                                    abs(horizontalDragTotal) >= swipeThresholdPx &&
+                                    abs(horizontalDragTotal) > abs(verticalDragTotal) * 1.15f
+                                ) {
+                                    swipeTriggeredInGesture = true
+                                    if (horizontalDragTotal < 0f) {
+                                        navigatePageByOffset(+1)
+                                    } else {
+                                        navigatePageByOffset(-1)
+                                    }
+                                }
+                            }
+                        )
+                    }
                     .verticalScroll(rememberScrollState())
                     .padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
