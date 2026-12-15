@@ -137,6 +137,7 @@ import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.DateTimeParseException
+import java.time.temporal.ChronoUnit
 import java.time.temporal.TemporalAdjusters
 import java.util.Locale
 import kotlin.math.cos
@@ -363,7 +364,7 @@ private data class WeekDayFastingCell(
     val durationMs: Long
 )
 
-private fun computeCurrentWeekDayCells(
+private fun computeAlignedWeekDayCells(
     state: FastingPersistedState,
     nowEpochMs: Long
 ): List<WeekDayFastingCell> {
@@ -371,30 +372,32 @@ private fun computeCurrentWeekDayCells(
     val today = Instant.ofEpochMilli(nowEpochMs).atZone(zone).toLocalDate()
     val weekStart = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
     val letters = listOf("L", "M", "M", "J", "V", "S", "D")
+    val totalsByDay = LongArray(7) { 0L }
 
-    val allIntervals = buildList {
-        for (rec in state.history) {
-            add(rec.startEpochMs to rec.endEpochMs)
+    for (rec in state.history) {
+        val startDate = Instant.ofEpochMilli(rec.startEpochMs).atZone(zone).toLocalDate()
+        val dayIdx = ChronoUnit.DAYS.between(weekStart, startDate).toInt()
+        if (dayIdx in 0..6) {
+            totalsByDay[dayIdx] += max(0L, rec.endEpochMs - rec.startEpochMs)
         }
-        if (state.isRunning && state.startEpochMs != null && state.startEpochMs > 0L) {
-            val safeNow = max(nowEpochMs, state.startEpochMs)
-            val alreadyLogged = state.history.any {
-                it.startEpochMs == state.startEpochMs && it.endEpochMs >= safeNow - 5_000L
-            }
-            if (!alreadyLogged) {
-                add(state.startEpochMs to safeNow)
+    }
+
+    if (state.isRunning && state.startEpochMs != null && state.startEpochMs > 0L) {
+        val safeNow = max(nowEpochMs, state.startEpochMs)
+        val alreadyLogged = state.history.any {
+            it.startEpochMs == state.startEpochMs && it.endEpochMs >= safeNow - 5_000L
+        }
+        if (!alreadyLogged) {
+            val startDate = Instant.ofEpochMilli(state.startEpochMs).atZone(zone).toLocalDate()
+            val dayIdx = ChronoUnit.DAYS.between(weekStart, startDate).toInt()
+            if (dayIdx in 0..6) {
+                totalsByDay[dayIdx] += (safeNow - state.startEpochMs)
             }
         }
     }
 
     return letters.mapIndexed { idx, letter ->
-        val dayDate = weekStart.plusDays(idx.toLong())
-        val dayStartMs = dayDate.atStartOfDay(zone).toInstant().toEpochMilli()
-        val dayEndMs = dayDate.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
-        val daySumMs = allIntervals.sumOf { (s, e) ->
-            overlapDurationMs(s, e, dayStartMs, dayEndMs)
-        }
-        WeekDayFastingCell(shortLetter = letter, durationMs = daySumMs)
+        WeekDayFastingCell(shortLetter = letter, durationMs = totalsByDay[idx])
     }
 }
 
@@ -1148,8 +1151,9 @@ private fun FastingTachometerGauge(
 
     val maxScaleHours = 24.0
     val clampedForNeedle = elapsedHours.coerceIn(0.0, maxScaleHours)
+    val zeroHourAngleDeg = 225f
     val totalSweepDeg = 270f
-    val needleRotationDeg = ((clampedForNeedle / maxScaleHours).toFloat() * totalSweepDeg)
+    val needleRotationDeg = zeroHourAngleDeg + ((clampedForNeedle / maxScaleHours).toFloat() * totalSweepDeg)
     val hasActiveStage = elapsedMs > 0L
 
     StyledSurfaceCard(
@@ -1204,10 +1208,9 @@ private fun FastingTachometerGauge(
                     )
 
                     if (hasActiveStage) {
-                        val startAngleDeg = -225f
-                        val targetRad = Math.toRadians(
-                            (startAngleDeg + ((targetHours.coerceIn(0, 24) / maxScaleHours).toFloat() * totalSweepDeg)).toDouble()
-                        )
+                        val targetAngleClockwiseFromTop =
+                            zeroHourAngleDeg + ((targetHours.coerceIn(0, 24) / maxScaleHours).toFloat() * totalSweepDeg)
+                        val targetRad = Math.toRadians((targetAngleClockwiseFromTop - 90f).toDouble())
                         drawCircle(
                             color = Color(0xFFDC2626),
                             radius = 5.5f,
@@ -1302,7 +1305,7 @@ private fun IntermittentFastingPage(
     val elapsedHours = elapsedMs / 3_600_000.0
     val currentStage = FASTING_STAGES.lastOrNull { elapsedHours >= it.startHours } ?: FASTING_STAGES.first()
     val weekDayCells = remember(fastingState, nowEpochMs) {
-        computeCurrentWeekDayCells(fastingState, nowEpochMs)
+        computeAlignedWeekDayCells(fastingState, nowEpochMs)
     }
     val weekTotalMs = remember(weekDayCells) {
         weekDayCells.sumOf { it.durationMs }
@@ -1570,7 +1573,7 @@ private fun IntermittentFastingPage(
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(2.dp)
+                        horizontalArrangement = Arrangement.spacedBy(3.dp)
                     ) {
                         weekDayCells.forEach { cell ->
                             Box(
@@ -1579,7 +1582,7 @@ private fun IntermittentFastingPage(
                                     .weight(1f)
                                     .clip(RoundedCornerShape(6.dp))
                                     .background(Color(0xFFFBBF24))
-                                    .padding(vertical = 3.dp)
+                                    .padding(vertical = 4.dp)
                             ) {
                                 Text(
                                     text = cell.shortLetter,
@@ -1595,10 +1598,10 @@ private fun IntermittentFastingPage(
                         Box(
                             contentAlignment = Alignment.Center,
                             modifier = Modifier
-                                .weight(1.25f)
+                                .weight(1f)
                                 .clip(RoundedCornerShape(6.dp))
                                 .background(palette.accentRed)
-                                .padding(vertical = 3.dp)
+                                .padding(vertical = 4.dp)
                         ) {
                             Text(
                                 text = "MOY",
@@ -1614,7 +1617,7 @@ private fun IntermittentFastingPage(
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        horizontalArrangement = Arrangement.spacedBy(3.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         weekDayCells.forEach { cell ->
@@ -1638,7 +1641,7 @@ private fun IntermittentFastingPage(
                         Box(
                             contentAlignment = Alignment.Center,
                             modifier = Modifier
-                                .weight(1.25f)
+                                .weight(1f)
                                 .padding(vertical = 4.dp)
                         ) {
                             Text(
