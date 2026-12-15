@@ -6,6 +6,8 @@ import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Matrix
+import android.graphics.Paint
+import android.graphics.Typeface
 import android.location.Location
 import android.location.LocationManager
 import android.media.AudioAttributes
@@ -87,18 +89,21 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -348,17 +353,6 @@ private fun saveFastingState(context: Context, state: FastingPersistedState) {
     }
 }
 
-private fun overlapDurationMs(
-    intervalStartMs: Long,
-    intervalEndMs: Long,
-    windowStartMs: Long,
-    windowEndMs: Long
-): Long {
-    val start = max(intervalStartMs, windowStartMs)
-    val end = min(intervalEndMs, windowEndMs)
-    return max(0L, end - start)
-}
-
 private data class WeekDayFastingCell(
     val shortLetter: String,
     val durationMs: Long
@@ -401,30 +395,28 @@ private fun computeAlignedWeekDayCells(
     }
 }
 
+/**
+ * Calcule la durée écoulée depuis le début du jeûne en cours (ou de la dernière session)
+ * afin de refléter fidèlement un jeûne démarré la veille au soir et toujours actif.
+ */
 private fun computeTodayFastingSummary(
     state: FastingPersistedState,
     nowEpochMs: Long
 ): String {
-    val zone = ZoneId.systemDefault()
-    val today = Instant.ofEpochMilli(nowEpochMs).atZone(zone).toLocalDate()
-    val dayStartMs = today.atStartOfDay(zone).toInstant().toEpochMilli()
-    val dayEndMs = today.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
-
-    var totalMs = 0L
-    for (rec in state.history) {
-        totalMs += overlapDurationMs(rec.startEpochMs, rec.endEpochMs, dayStartMs, dayEndMs)
+    val startMs = state.startEpochMs
+    if (state.isRunning && startMs != null && startMs > 0L) {
+        val elapsedMs = max(0L, nowEpochMs - startMs)
+        return "${formatDurationHoursMinutes(elapsedMs)} (en cours)"
     }
-    if (state.isRunning && state.startEpochMs != null && state.startEpochMs > 0L) {
-        val alreadyLogged = state.history.any {
-            it.startEpochMs == state.startEpochMs && it.endEpochMs >= nowEpochMs - 5_000L
-        }
-        if (!alreadyLogged) {
-            totalMs += overlapDurationMs(state.startEpochMs, max(nowEpochMs, state.startEpochMs), dayStartMs, dayEndMs)
-        }
+    val endMs = state.lastEndEpochMs
+    if (startMs != null && startMs > 0L && endMs != null && endMs >= startMs) {
+        return formatDurationHoursMinutes(endMs - startMs)
     }
-
-    val durLabel = formatDurationHoursMinutes(totalMs)
-    return if (state.isRunning) "$durLabel (en cours)" else durLabel
+    val lastRec = state.history.firstOrNull()
+    if (lastRec != null && lastRec.endEpochMs >= lastRec.startEpochMs) {
+        return formatDurationHoursMinutes(lastRec.endEpochMs - lastRec.startEpochMs)
+    }
+    return "0h00"
 }
 
 private fun getMedalRotationDeg(context: Context, raceId: String): Int {
@@ -979,17 +971,193 @@ private fun SectionBadgePill(
     }
 }
 
-private fun findDrawableByCandidates(context: Context, vararg candidates: String): Int {
-    for (name in candidates) {
-        val clean = name.trim().lowercase(Locale.ROOT)
-        val id = context.resources.getIdentifier(clean, "drawable", context.packageName)
-        if (id != 0) return id
+/**
+ * Dessine l'intégralité du cadran des paliers de jeûne en Canvas Compose :
+ * - Couronne extérieure dorée / crème avec graduations régulières de 0h à 24h
+ * - Secteurs colorés de paliers métaboliques (0-12h, 12-16h, 16-18h, 18-24h)
+ * - Labels horaires et paliers alignés
+ */
+private fun DrawScope.drawFastingDialFaceCanvas(
+    center: Offset,
+    dialRadius: Float,
+    zeroHourAngleDeg: Float,
+    totalSweepDeg: Float,
+    maxScaleHours: Double
+) {
+    val inkColor = Color(0xFF1E140E)
+    val creamLight = Color(0xFFFAF2E1)
+    val creamWarm = Color(0xFFF0E2C4)
+    val goldBorder = Color(0xFFD99B16)
+
+    // 1. Couronne extérieure & disque du cadran
+    drawCircle(
+        color = Color.Black.copy(alpha = 0.14f),
+        radius = dialRadius,
+        center = center + Offset(0f, 3.dp.toPx())
+    )
+    drawCircle(
+        brush = Brush.radialGradient(
+            colors = listOf(creamLight, creamWarm),
+            center = center,
+            radius = dialRadius
+        ),
+        radius = dialRadius,
+        center = center
+    )
+    drawCircle(
+        color = goldBorder,
+        radius = dialRadius * 0.94f,
+        center = center,
+        style = Stroke(width = 3.dp.toPx())
+    )
+    drawCircle(
+        color = inkColor,
+        radius = dialRadius,
+        center = center,
+        style = Stroke(width = 2.dp.toPx())
+    )
+
+    // 2. Arcs des paliers métaboliques sur l'anneau intérieur
+    val bandOuterR = dialRadius * 0.72f
+    val bandInnerR = dialRadius * 0.44f
+    val bandMidR = (bandOuterR + bandInnerR) * 0.5f
+    val bandStrokeW = bandOuterR - bandInnerR
+    val bandTopLeft = Offset(center.x - bandMidR, center.y - bandMidR)
+    val bandSize = Size(bandMidR * 2f, bandMidR * 2f)
+
+    data class StageArcSpec(
+        val startH: Double,
+        val endH: Double,
+        val color: Color,
+        val shortLabel: String
+    )
+
+    val stageArcs = listOf(
+        StageArcSpec(0.0, 12.0, Color(0xFF3B82F6), "DIGESTION"),
+        StageArcSpec(12.0, 16.0, Color(0xFF10B981), "LIPOLYSE"),
+        StageArcSpec(16.0, 18.0, Color(0xFFF59E0B), "AUTOPHAGIE"),
+        StageArcSpec(18.0, 24.0, Color(0xFF8B5CF6), "CÉTOSE")
+    )
+
+    for (arc in stageArcs) {
+        val startFrac = (arc.startH / maxScaleHours).toFloat().coerceIn(0f, 1f)
+        val endFrac = (arc.endH / maxScaleHours).toFloat().coerceIn(0f, 1f)
+        val sweep = ((endFrac - startFrac) * totalSweepDeg).coerceAtLeast(0f)
+        // En Canvas drawArc, 0° est à 3h (droite), donc angle depuis le haut - 90°
+        val composeStartDeg = (zeroHourAngleDeg - 90f) + startFrac * totalSweepDeg
+
+        drawArc(
+            color = arc.color.copy(alpha = 0.82f),
+            startAngle = composeStartDeg,
+            sweepAngle = sweep,
+            useCenter = false,
+            topLeft = bandTopLeft,
+            size = bandSize,
+            style = Stroke(width = bandStrokeW, cap = StrokeCap.Butt)
+        )
     }
-    return 0
+
+    drawCircle(
+        color = inkColor,
+        radius = bandOuterR,
+        center = center,
+        style = Stroke(width = 1.4.dp.toPx())
+    )
+    drawCircle(
+        color = inkColor,
+        radius = bandInnerR,
+        center = center,
+        style = Stroke(width = 1.4.dp.toPx())
+    )
+
+    // 3. Graduations toutes les 30 min (48 graduations sur 24h)
+    val totalTicks = 48
+    val tickOuterR = dialRadius * 0.93f
+    for (i in 0..totalTicks) {
+        val frac = i.toFloat() / totalTicks.toFloat()
+        val angleFromTopDeg = zeroHourAngleDeg + frac * totalSweepDeg
+        val rad = Math.toRadians((angleFromTopDeg - 90f).toDouble())
+        val cosA = cos(rad).toFloat()
+        val sinA = sin(rad).toFloat()
+
+        val isHour = i % 2 == 0
+        val hourVal = i / 2
+        val isMajorHour = isHour && (hourVal % 4 == 0 || hourVal == 18)
+
+        val tickLen = when {
+            isMajorHour -> dialRadius * 0.11f
+            isHour -> dialRadius * 0.075f
+            else -> dialRadius * 0.04f
+        }
+        val tickWidth = when {
+            isMajorHour -> 2.2.dp.toPx()
+            isHour -> 1.5.dp.toPx()
+            else -> 1.dp.toPx()
+        }
+        val tickColor = if (isMajorHour) Color(0xFFB91C1C) else inkColor.copy(alpha = 0.78f)
+
+        val startPt = Offset(center.x + cosA * (tickOuterR - tickLen), center.y + sinA * (tickOuterR - tickLen))
+        val endPt = Offset(center.x + cosA * tickOuterR, center.y + sinA * tickOuterR)
+        drawLine(
+            color = tickColor,
+            start = startPt,
+            end = endPt,
+            strokeWidth = tickWidth,
+            cap = StrokeCap.Round
+        )
+    }
+
+    // 4. Chiffres des heures & labels des paliers via NativeCanvas
+    drawIntoCanvas { canvas ->
+        val native = canvas.nativeCanvas
+        val majorHours = listOf(0, 4, 8, 12, 16, 18, 20, 24)
+        val labelR = dialRadius * 0.78f
+
+        val hourPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = inkColor.toArgb()
+            textSize = (dialRadius * 0.105f).coerceIn(18f, 34f)
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+            textAlign = Paint.Align.CENTER
+        }
+
+        val highlightHourPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color(0xFFB91C1C).toArgb()
+            textSize = (dialRadius * 0.115f).coerceIn(19f, 36f)
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+            textAlign = Paint.Align.CENTER
+        }
+
+        for (hVal in majorHours) {
+            val frac = (hVal.toFloat() / maxScaleHours.toFloat()).coerceIn(0f, 1f)
+            val angleFromTopDeg = zeroHourAngleDeg + frac * totalSweepDeg
+            val rad = Math.toRadians((angleFromTopDeg - 90f).toDouble())
+            val tx = center.x + (cos(rad) * labelR).toFloat()
+            val ty = center.y + (sin(rad) * labelR).toFloat() + (hourPaint.textSize * 0.35f)
+            val p = if (hVal == 16 || hVal == 18 || hVal == 24 || hVal == 0) highlightHourPaint else hourPaint
+            native.drawText("${hVal}h", tx, ty, p)
+        }
+
+        val stageTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color(0xFFFAF2E1).toArgb()
+            textSize = (dialRadius * 0.068f).coerceIn(12f, 22f)
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+            textAlign = Paint.Align.CENTER
+        }
+
+        for (arc in stageArcs) {
+            val midH = (arc.startH + arc.endH) * 0.5
+            val frac = (midH / maxScaleHours).toFloat().coerceIn(0f, 1f)
+            val angleFromTopDeg = zeroHourAngleDeg + frac * totalSweepDeg
+            val rad = Math.toRadians((angleFromTopDeg - 90f).toDouble())
+            val tx = center.x + (cos(rad) * bandMidR).toFloat()
+            val ty = center.y + (sin(rad) * bandMidR).toFloat() + (stageTextPaint.textSize * 0.35f)
+            native.drawText(arc.shortLabel, tx, ty, stageTextPaint)
+        }
+    }
 }
 
 /**
- * Dessine une aiguille boussole bicolore (or / bordeaux) en Canvas Compose.
+ * Dessine l'aiguille boussole bicolore (or / bordeaux) en Canvas Compose.
  */
 private fun DrawScope.drawCompassFastingNeedle(
     center: Offset,
@@ -1138,17 +1306,6 @@ private fun FastingTachometerGauge(
     bodyFontFamily: FontFamily,
     modifier: Modifier = Modifier
 ) {
-    val context = LocalContext.current
-    val bgResId = remember(context) {
-        findDrawableByCandidates(
-            context,
-            "jeune_cadran_fond",
-            "cadran_jeune_fond",
-            "cadran_jeune",
-            "jeune_cadran"
-        )
-    }
-
     val maxScaleHours = 24.0
     val clampedForNeedle = elapsedHours.coerceIn(0.0, maxScaleHours)
     val zeroHourAngleDeg = 225f
@@ -1183,28 +1340,21 @@ private fun FastingTachometerGauge(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(265.dp)
+                    .height(275.dp)
             ) {
-                if (bgResId != 0) {
-                    Image(
-                        painter = painterResource(id = bgResId),
-                        contentDescription = "Compte-tour du jeûne intermittent",
-                        contentScale = ContentScale.Fit,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                }
-
                 Canvas(modifier = Modifier.fillMaxSize()) {
                     val w = size.width
                     val h = size.height
                     val cx = w * 0.5f
                     val cy = h * 0.5f
-                    val dialRadius = min(w, h) * 0.44f
+                    val dialRadius = min(w, h) * 0.46f
 
-                    drawCompassFastingNeedle(
+                    drawFastingDialFaceCanvas(
                         center = Offset(cx, cy),
-                        radius = dialRadius,
-                        angleDegrees = needleRotationDeg
+                        dialRadius = dialRadius,
+                        zeroHourAngleDeg = zeroHourAngleDeg,
+                        totalSweepDeg = totalSweepDeg,
+                        maxScaleHours = maxScaleHours
                     )
 
                     if (hasActiveStage) {
@@ -1213,13 +1363,19 @@ private fun FastingTachometerGauge(
                         val targetRad = Math.toRadians((targetAngleClockwiseFromTop - 90f).toDouble())
                         drawCircle(
                             color = Color(0xFFDC2626),
-                            radius = 5.5f,
+                            radius = 6f,
                             center = Offset(
-                                cx + (cos(targetRad) * (dialRadius * 0.86f)).toFloat(),
-                                cy + (sin(targetRad) * (dialRadius * 0.86f)).toFloat()
+                                cx + (cos(targetRad) * (dialRadius * 0.90f)).toFloat(),
+                                cy + (sin(targetRad) * (dialRadius * 0.90f)).toFloat()
                             )
                         )
                     }
+
+                    drawCompassFastingNeedle(
+                        center = Offset(cx, cy),
+                        radius = dialRadius,
+                        angleDegrees = needleRotationDeg
+                    )
                 }
             }
 
