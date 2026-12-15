@@ -396,10 +396,6 @@ private fun computeAlignedWeekDayCells(
     }
 }
 
-/**
- * Calcule la durée écoulée depuis le début du jeûne en cours (ou de la dernière session)
- * afin de refléter fidèlement un jeûne démarré la veille au soir et toujours actif.
- */
 private fun computeTodayFastingSummary(
     state: FastingPersistedState,
     nowEpochMs: Long
@@ -973,10 +969,8 @@ private fun SectionBadgePill(
 }
 
 /**
- * Dessine l'intégralité du cadran des paliers de jeûne en Canvas Compose :
- * - Couronne extérieure dorée / crème avec graduations régulières de 0h à 24h
- * - Secteurs colorés de paliers métaboliques (0-12h, 12-16h, 16-18h, 18-24h)
- * - Labels horaires et paliers alignés
+ * Dessine l'intégralité du cadran des paliers de jeûne en Canvas Compose,
+ * avec espacement propre entre graduations, labels horaires et secteurs métaboliques.
  */
 private fun DrawScope.drawFastingDialFaceCanvas(
     center: Offset,
@@ -990,7 +984,6 @@ private fun DrawScope.drawFastingDialFaceCanvas(
     val creamWarm = Color(0xFFF0E2C4)
     val goldBorder = Color(0xFFD99B16)
 
-    // 1. Couronne extérieure & disque du cadran
     drawCircle(
         color = Color.Black.copy(alpha = 0.14f),
         radius = dialRadius,
@@ -1007,7 +1000,7 @@ private fun DrawScope.drawFastingDialFaceCanvas(
     )
     drawCircle(
         color = goldBorder,
-        radius = dialRadius * 0.94f,
+        radius = dialRadius * 0.95f,
         center = center,
         style = Stroke(width = 3.dp.toPx())
     )
@@ -1018,9 +1011,8 @@ private fun DrawScope.drawFastingDialFaceCanvas(
         style = Stroke(width = 2.dp.toPx())
     )
 
-    // 2. Arcs des paliers métaboliques sur l'anneau intérieur
     val bandOuterR = dialRadius * 0.72f
-    val bandInnerR = dialRadius * 0.44f
+    val bandInnerR = dialRadius * 0.42f
     val bandMidR = (bandOuterR + bandInnerR) * 0.5f
     val bandStrokeW = bandOuterR - bandInnerR
     val bandTopLeft = Offset(center.x - bandMidR, center.y - bandMidR)
@@ -1036,7 +1028,7 @@ private fun DrawScope.drawFastingDialFaceCanvas(
     val stageArcs = listOf(
         StageArcSpec(0.0, 12.0, Color(0xFF3B82F6), "DIGESTION"),
         StageArcSpec(12.0, 16.0, Color(0xFF10B981), "LIPOLYSE"),
-        StageArcSpec(16.0, 18.0, Color(0xFFF59E0B), "AUTOPHAGIE"),
+        StageArcSpec(16.0, 18.0, Color(0xFFF59E0B), "16-18H"),
         StageArcSpec(18.0, 24.0, Color(0xFF8B5CF6), "CÉTOSE")
     )
 
@@ -1044,11 +1036,10 @@ private fun DrawScope.drawFastingDialFaceCanvas(
         val startFrac = (arc.startH / maxScaleHours).toFloat().coerceIn(0f, 1f)
         val endFrac = (arc.endH / maxScaleHours).toFloat().coerceIn(0f, 1f)
         val sweep = ((endFrac - startFrac) * totalSweepDeg).coerceAtLeast(0f)
-        // En Canvas drawArc, 0° est à 3h (droite), donc angle depuis le haut - 90°
         val composeStartDeg = (zeroHourAngleDeg - 90f) + startFrac * totalSweepDeg
 
         drawArc(
-            color = arc.color.copy(alpha = 0.82f),
+            color = arc.color.copy(alpha = 0.84f),
             startAngle = composeStartDeg,
             sweepAngle = sweep,
             useCenter = false,
@@ -1071,9 +1062,8 @@ private fun DrawScope.drawFastingDialFaceCanvas(
         style = Stroke(width = 1.4.dp.toPx())
     )
 
-    // 3. Graduations toutes les 30 min (48 graduations sur 24h)
     val totalTicks = 48
-    val tickOuterR = dialRadius * 0.93f
+    val tickOuterR = dialRadius * 0.94f
     for (i in 0..totalTicks) {
         val frac = i.toFloat() / totalTicks.toFloat()
         val angleFromTopDeg = zeroHourAngleDeg + frac * totalSweepDeg
@@ -1083,19 +1073,19 @@ private fun DrawScope.drawFastingDialFaceCanvas(
 
         val isHour = i % 2 == 0
         val hourVal = i / 2
-        val isMajorHour = isHour && (hourVal % 4 == 0 || hourVal == 18)
+        val isMajorHour = isHour && hourVal % 4 == 0
 
         val tickLen = when {
-            isMajorHour -> dialRadius * 0.11f
-            isHour -> dialRadius * 0.075f
-            else -> dialRadius * 0.04f
+            isMajorHour -> dialRadius * 0.085f
+            isHour -> dialRadius * 0.055f
+            else -> dialRadius * 0.03f
         }
         val tickWidth = when {
-            isMajorHour -> 2.2.dp.toPx()
-            isHour -> 1.5.dp.toPx()
+            isMajorHour -> 2.dp.toPx()
+            isHour -> 1.4.dp.toPx()
             else -> 1.dp.toPx()
         }
-        val tickColor = if (isMajorHour) Color(0xFFB91C1C) else inkColor.copy(alpha = 0.78f)
+        val tickColor = if (isMajorHour) Color(0xFFB91C1C) else inkColor.copy(alpha = 0.72f)
 
         val startPt = Offset(center.x + cosA * (tickOuterR - tickLen), center.y + sinA * (tickOuterR - tickLen))
         val endPt = Offset(center.x + cosA * tickOuterR, center.y + sinA * tickOuterR)
@@ -1108,22 +1098,21 @@ private fun DrawScope.drawFastingDialFaceCanvas(
         )
     }
 
-    // 4. Chiffres des heures & labels des paliers via NativeCanvas
     drawIntoCanvas { canvas ->
         val native = canvas.nativeCanvas
-        val majorHours = listOf(0, 4, 8, 12, 16, 18, 20, 24)
-        val labelR = dialRadius * 0.78f
+        val majorHours = listOf(0, 4, 8, 12, 16, 20, 24)
+        val labelR = dialRadius * 0.81f
 
         val hourPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = inkColor.toArgb()
-            textSize = (dialRadius * 0.105f).coerceIn(18f, 34f)
+            textSize = (dialRadius * 0.092f).coerceIn(15f, 28f)
             typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
             textAlign = Paint.Align.CENTER
         }
 
         val highlightHourPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color(0xFFB91C1C).toArgb()
-            textSize = (dialRadius * 0.115f).coerceIn(19f, 36f)
+            textSize = (dialRadius * 0.098f).coerceIn(16f, 30f)
             typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
             textAlign = Paint.Align.CENTER
         }
@@ -1134,13 +1123,13 @@ private fun DrawScope.drawFastingDialFaceCanvas(
             val rad = Math.toRadians((angleFromTopDeg - 90f).toDouble())
             val tx = center.x + (cos(rad) * labelR).toFloat()
             val ty = center.y + (sin(rad) * labelR).toFloat() + (hourPaint.textSize * 0.35f)
-            val p = if (hVal == 16 || hVal == 18 || hVal == 24 || hVal == 0) highlightHourPaint else hourPaint
+            val p = if (hVal == 0 || hVal == 16 || hVal == 24) highlightHourPaint else hourPaint
             native.drawText("${hVal}h", tx, ty, p)
         }
 
         val stageTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color(0xFFFAF2E1).toArgb()
-            textSize = (dialRadius * 0.068f).coerceIn(12f, 22f)
+            textSize = (dialRadius * 0.058f).coerceIn(10f, 18f)
             typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
             textAlign = Paint.Align.CENTER
         }
@@ -1183,7 +1172,6 @@ private fun DrawScope.drawCompassFastingNeedle(
         val left = Offset(center.x - halfWidth, center.y)
         val right = Offset(center.x + halfWidth, center.y)
 
-        // 1. Ombre portée
         val shadowOffset = Offset(3.dp.toPx(), 4.dp.toPx())
         val shadowPath = Path().apply {
             moveTo(tip.x + shadowOffset.x, tip.y + shadowOffset.y)
@@ -1194,7 +1182,6 @@ private fun DrawScope.drawCompassFastingNeedle(
         }
         drawPath(path = shadowPath, color = Color.Black.copy(alpha = 0.28f))
 
-        // 2. Facette gauche : Or vif
         val leftHalfPath = Path().apply {
             moveTo(tip.x, tip.y)
             lineTo(center.x, center.y)
@@ -1211,7 +1198,6 @@ private fun DrawScope.drawCompassFastingNeedle(
             )
         )
 
-        // 3. Facette droite : Rouge bordeaux
         val rightHalfPath = Path().apply {
             moveTo(tip.x, tip.y)
             lineTo(right.x, right.y)
@@ -1228,7 +1214,6 @@ private fun DrawScope.drawCompassFastingNeedle(
             )
         )
 
-        // 4. Arête centrale claire
         drawLine(
             color = colorCream.copy(alpha = 0.78f),
             start = Offset(center.x, tip.y + 4.dp.toPx()),
@@ -1236,7 +1221,6 @@ private fun DrawScope.drawCompassFastingNeedle(
             strokeWidth = 1.2.dp.toPx()
         )
 
-        // 5. Contour extérieur noir net
         val outlinePath = Path().apply {
             moveTo(tip.x, tip.y)
             lineTo(right.x, right.y)
@@ -1250,7 +1234,6 @@ private fun DrawScope.drawCompassFastingNeedle(
             style = Stroke(width = borderStroke)
         )
 
-        // 6. Contrepoids arrière doré
         drawCircle(
             color = colorGoldMain,
             radius = halfWidth * 0.45f,
@@ -1264,7 +1247,6 @@ private fun DrawScope.drawCompassFastingNeedle(
         )
     }
 
-    // 7. Moyeu central métallique
     val hubOuterRadius = (radius * 0.085f).coerceIn(8.dp.toPx(), 16.dp.toPx())
     drawCircle(
         color = Color.Black.copy(alpha = 0.25f),
