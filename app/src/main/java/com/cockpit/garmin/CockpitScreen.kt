@@ -301,6 +301,17 @@ private fun formatEpochHourMinute(epochMs: Long?): String {
     return dt.format(DateTimeFormatter.ofPattern("HH:mm", Locale.FRANCE))
 }
 
+private fun formatEpochShortDayDate(epochMs: Long?): String {
+    if (epochMs == null || epochMs <= 0L) return ""
+    val dt = LocalDateTime.ofInstant(Instant.ofEpochMilli(epochMs), ZoneId.systemDefault())
+    return dt.format(DateTimeFormatter.ofPattern("EEE dd/MM", Locale.FRANCE))
+}
+
+private fun computePlannedEndEpochMs(startEpochMs: Long?, targetHours: Int): Long? {
+    if (startEpochMs == null || startEpochMs <= 0L) return null
+    return startEpochMs + targetHours.coerceIn(1, 72) * 3_600_000L
+}
+
 private fun formatDurationHoursMinutes(durationMs: Long): String {
     val safeMs = max(0L, durationMs)
     val totalMinutes = safeMs / 60_000L
@@ -986,14 +997,17 @@ private fun SectionBadgePill(
  * Dessine le cadran des paliers de jeûne en Canvas Compose :
  * - Couronne extérieure dorée / crème avec graduations régulières de 0h à 24h
  * - Secteurs colorés des paliers métaboliques (0-12h, 12-16h, 16-18h, 18-24h)
- * - Repères horaires nets sans texte parasite dans les secteurs
+ * - Repères horaires nets et affichage de l'heure de fin prévue en bas du cadran
  */
 private fun DrawScope.drawFastingDialFaceCanvas(
     center: Offset,
     dialRadius: Float,
     zeroHourAngleDeg: Float,
     totalSweepDeg: Float,
-    maxScaleHours: Double
+    maxScaleHours: Double,
+    plannedEndTimeText: String,
+    plannedEndDateText: String,
+    targetHoursLabel: String
 ) {
     val inkColor = Color(0xFF1E140E)
     val creamLight = Color(0xFFFAF2E1)
@@ -1141,6 +1155,33 @@ private fun DrawScope.drawFastingDialFaceCanvas(
             val p = if (hVal == 0 || hVal == 16 || hVal == 24) highlightHourPaint else hourPaint
             native.drawText("${hVal}h", tx, ty, p)
         }
+
+        // Zone dédiée en bas du cadran pour l'heure de fin selon la durée choisie
+        val bottomY = center.y + dialRadius * 0.57f
+        val endHeaderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color(0xFFB91C1C).toArgb()
+            textSize = (dialRadius * 0.066f).coerceIn(11f, 19f)
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+            textAlign = Paint.Align.CENTER
+        }
+        val endClockPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = inkColor.toArgb()
+            textSize = (dialRadius * 0.105f).coerceIn(17f, 30f)
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+            textAlign = Paint.Align.CENTER
+        }
+        val endDatePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color(0xFF5C554B).toArgb()
+            textSize = (dialRadius * 0.062f).coerceIn(10f, 18f)
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
+            textAlign = Paint.Align.CENTER
+        }
+
+        native.drawText("FIN ($targetHoursLabel)", center.x, bottomY - endClockPaint.textSize * 0.72f, endHeaderPaint)
+        native.drawText(plannedEndTimeText, center.x, bottomY + endClockPaint.textSize * 0.25f, endClockPaint)
+        if (plannedEndDateText.isNotBlank()) {
+            native.drawText(plannedEndDateText, center.x, bottomY + endClockPaint.textSize * 0.92f, endDatePaint)
+        }
     }
 }
 
@@ -1281,6 +1322,7 @@ private fun DrawScope.drawCompassFastingNeedle(
 private fun FastingTachometerGauge(
     elapsedHours: Double,
     targetHours: Int,
+    startEpochMs: Long?,
     elapsedMs: Long,
     currentStage: FastingStageInfo,
     palette: CockpitPalette,
@@ -1293,6 +1335,16 @@ private fun FastingTachometerGauge(
     val totalSweepDeg = 270f
     val needleRotationDeg = zeroHourAngleDeg + ((clampedForNeedle / maxScaleHours).toFloat() * totalSweepDeg)
     val hasActiveStage = elapsedMs > 0L
+
+    val plannedEndMs = remember(startEpochMs, targetHours) {
+        computePlannedEndEpochMs(startEpochMs, targetHours)
+    }
+    val plannedEndClock = remember(plannedEndMs) {
+        if (plannedEndMs != null) formatEpochHourMinute(plannedEndMs) else "--:--"
+    }
+    val plannedEndDate = remember(plannedEndMs) {
+        if (plannedEndMs != null) formatEpochShortDayDate(plannedEndMs) else ""
+    }
 
     StyledSurfaceCard(
         modifier = modifier.fillMaxWidth(),
@@ -1335,7 +1387,10 @@ private fun FastingTachometerGauge(
                         dialRadius = dialRadius,
                         zeroHourAngleDeg = zeroHourAngleDeg,
                         totalSweepDeg = totalSweepDeg,
-                        maxScaleHours = maxScaleHours
+                        maxScaleHours = maxScaleHours,
+                        plannedEndTimeText = plannedEndClock,
+                        plannedEndDateText = plannedEndDate,
+                        targetHoursLabel = "${targetHours}h"
                     )
 
                     if (hasActiveStage) {
@@ -1538,6 +1593,7 @@ private fun IntermittentFastingPage(
                 FastingTachometerGauge(
                     elapsedHours = elapsedHours,
                     targetHours = fastingState.targetHours,
+                    startEpochMs = fastingState.startEpochMs,
                     elapsedMs = elapsedMs,
                     currentStage = currentStage,
                     palette = palette,
