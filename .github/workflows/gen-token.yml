@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       mfa_code:
-        description: "Code MFA reçu par mail Garmin (laisser vide au 1er essai)"
+        description: "657398"
         required: false
         default: ""
 
