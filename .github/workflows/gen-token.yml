@@ -1,6 +1,11 @@
 name: Gen Garmin Token
 on:
   workflow_dispatch:
+    inputs:
+      mfa_code:
+        description: "Code MFA reçu par mail Garmin (laisser vide au 1er essai)"
+        required: false
+        default: ""
 
 jobs:
   gen:
@@ -14,11 +19,18 @@ jobs:
       - env:
           GARMIN_EMAIL: ${{ secrets.GARMIN_EMAIL }}
           GARMIN_PASSWORD: ${{ secrets.GARMIN_PASSWORD }}
+          GARMIN_MFA_CODE: ${{ github.event.inputs.mfa_code }}
         run: |
           python -c '
           import json, os
           from garminconnect import Garmin
-          c = Garmin(os.environ["GARMIN_EMAIL"], os.environ["GARMIN_PASSWORD"])
+
+          mfa = os.environ.get("GARMIN_MFA_CODE", "").strip()
+          c = Garmin(
+              os.environ["GARMIN_EMAIL"],
+              os.environ["GARMIN_PASSWORD"],
+              prompt_mfa=(lambda: mfa) if mfa else None
+          )
           c.login()
           c.garth.dump("/tmp/gt")
           d = {f: open(f"/tmp/gt/{f}", encoding="utf-8").read() for f in sorted(os.listdir("/tmp/gt"))}
