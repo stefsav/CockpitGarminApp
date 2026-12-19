@@ -45,12 +45,12 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(isLoading = true)
 
-            val tracesResult = repository.fetchGarminTraces()
-            tracesResult.onSuccess { tracesMap ->
-                if (tracesMap.isNotEmpty()) {
-                    _garminTraces.value = tracesMap
-                }
+            val fetchedTraces: Map<String, CockpitRepository.GarminTrace> =
+                repository.fetchGarminTraces().getOrDefault(emptyMap())
+            if (fetchedTraces.isNotEmpty()) {
+                _garminTraces.value = fetchedTraces
             }
+
 
 
 
