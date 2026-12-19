@@ -30,10 +30,25 @@ import kotlin.math.roundToInt
 
 class CockpitRepository(private val context: Context) {
 
+    data class TracePoint(
+        val lat: Double,
+        val lon: Double
+    )
+
+    data class GarminTrace(
+        val activityId: String,
+        val name: String,
+        val startTimeLocal: String,
+        val points: List<TracePoint>
+    )
+
     private val prefs = context.getSharedPreferences("cockpit_prefs", Context.MODE_PRIVATE)
 
     private val cacheFile: File
         get() = File(context.filesDir, "cockpit_cache.json")
+
+    private val tracesCacheFile: File
+        get() = File(context.filesDir, "garmin_traces_cache.json")
 
     fun getSelectedSecondCity(): String =
         prefs.getString("selected_weather_city", "Grasse")?.trim().orEmpty().ifBlank { "Grasse" }
@@ -77,6 +92,68 @@ class CockpitRepository(private val context: Context) {
                 parsePayload(body, enrichExternalData = true)
             }
         }
+
+    suspend fun fetchGarminTraces(
+        url: String = "https://raw.githubusercontent.com/stefsav/CockpitGarminApp/main/data/garmin_traces.json"
+    ): Result> = withContext(Dispatchers.IO) {
+        runCatching {
+            val cacheBustedUrl = "$url?t=${System.currentTimeMillis()}"
+            val conn = (URL(cacheBustedUrl).openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = 10000
+                readTimeout = 15000
+                instanceFollowRedirects = true
+            }
+            val body = conn.inputStream.bufferedReader().use { it.readText() }
+            conn.disconnect()
+
+            if (tracesCacheFile.exists()) tracesCacheFile.delete()
+            tracesCacheFile.writeText(body)
+
+            parseGarminTraces(body)
+        }
+    }
+
+    fun loadCachedGarminTraces(): Map<String, GarminTrace> {
+        if (!tracesCacheFile.exists()) return emptyMap()
+        return runCatching {
+            parseGarminTraces(tracesCacheFile.readText())
+        }.getOrDefault(emptyMap())
+    }
+
+    private fun parseGarminTraces(raw: String): Map<String, GarminTrace> {
+        val root = runCatching { JSONObject(raw) }.getOrNull() ?: return emptyMap()
+        val tracesObj = root.optJSONObject("traces") ?: return emptyMap()
+        val result = mutableMapOf<String, GarminTrace>()
+
+        val keys = tracesObj.keys()
+        while (keys.hasNext()) {
+            val key = keys.next()
+            val item = tracesObj.optJSONObject(key) ?: continue
+            val ptsArr = item.optJSONArray("points") ?: continue
+
+            val points = buildList {
+                for (i in 0 until ptsArr.length()) {
+                    val p = ptsArr.optJSONObject(i) ?: continue
+                    val lat = p.optDouble("lat", Double.NaN)
+                    val lon = p.optDouble("lon", Double.NaN)
+                    if (!lat.isNaN() && !lon.isNaN()) {
+                        add(TracePoint(lat = lat, lon = lon))
+                    }
+                }
+            }
+
+            if (points.size >= 2) {
+                result[key] = GarminTrace(
+                    activityId = item.optCleanString("activityId"),
+                    name = item.optCleanString("name").ifBlank { key },
+                    startTimeLocal = item.optCleanString("startTimeLocal"),
+                    points = points
+                )
+            }
+        }
+        return result
+    }
 
     private fun parsePayload(raw: String, enrichExternalData: Boolean): CockpitPayload {
         val trimmed = raw.trim()
