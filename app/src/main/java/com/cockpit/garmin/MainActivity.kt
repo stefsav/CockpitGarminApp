@@ -20,6 +20,9 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
 
     private val repository = CockpitRepository(application.applicationContext)
 
+    private val _garminTraces = MutableStateFlow(repository.loadCachedGarminTraces())
+    val garminTraces: StateFlow> = _garminTraces.asStateFlow()
+
     private val _uiState = MutableStateFlow(
         CockpitUiState(
             isLoading = false,
@@ -31,12 +34,21 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
     fun reloadFromCache() {
         val cached = repository.loadCached() ?: return
         _uiState.value = _uiState.value.copy(payload = cached)
+        _garminTraces.value = repository.loadCachedGarminTraces()
     }
 
     fun refresh(endpointUrl: String) {
         if (endpointUrl.isBlank()) return
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(isLoading = true)
+
+            // Récupération parallèle/asynchronisée des traces GPS (dont "randonnee")
+            repository.fetchGarminTraces().onSuccess { tracesMap ->
+                if (tracesMap.isNotEmpty()) {
+                    _garminTraces.value = tracesMap
+                }
+            }
+
             val result = repository.fetchAndCache(endpointUrl)
             result.fold(
                 onSuccess = { parsedPayload ->
