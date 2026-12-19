@@ -26,7 +26,6 @@ jobs:
         run: python scripts/fetch_garmin_traces.py
 
       - name: Synchroniser Yazio
-        continue-on-error: true
         env:
           YAZIO_EMAIL: ${{ secrets.YAZIO_EMAIL }}
           YAZIO_PASSWORD: ${{ secrets.YAZIO_PASSWORD }}
