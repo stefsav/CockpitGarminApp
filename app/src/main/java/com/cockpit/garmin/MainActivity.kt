@@ -20,8 +20,10 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
 
     private val repository = CockpitRepository(application.applicationContext)
 
-    private val _garminTraces = MutableStateFlow(repository.loadCachedGarminTraces())
+    private val _garminTraces =
+        MutableStateFlow>(repository.loadCachedGarminTraces())
     val garminTraces: StateFlow> = _garminTraces.asStateFlow()
+
 
     private val _uiState = MutableStateFlow(
         CockpitUiState(
