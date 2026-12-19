@@ -19,10 +19,10 @@ import kotlinx.coroutines.launch
 class CockpitViewModel(application: Application) : AndroidViewModel(application) {
 
     private val repository = CockpitRepository(application.applicationContext)
+     
+    private val _garminTraces = MutableStateFlow(repository.loadCachedGarminTraces())
+    val garminTraces = _garminTraces.asStateFlow()
 
-    private val _garminTraces =
-        MutableStateFlow>(repository.loadCachedGarminTraces())
-    val garminTraces: StateFlow> = _garminTraces.asStateFlow()
 
 
 
@@ -45,13 +45,13 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(isLoading = true)
 
-            val tracesResult: Result> =
-                repository.fetchGarminTraces()
+            val tracesResult = repository.fetchGarminTraces()
             tracesResult.onSuccess { tracesMap ->
                 if (tracesMap.isNotEmpty()) {
                     _garminTraces.value = tracesMap
                 }
             }
+
 
 
             val result = repository.fetchAndCache(endpointUrl)
