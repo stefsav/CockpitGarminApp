@@ -294,8 +294,8 @@ private val FASTING_STAGES: List<FastingStageInfo> = listOf(
         detail = "Les corps cétoniques prennent une part plus importante comme carburant énergétique.",
         accentColor = Color(0xFF6D28D9),
         panelTint = Color(0xFFF1E9FE)
-    )
-        FastingStageInfo(
+    ),
+    FastingStageInfo(
         startHours = 24.0,
         endHours = 48.0,
         title = "24–48H • CÉTOSE SIGNIFICATIVE",
@@ -322,8 +322,8 @@ private val FASTING_STAGES: List<FastingStageInfo> = listOf(
         accentColor = Color(0xFF0F766E),
         panelTint = Color(0xFFCCFBF1)
     )
-
 )
+
 
 private fun formatEpochDateTimeFr(epochMs: Long?): String {
     if (epochMs == null || epochMs <= 0L) return "—"
@@ -362,7 +362,7 @@ private fun loadFastingState(context: Context): FastingPersistedState {
         val isRunning = prefs.getBoolean("is_running", false)
         val startRaw = prefs.getLong("start_epoch_ms", -1L).takeIf { it > 0L }
         val endRaw = prefs.getLong("last_end_epoch_ms", -1L).takeIf { it > 0L }
-        val targetHours = prefs.getInt("target_hours", 16).coerceIn(12, 36)
+        val targetHours = prefs.getInt("target_hours", 16).coerceIn(12, 96)
         val histJson = prefs.getString("history_json", "[]") ?: "[]"
         val arr = JSONArray(histJson)
         val hist = buildList {
@@ -1121,12 +1121,16 @@ private fun DrawScope.drawFastingDialFaceCanvas(
         val color: Color
     )
 
-    val stageArcs = listOf(
+        val stageArcs = listOf(
         StageArcSpec(0.0, 12.0, Color(0xFF3B82F6)),
         StageArcSpec(12.0, 16.0, Color(0xFF10B981)),
         StageArcSpec(16.0, 18.0, Color(0xFFF59E0B)),
-        StageArcSpec(18.0, 24.0, Color(0xFF8B5CF6))
+        StageArcSpec(18.0, 24.0, Color(0xFF8B5CF6)),
+        StageArcSpec(24.0, 48.0, Color(0xFF4338CA)),
+        StageArcSpec(48.0, 72.0, Color(0xFFDC2626)),
+        StageArcSpec(72.0, maxScaleHours, Color(0xFF0F766E))
     )
+
 
     for (arc in stageArcs) {
         val startFrac = (arc.startH / maxScaleHours).toFloat().coerceIn(0f, 1f)
@@ -1196,7 +1200,13 @@ private fun DrawScope.drawFastingDialFaceCanvas(
 
     drawIntoCanvas { canvas ->
         val native = canvas.nativeCanvas
-        val majorHours = listOf(0, 4, 8, 12, 16, 20, 24)
+        val majorHours = if (maxScaleHours <= 24.0) {
+            listOf(0, 4, 8, 12, 16, 20, 24)
+        } else {
+            val step = if (maxScaleHours <= 48.0) 12 else 24
+            (0..maxScaleHours.toInt() step step).toList()
+        }
+
         val labelR = dialRadius * 0.81f
 
         val hourPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
