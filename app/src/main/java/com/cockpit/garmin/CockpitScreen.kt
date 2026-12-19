@@ -1542,7 +1542,7 @@ private fun FastingTachometerGauge(
         }
     }
 }
-
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun IntermittentFastingPage(
     palette: CockpitPalette,
