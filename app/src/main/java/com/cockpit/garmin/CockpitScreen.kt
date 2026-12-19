@@ -295,6 +295,34 @@ private val FASTING_STAGES: List<FastingStageInfo> = listOf(
         accentColor = Color(0xFF6D28D9),
         panelTint = Color(0xFFF1E9FE)
     )
+        FastingStageInfo(
+        startHours = 24.0,
+        endHours = 48.0,
+        title = "24–48H • CÉTOSE SIGNIFICATIVE",
+        subtitle = "Production soutenue de corps cétoniques",
+        detail = "Les réserves de glycogène sont basses ; la faim baisse souvent sur ce palier.",
+        accentColor = Color(0xFF4338CA),
+        panelTint = Color(0xFFE0E7FF)
+    ),
+    FastingStageInfo(
+        startHours = 48.0,
+        endHours = 72.0,
+        title = "48–72H • CÉTOSE PROLONGÉE",
+        subtitle = "Recyclage cellulaire soutenu & vigilance électrolytes",
+        detail = "Privilégier l'eau, le sodium/magnésium et un repos actif très léger.",
+        accentColor = Color(0xFFB91C1C),
+        panelTint = Color(0xFFFEE2E2)
+    ),
+    FastingStageInfo(
+        startHours = 72.0,
+        endHours = 999.0,
+        title = "72H+ • ADAPTATION MÉTABOLIQUE",
+        subtitle = "Niveau maximal d'adaptation au jeûne long",
+        detail = "Économie d'énergie marquée ; reprise alimentaire progressive recommandée.",
+        accentColor = Color(0xFF0F766E),
+        panelTint = Color(0xFFCCFBF1)
+    )
+
 )
 
 private fun formatEpochDateTimeFr(epochMs: Long?): String {
@@ -1364,7 +1392,9 @@ private fun FastingTachometerGauge(
     bodyFontFamily: FontFamily,
     modifier: Modifier = Modifier
 ) {
-    val maxScaleHours = 24.0
+    val isLongMode = targetHours > 24 || elapsedHours > 24.0
+    val maxScaleHours = if (isLongMode) max(24.0, targetHours.toDouble()) else 24.0
+    val dayIndex = (elapsedHours / 24.0).toInt()
     val clampedForNeedle = elapsedHours.coerceIn(0.0, maxScaleHours)
     val zeroHourAngleDeg = 225f
     val totalSweepDeg = 270f
@@ -1592,38 +1622,39 @@ private fun IntermittentFastingPage(
                     }
                 }
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    listOf(14, 16, 18, 20).forEach { hoursOption ->
-                        val selected = fastingState.targetHours == hoursOption
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(RoundedCornerShape(50))
-                                .background(if (selected) Color(0xFFFBBF24) else palette.subCardBg)
-                                .clickable {
-                                    playClick()
-                                    val updated = fastingState.copy(targetHours = hoursOption)
-                                    fastingState = updated
-                                    saveFastingState(context, updated)
-                                }
-                                .padding(vertical = 6.dp)
-                        ) {
-                            Text(
-                                text = "${hoursOption}h",
-                                style = MaterialTheme.typography.labelSmall,
-                                fontFamily = bodyFontFamily,
-                                fontWeight = FontWeight.ExtraBold,
-                                color = palette.textPrimary,
-                                maxLines = 1,
-                                softWrap = false
-                            )
-                        }
-                    }
+                FlowRow(
+    modifier = Modifier.fillMaxWidth(),
+    horizontalArrangement = Arrangement.spacedBy(6.dp),
+    verticalArrangement = Arrangement.spacedBy(6.dp)
+) {
+    listOf(14, 16, 18, 20, 24, 48, 72).forEach { hoursOption ->
+        val selected = fastingState.targetHours == hoursOption
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .clip(RoundedCornerShape(50))
+                .background(if (selected) Color(0xFFFBBF24) else palette.subCardBg)
+                .clickable {
+                    playClick()
+                    val updated = fastingState.copy(targetHours = hoursOption)
+                    fastingState = updated
+                    saveFastingState(context, updated)
                 }
+                .padding(horizontal = 12.dp, vertical = 6.dp)
+        ) {
+            Text(
+                text = "${hoursOption}h",
+                style = MaterialTheme.typography.labelSmall,
+                fontFamily = bodyFontFamily,
+                fontWeight = FontWeight.ExtraBold,
+                color = palette.textPrimary,
+                maxLines = 1,
+                softWrap = false
+            )
+        }
+    }
+}
+
 
                 FastingTachometerGauge(
                     elapsedHours = elapsedHours,
