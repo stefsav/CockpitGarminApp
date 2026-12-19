@@ -95,7 +95,7 @@ class CockpitRepository(private val context: Context) {
 
     suspend fun fetchGarminTraces(
         tracesUrl: String = "https://raw.githubusercontent.com/stefsav/CockpitGarminApp/main/data/garmin_traces.json"
-    ): Result> = withContext(Dispatchers.IO) {
+    ): Result<Map<String, GarminTrace>> = withContext
         runCatching {
             val sep = if (tracesUrl.contains("?")) "&" else "?"
             val cacheBustedUrl = "$tracesUrl${sep}t=${System.currentTimeMillis()}"
