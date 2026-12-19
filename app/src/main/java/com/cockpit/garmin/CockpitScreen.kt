@@ -169,7 +169,7 @@ import kotlin.math.tan
 
 private const val GARMIN_BASE_CALORIES_KCAL = 2196
 private const val GARMIN_TRACES_RAW_URL =
-    "https://raw.githubusercontent.com/stefsav/CockpitGarminApp/main/garmin_traces.json"
+    "https://raw.githubusercontent.com/stefsav/CockpitGarminApp/main/data/garmin_traces.json"
 private val ATHLETE_BIRTH_DATE: LocalDate = LocalDate.of(1964, 10, 3)
 private const val ATHLETE_GENDER_CODE = "H"
 
@@ -1968,7 +1968,6 @@ private fun buildStoryLinesForPeriod(
 
     return when (period) {
         StoryPeriod.JOUR -> buildList {
-            // 1. Sommeil (durée uniquement)
             if (health.sleepHours.isNotBlank() && (health.sleepDate.isBlank() || isTodayDateLabel(health.sleepDate, today))) {
                 val sleepDuration = formatSleepHoursMinutes(health.sleepHours)
                 if (sleepDuration.isNotBlank()) {
@@ -1983,7 +1982,6 @@ private fun buildStoryLinesForPeriod(
                 }
             }
 
-            // 2. Jeûne (temps écoulé uniquement)
             if (fastingState.isRunning && fastingState.startEpochMs != null && fastingState.startEpochMs > 0L) {
                 val elapsedMs = max(0L, nowEpochMs - fastingState.startEpochMs)
                 val elapsedH = elapsedMs / 3_600_000.0
@@ -2012,7 +2010,6 @@ private fun buildStoryLinesForPeriod(
                 )
             }
 
-            // 3. Activités de la journée
             val todayActivities = activities.filter { isTodayDateLabel(it.date, today) }
             if (todayActivities.isNotEmpty()) {
                 val actsSummary = todayActivities.joinToString(" | ") { act ->
@@ -2034,7 +2031,6 @@ private fun buildStoryLinesForPeriod(
                 }
             }
 
-            // 4. Calories dépensé / repas / cible / différence
             val kcalOut = health.caloriesKcal
                 .takeIf { it.isNotBlank() && (health.caloriesDate.isBlank() || isTodayDateLabel(health.caloriesDate, today)) }
             val kcalIn = health.nutritionCaloriesKcal
@@ -2085,7 +2081,6 @@ private fun buildStoryLinesForPeriod(
                 )
             )
 
-            // 5. Macros
             if (health.nutritionDate.isBlank() || isTodayDateLabel(health.nutritionDate, today)) {
                 val chips = listOfNotNull(
                     health.nutritionCarbsG.takeIf { it.isNotBlank() }?.let { "G ${it}g" },
@@ -2104,7 +2099,6 @@ private fun buildStoryLinesForPeriod(
                 }
             }
 
-            // 6. Hydratation
             if (health.hydrationL.isNotBlank() && (health.hydrationDate.isBlank() || isTodayDateLabel(health.hydrationDate, today))) {
                 add(
                     StoryHighlightLine(
@@ -2115,7 +2109,6 @@ private fun buildStoryLinesForPeriod(
                 )
             }
 
-            // 7. Poids
             if (health.weightKg.isNotBlank() && (health.weightDate.isBlank() || isTodayDateLabel(health.weightDate, today))) {
                 add(
                     StoryHighlightLine(
