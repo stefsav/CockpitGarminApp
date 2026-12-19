@@ -1,41 +1,11 @@
 import json
-import os
 from datetime import datetime, timezone
+from pathlib import Path
 from garminconnect import Garmin
 
+from garmin_auth import get_garmin_client
 
-def get_garmin_client() -> Garmin:
-    token_json = (
-        os.environ.get("GARMIN_TOKEN", "").strip()
-        or os.environ.get("GARMIN_DI_TOKEN_JSON", "").strip()
-    )
-    token_dir = os.environ.get("GARMIN_TOKEN_DIR", ".garmin_tokens")
-
-    if not token_json:
-        raise RuntimeError(
-            "Secret GARMIN_TOKEN (ou GARMIN_DI_TOKEN_JSON) manquant ou vide."
-        )
-
-    os.makedirs(token_dir, exist_ok=True)
-    parsed = json.loads(token_json)
-    if isinstance(parsed, dict):
-        # Cas 1 : bundle {"garmin_tokens.json": "{\"di_token\":...}"} ou {"oauth1_token.json": ...}
-        for fname, content in parsed.items():
-            target = fname if fname.endswith(".json") else f"{fname}.json"
-            with open(os.path.join(token_dir, target), "w", encoding="utf-8") as f:
-                if isinstance(content, str):
-                    f.write(content)
-                else:
-                    json.dump(content, f)
-
-        # Cas 2 : JSON direct {"di_token": "..."}
-        if "di_token" in parsed and not os.path.exists(os.path.join(token_dir, "garmin_tokens.json")):
-            with open(os.path.join(token_dir, "garmin_tokens.json"), "w", encoding="utf-8") as f:
-                json.dump(parsed, f)
-
-    client = Garmin()
-    client.login(token_dir)
-    return client
+OUTPUT_PATH = Path("data/garmin_traces.json")
 
 
 def classify_discipline(activity: dict) -> str | None:
@@ -72,7 +42,6 @@ def main() -> None:
     client = get_garmin_client()
     activities = client.get_activities(0, 25) or []
 
-    # Tri décroissant par date de début pour privilégier la séance la plus récente
     activities_sorted = sorted(
         activities,
         key=lambda a: str(a.get("startTimeLocal") or a.get("startTimeGMT") or ""),
@@ -107,13 +76,16 @@ def main() -> None:
         if len(traces) == 3:
             break
 
+    OUTPUT_PATH.parent.mkdir(parents=True, exist_ok=True)
     payload = {
         "generatedAt": datetime.now(timezone.utc).isoformat(),
         "traces": traces,
     }
 
-    with open("garmin_traces.json", "w", encoding="utf-8") as f:
-        json.dump(payload, f, ensure_ascii=False, indent=2)
+    OUTPUT_PATH.write_text(
+        json.dumps(payload, ensure_ascii=False, indent=2),
+        encoding="utf-8",
+    )
 
 
 if __name__ == "__main__":
