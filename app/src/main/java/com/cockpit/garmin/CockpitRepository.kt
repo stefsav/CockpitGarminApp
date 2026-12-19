@@ -93,11 +93,12 @@ class CockpitRepository(private val context: Context) {
             }
         }
 
-      suspend fun fetchGarminTraces(
+    suspend fun fetchGarminTraces(
         tracesUrl: String = "https://raw.githubusercontent.com/stefsav/CockpitGarminApp/main/data/garmin_traces.json"
     ): Result> = withContext(Dispatchers.IO) {
         runCatching {
-            val cacheBustedUrl = "$tracesUrl?t=${System.currentTimeMillis()}"
+            val sep = if (tracesUrl.contains("?")) "&" else "?"
+            val cacheBustedUrl = "$tracesUrl${sep}t=${System.currentTimeMillis()}"
             val conn = (URL(cacheBustedUrl).openConnection() as HttpURLConnection).apply {
                 requestMethod = "GET"
                 connectTimeout = 10000
@@ -113,8 +114,6 @@ class CockpitRepository(private val context: Context) {
             parseGarminTraces(body)
         }
     }
-
-
 
     fun loadCachedGarminTraces(): Map<String, GarminTrace> {
         if (!tracesCacheFile.exists()) return emptyMap()
