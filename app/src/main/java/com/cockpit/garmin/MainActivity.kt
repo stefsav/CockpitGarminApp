@@ -212,17 +212,23 @@ class MainActivity : ComponentActivity() {
                 MaterialTheme {
                     val vm: CockpitViewModel = viewModel()
                     val fastingState by vm.fastingState.collectAsState()
-                    CockpitScreen(
-                        viewModel = vm,
-                        endpointUrl = endpointUrl,
-                        fastingState = fastingState,
-                        onStartFasting = {
-                            startFastingWithPermission()
-                            vm.reloadFromCache()
-                        },
-                        onStopFasting = {
-                            vm.stopFasting()
-                        }
+                                        Column {
+                        FastingControlCard(
+                            state = fastingState,
+                            onStart = {
+                                startFastingWithPermission()
+                                vm.reloadFromCache()
+                            },
+                            onStop = {
+                                vm.stopFasting()
+                            }
+                        )
+                        CockpitScreen(
+                            viewModel = vm,
+                            endpointUrl = endpointUrl
+                        )
+                    }
+
                     )
                 }
             }
