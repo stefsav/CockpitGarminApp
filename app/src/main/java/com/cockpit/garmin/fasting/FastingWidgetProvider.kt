@@ -5,9 +5,10 @@ import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
+import android.content.Intent
+import android.os.Build
 import android.widget.RemoteViews
 import com.cockpit.garmin.R
-
 
 class FastingWidgetProvider : AppWidgetProvider() {
 
@@ -39,9 +40,10 @@ class FastingWidgetProvider : AppWidgetProvider() {
             appWidgetId: Int
         ) {
             val storage = FastingStorage(context)
+            val isActive = storage.isActive && storage.startEpochMs > 0L
             val views = RemoteViews(context.packageName, R.layout.widget_fasting)
 
-            if (storage.isActive && storage.startEpochMs > 0L) {
+            if (isActive) {
                 val now = System.currentTimeMillis()
                 val elapsed = formatFastingElapsed(storage.startEpochMs, now)
                 val next = COCKPIT_FASTING_MILESTONES.firstOrNull { it.hours !in storage.notifiedHours }
@@ -54,10 +56,43 @@ class FastingWidgetProvider : AppWidgetProvider() {
 
                 views.setTextViewText(R.id.widget_elapsed, elapsed)
                 views.setTextViewText(R.id.widget_next, nextText)
+                views.setTextViewText(R.id.widget_toggle, "Arrêter")
             } else {
                 views.setTextViewText(R.id.widget_elapsed, "Inactif")
-                views.setTextViewText(R.id.widget_next, "Démarrer dans Cockpit")
+                views.setTextViewText(R.id.widget_next, "Prêt à démarrer")
+                views.setTextViewText(R.id.widget_toggle, "Démarrer")
             }
+
+            val serviceIntent = Intent(context, FastingForegroundService::class.java).apply {
+                action = if (isActive) {
+                    FastingForegroundService.ACTION_STOP
+                } else {
+                    FastingForegroundService.ACTION_START
+                }
+                if (!isActive) {
+                    putExtra(
+                        FastingForegroundService.EXTRA_START_EPOCH_MS,
+                        System.currentTimeMillis()
+                    )
+                }
+            }
+
+            val togglePendingIntent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                PendingIntent.getForegroundService(
+                    context,
+                    if (isActive) 7003 else 7002,
+                    serviceIntent,
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                )
+            } else {
+                PendingIntent.getService(
+                    context,
+                    if (isActive) 7003 else 7002,
+                    serviceIntent,
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                )
+            }
+            views.setOnClickPendingIntent(R.id.widget_toggle, togglePendingIntent)
 
             val launchIntent = context.packageManager.getLaunchIntentForPackage(context.packageName)
             if (launchIntent != null) {
