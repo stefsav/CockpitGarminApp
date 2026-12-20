@@ -30,8 +30,32 @@ class FastingStorage(context: Context) {
             .putStringSet("notified_hours", value.map { it.toString() }.toSet())
             .apply()
 
+    var lastStartEpochMs: Long
+        get() = prefs.getLong("last_start_epoch_ms", 0L)
+        set(value) = prefs.edit().putLong("last_start_epoch_ms", value).apply()
+
+    var lastEndEpochMs: Long
+        get() = prefs.getLong("last_end_epoch_ms", 0L)
+        set(value) = prefs.edit().putLong("last_end_epoch_ms", value).apply()
+
+    var lastDurationMs: Long
+        get() = prefs.getLong("last_duration_ms", 0L)
+        set(value) = prefs.edit().putLong("last_duration_ms", value).apply()
+
+    fun recordCompletedSession(startMs: Long, endMs: Long = System.currentTimeMillis()) {
+        if (startMs > 0L && endMs >= startMs) {
+            lastStartEpochMs = startMs
+            lastEndEpochMs = endMs
+            lastDurationMs = endMs - startMs
+        }
+    }
+
     fun reset() {
-        prefs.edit().clear().apply()
+        prefs.edit()
+            .putBoolean("is_active", false)
+            .putLong("start_epoch_ms", 0L)
+            .remove("notified_hours")
+            .apply()
     }
 }
 
@@ -41,4 +65,11 @@ fun formatFastingElapsed(startEpochMs: Long, nowEpochMs: Long = System.currentTi
     val m = (totalSec % 3600L) / 60L
     val s = totalSec % 60L
     return "%02dh %02dm %02ds".format(h, m, s)
+}
+
+fun formatFastingDurationCompact(durationMs: Long): String {
+    val totalMin = (durationMs / 60_000L).coerceAtLeast(0L)
+    val h = totalMin / 60L
+    val m = totalMin % 60L
+    return "${h}h${m.toString().padStart(2, '0')}"
 }
