@@ -2,17 +2,17 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/widget_root"
     android:layout_width="match_parent"
-    android:layout_height="match_parent"
-    android:background="@android:color/black"
+    android:layout_height="wrap_content"
+    android:background="#131D33"
     android:orientation="vertical"
     android:padding="12dp">
 
     <TextView
-        android:id="@+id/widget_title"
+        android:id="@+id/tv_fasting_status"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:text="JEÛNE COCKPIT"
-        android:textColor="#AAAAAA"
+        android:text="JEÛNE INACTIF"
+        android:textColor="#93C5FD"
         android:textSize="11sp"
         android:textStyle="bold" />
 
@@ -20,10 +20,10 @@
         android:id="@+id/widget_elapsed"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_marginTop="4dp"
-        android:text="--h --m --s"
+        android:layout_marginTop="2dp"
+        android:text="--h --m"
         android:textColor="#FFFFFF"
-        android:textSize="20sp"
+        android:textSize="22sp"
         android:textStyle="bold" />
 
     <TextView
@@ -31,7 +31,16 @@
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_marginTop="2dp"
-        android:text="Inactif"
-        android:textColor="#CCCCCC"
+        android:text="Objectif 16h"
+        android:textColor="#CBD5E1"
+        android:textSize="12sp" />
+
+    <Button
+        android:id="@+id/widget_toggle"
+        android:layout_width="wrap_content"
+        android:layout_height="36dp"
+        android:layout_marginTop="8dp"
+        android:text="Démarrer"
+        android:textAllCaps="false"
         android:textSize="12sp" />
 </LinearLayout>
