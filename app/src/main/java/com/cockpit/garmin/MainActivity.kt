@@ -26,6 +26,18 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Text
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 
 data class FastingUiState(
     val isActive: Boolean = false,
@@ -207,12 +219,13 @@ class MainActivity : ComponentActivity() {
             intervalMinutes = 15L
         )
 
-        setContent {
+                setContent {
             Surface(color = Color(0xFF0B1220)) {
                 MaterialTheme {
                     val vm: CockpitViewModel = viewModel()
                     val fastingState by vm.fastingState.collectAsState()
-                                        Column {
+
+                    Column {
                         FastingControlCard(
                             state = fastingState,
                             onStart = {
@@ -228,10 +241,41 @@ class MainActivity : ComponentActivity() {
                             endpointUrl = endpointUrl
                         )
                     }
-
                     )
                 }
             }
         }
     }
+    @androidx.compose.runtime.Composable
+fun FastingControlCard(
+    state: FastingUiState,
+    onStart: () -> Unit,
+    onStop: () -> Unit
+) {
+    Card(
+        colors = CardDefaults.CardColors(containerColor = Color(0xFF131D33))
+    ) {
+        Column(modifier = Modifier.padding(14.dp)) {
+            Text(
+                text = if (state.isActive) "JEÛNE EN COURS" else "JEÛNE INACTIF",
+                style = androidx.compose.material3.MaterialTheme.typography.labelMedium,
+                color = Color(0xFF93C5FD)
+            )
+            Text(
+                text = if (state.isActive) state.elapsedText else "--h --m --s",
+                style = androidx.compose.material3.MaterialTheme.typography.headlineSmall,
+                color = Color.White
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (!state.isActive) {
+                    Button(onClick = onStart) { Text("Démarrer") }
+                } else {
+                    Button(onClick = onStop) { Text("Arrêter") }
+                }
+            }
+        }
+    }
+}
+
 }
