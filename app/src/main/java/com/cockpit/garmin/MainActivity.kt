@@ -1,5 +1,12 @@
 package com.cockpit.garmin
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
+import com.cockpit.garmin.fasting.FastingForegroundService
+import com.cockpit.garmin.fasting.FastingStorage
 import android.app.Application
 import android.content.pm.ActivityInfo
 import android.os.Bundle
