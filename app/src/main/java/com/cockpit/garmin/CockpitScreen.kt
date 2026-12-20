@@ -1585,6 +1585,9 @@ private fun IntermittentFastingPage(
     val context = LocalContext.current
     var fastingState by remember(context) { mutableStateOf(loadFastingState(context)) }
     var nowEpochMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+        LaunchedEffect(context, fastingState.isRunning, fastingState.startEpochMs, fastingState.lastEndEpochMs) {
+        syncFastingStateToWidgetStorage(context, fastingState)
+    }
 
     LaunchedEffect(fastingState.isRunning) {
         while (true) {
@@ -1750,6 +1753,8 @@ private fun IntermittentFastingPage(
                                     )
                                     fastingState = updated
                                     saveFastingState(context, updated)
+                                    FastingForegroundService.startFasting(context, now)
+
                                 },
                                 shape = RoundedCornerShape(50),
                                 colors = ButtonDefaults.buttonColors(
@@ -1810,6 +1815,9 @@ private fun IntermittentFastingPage(
                                     )
                                     fastingState = updated
                                     saveFastingState(context, updated)
+                                    FastingStorage(context).recordCompletedSession(startVal, safeEnd)
+                                    FastingForegroundService.stopFasting(context)
+
                                 },
                                 enabled = fastingState.isRunning || fastingState.startEpochMs != null,
                                 shape = RoundedCornerShape(50),
