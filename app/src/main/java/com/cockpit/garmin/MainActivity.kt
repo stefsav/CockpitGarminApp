@@ -255,7 +255,7 @@ fun FastingControlCard(
     onStop: () -> Unit
 ) {
     Card(
-        colors = CardDefaults.CardColors(containerColor = Color(0xFF131D33))
+        colors = CardDefaults.cardColors(containerColor = Color(0xFF131D33))
     ) {
         Column(modifier = Modifier.padding(14.dp)) {
             Text(
