@@ -417,7 +417,34 @@ private fun saveFastingState(context: Context, state: FastingPersistedState) {
             .putString("history_json", arr.toString())
             .apply()
     }
+private fun syncFastingStateToWidgetStorage(context: Context, state: FastingPersistedState) {
+    val storage = FastingStorage(context)
+    val startMs = state.startEpochMs ?: 0L
+
+    if (state.isRunning && startMs > 0L) {
+        if (!storage.isActive || storage.startEpochMs != startMs) {
+            storage.reset()
+            storage.startEpochMs = startMs
+            storage.isActive = true
+        }
+    } else if (!state.isRunning && storage.isActive) {
+        val endMs = state.lastEndEpochMs ?: 0L
+        if (storage.startEpochMs > 0L && endMs >= storage.startEpochMs) {
+            storage.recordCompletedSession(storage.startEpochMs, endMs)
+        }
+        storage.reset()
+    }
+
+    val lastRec = state.history.firstOrNull()
+    if (lastRec != null && lastRec.endEpochMs >= lastRec.startEpochMs) {
+        if (storage.lastEndEpochMs < lastRec.endEpochMs) {
+            storage.recordCompletedSession(lastRec.startEpochMs, lastRec.endEpochMs)
+        }
+    }
+
+    FastingWidgetProvider.updateAllWidgets(context)
 }
+
 
 private data class WeekDayFastingCell(
     val shortLetter: String,
