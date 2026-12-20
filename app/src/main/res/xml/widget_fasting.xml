@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widget_root"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:background="#131D33"
@@ -16,7 +17,7 @@
         android:textStyle="bold" />
 
     <TextView
-        android:id="@+id/tv_fasting_elapsed"
+        android:id="@+id/widget_elapsed"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_marginTop="2dp"
@@ -26,7 +27,7 @@
         android:textStyle="bold" />
 
     <TextView
-        android:id="@+id/tv_fasting_milestone"
+        android:id="@+id/widget_next"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_marginTop="2dp"
@@ -35,7 +36,7 @@
         android:textSize="12sp" />
 
     <Button
-        android:id="@+id/btn_fasting_toggle"
+        android:id="@+id/widget_toggle"
         android:layout_width="wrap_content"
         android:layout_height="36dp"
         android:layout_marginTop="8dp"
