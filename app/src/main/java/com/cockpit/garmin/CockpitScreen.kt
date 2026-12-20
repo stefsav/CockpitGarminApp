@@ -166,6 +166,10 @@ import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.math.tan
+import com.cockpit.garmin.fasting.FastingForegroundService
+import com.cockpit.garmin.fasting.FastingStorage
+import com.cockpit.garmin.fasting.FastingWidgetProvider
+
 
 private const val GARMIN_BASE_CALORIES_KCAL = 2196
 private const val GARMIN_TRACES_RAW_URL =
