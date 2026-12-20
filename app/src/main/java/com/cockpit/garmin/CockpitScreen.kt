@@ -417,6 +417,7 @@ private fun saveFastingState(context: Context, state: FastingPersistedState) {
             .putString("history_json", arr.toString())
             .apply()
     }
+}
 private fun syncFastingStateToWidgetStorage(context: Context, state: FastingPersistedState) {
     val storage = FastingStorage(context)
     val startMs = state.startEpochMs ?: 0L
