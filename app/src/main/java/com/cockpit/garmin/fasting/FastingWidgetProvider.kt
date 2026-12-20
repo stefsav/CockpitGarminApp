@@ -57,44 +57,62 @@ class FastingWidgetProvider : AppWidgetProvider() {
                 views.setTextViewText(R.id.tv_fasting_status, "JEÛNE ACTIF")
                 views.setTextViewText(R.id.widget_elapsed, elapsed)
                 views.setTextViewText(R.id.widget_next, nextText)
-                views.setTextViewText(R.id.widget_toggle, "Arrêter")
             } else {
+                val lastInfo = if (storage.lastDurationMs > 0L) {
+                    "Dernier : ${formatFastingDurationCompact(storage.lastDurationMs)}"
+                } else {
+                    "Prêt à démarrer"
+                }
                 views.setTextViewText(R.id.tv_fasting_status, "JEÛNE INACTIF")
                 views.setTextViewText(R.id.widget_elapsed, "Inactif")
-                views.setTextViewText(R.id.widget_next, "Prêt à démarrer")
-                views.setTextViewText(R.id.widget_toggle, "Démarrer")
+                views.setTextViewText(R.id.widget_next, lastInfo)
             }
 
-            val serviceIntent = Intent(context, FastingForegroundService::class.java).apply {
-                action = if (isActive) {
-                    FastingForegroundService.ACTION_STOP
-                } else {
-                    FastingForegroundService.ACTION_START
-                }
-                if (!isActive) {
-                    putExtra(
-                        FastingForegroundService.EXTRA_START_EPOCH_MS,
-                        System.currentTimeMillis()
-                    )
-                }
+            val startIntent = Intent(context, FastingForegroundService::class.java).apply {
+                action = FastingForegroundService.ACTION_START
+                putExtra(FastingForegroundService.EXTRA_START_EPOCH_MS, System.currentTimeMillis())
             }
-
-            val togglePendingIntent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val startPending = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 PendingIntent.getForegroundService(
                     context,
-                    if (isActive) 7003 else 7002,
-                    serviceIntent,
+                    7002,
+                    startIntent,
                     PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
                 )
             } else {
                 PendingIntent.getService(
                     context,
-                    if (isActive) 7003 else 7002,
-                    serviceIntent,
+                    7002,
+                    startIntent,
                     PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
                 )
             }
-            views.setOnClickPendingIntent(R.id.widget_toggle, togglePendingIntent)
+            views.setOnClickPendingIntent(R.id.widget_start, startPending)
+
+            val finishIntent = Intent(context, FastingForegroundService::class.java).apply {
+                action = FastingForegroundService.ACTION_STOP
+            }
+            val finishPending = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                PendingIntent.getForegroundService(
+                    context,
+                    7003,
+                    finishIntent,
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                )
+            } else {
+                PendingIntent.getService(
+                    context,
+                    7003,
+                    finishIntent,
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                )
+            }
+            views.setOnClickPendingIntent(R.id.widget_finish, finishPending)
+
+            views.setBoolean(R.id.widget_start, "setEnabled", !isActive)
+            views.setBoolean(R.id.widget_finish, "setEnabled", isActive)
+            views.setFloat(R.id.widget_start, "setAlpha", if (isActive) 0.45f else 1f)
+            views.setFloat(R.id.widget_finish, "setAlpha", if (isActive) 1f else 0.45f)
 
             val launchIntent = context.packageManager.getLaunchIntentForPackage(context.packageName)
             if (launchIntent != null) {
