@@ -27,28 +27,11 @@ jobs:
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
-          STORE_PASS="${KEYSTORE_PASSWORD:-CockpitStore2026!}"
-          KEY_PASS="${KEY_PASS:-$STORE_PASS}"
-          ALIAS="${KEY_ALIAS:-cockpit}"
-          if [ -n "$KEYSTORE_BASE64" ]; then
-            echo "$KEYSTORE_BASE64" | base64 -d > cockpit-release.jks
-          else
-            keytool -genkeypair -v \
-              -keystore cockpit-release.jks \
-              -alias "$ALIAS" \
-              -keyalg RSA \
-              -keysize 2048 \
-              -validity 10000 \
-              -storepass "$STORE_PASS" \
-              -keypass "$KEY_PASS" \
-              -dname "CN=CockpitGarmin, OU=Mobile, O=Perso, L=Paris, S=IDF, C=FR"
+          if [ -z "$KEYSTORE_BASE64" ]; then
+            echo "Erreur: secret KEYSTORE_BASE64 manquant."
+            exit 1
           fi
-
-      - name: Upload keystore artifact (keep safe)
-        uses: actions/upload-artifact@v4
-        with:
-          name: cockpit-keystore
-          path: cockpit-release.jks
+          echo "$KEYSTORE_BASE64" | base64 -d > cockpit-release.jks
 
       - name: Make gradlew executable
         run: chmod +x gradlew
@@ -61,8 +44,16 @@ jobs:
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: ./gradlew assembleRelease
 
+      - name: Renommer l'APK avec le numéro de build
+        run: |
+          VERSION_TAG="build-${{ github.run_number }}"
+          NEW_APK="app/build/outputs/apk/release/cockpit-garmin-${VERSION_TAG}.apk"
+          cp app/build/outputs/apk/release/app-release.apk "$NEW_APK"
+          echo "APK_PATH=$NEW_APK" >> "$GITHUB_ENV"
+          echo "VERSION_TAG=$VERSION_TAG" >> "$GITHUB_ENV"
+
       - name: Upload Release APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: cockpit-garmin-release-apk
-          path: app/build/outputs/apk/release/app-release.apk
+          name: cockpit-garmin-release-${{ env.VERSION_TAG }}
+          path: ${{ env.APK_PATH }}
