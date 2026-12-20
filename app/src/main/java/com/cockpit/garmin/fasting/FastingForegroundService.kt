@@ -40,6 +40,7 @@ class FastingForegroundService : Service() {
                 nextMilestoneText = nextText
             )
             startForeground(FastingNotifications.TIMER_NOTIFICATION_ID, notif)
+            FastingWidgetProvider.updateAllWidgets(applicationContext)
 
             handler.postDelayed(this, 60_000L)
         }
@@ -73,12 +74,14 @@ class FastingForegroundService : Service() {
 
             FastingScheduler.scheduleAllMilestones(context, startEpochMs)
             context.startForegroundService(Intent(context, FastingForegroundService::class.java))
+            FastingWidgetProvider.updateAllWidgets(context)
         }
 
         fun stopFasting(context: Context) {
             FastingScheduler.cancelAllMilestones(context)
             FastingStorage(context).reset()
             context.stopService(Intent(context, FastingForegroundService::class.java))
+            FastingWidgetProvider.updateAllWidgets(context)
         }
     }
 }
