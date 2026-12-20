@@ -54,10 +54,12 @@ class FastingWidgetProvider : AppWidgetProvider() {
                     "Palier ${it.hours}h dans ${remH}h${remM.toString().padStart(2, '0')}"
                 } ?: "Tous les paliers atteints"
 
+                views.setTextViewText(R.id.tv_fasting_status, "JEÛNE ACTIF")
                 views.setTextViewText(R.id.widget_elapsed, elapsed)
                 views.setTextViewText(R.id.widget_next, nextText)
                 views.setTextViewText(R.id.widget_toggle, "Arrêter")
             } else {
+                views.setTextViewText(R.id.tv_fasting_status, "JEÛNE INACTIF")
                 views.setTextViewText(R.id.widget_elapsed, "Inactif")
                 views.setTextViewText(R.id.widget_next, "Prêt à démarrer")
                 views.setTextViewText(R.id.widget_toggle, "Démarrer")
