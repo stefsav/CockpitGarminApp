@@ -248,34 +248,3 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-@Composable
-fun FastingControlCard(
-    state: FastingUiState,
-    onStart: () -> Unit,
-    onStop: () -> Unit
-) {
-    Card(
-        colors = CardDefaults.cardColors(containerColor = Color(0xFF131D33))
-    ) {
-        Column(modifier = Modifier.padding(14.dp)) {
-            Text(
-                text = if (state.isActive) "JEÛNE EN COURS" else "JEÛNE INACTIF",
-                style = MaterialTheme.typography.labelMedium,
-                color = Color(0xFF93C5FD)
-            )
-            Text(
-                text = if (state.isActive) state.elapsedText else "--h --m --s",
-                style = MaterialTheme.typography.headlineSmall,
-                color = Color.White
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (!state.isActive) {
-                    Button(onClick = onStart) { Text("Démarrer") }
-                } else {
-                    Button(onClick = onStop) { Text("Arrêter") }
-                }
-            }
-        }
-    }
-}
