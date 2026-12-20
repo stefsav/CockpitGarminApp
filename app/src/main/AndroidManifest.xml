@@ -59,20 +59,6 @@
                 android:name="android.appwidget.provider"
                 android:resource="@xml/fasting_widget_info" />
         </receiver>
-        <receiver
-    android:name=".fasting.FastingWidgetProvider"
-    android:exported="false">
-    <intent-filter>
-        <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-        <action android:name="com.cockpit.garmin.fasting.WIDGET_START" />
-        <action android:name="com.cockpit.garmin.fasting.WIDGET_STOP" />
-        <action android:name="com.cockpit.garmin.fasting.WIDGET_REFRESH" />
-    </intent-filter>
-    <meta-data
-        android:name="android.appwidget.provider"
-        android:resource="@xml/widget_fasting_info" />
-</receiver>
-
 
         <provider
             android:name="androidx.core.content.FileProvider"
