@@ -1,3 +1,5 @@
+package com.cockpit.garmin.fasting
+
 import android.app.Service
 import android.content.Context
 import android.content.Intent
@@ -17,7 +19,7 @@ class FastingForegroundService : Service() {
             }
 
             val now = System.currentTimeMillis()
-            val elapsedHours = ((now - storage.startEpochMs) / 3_600_000.0)
+            val elapsedHours = (now - storage.startEpochMs) / 3_600_000.0
             for (m in COCKPIT_FASTING_MILESTONES) {
                 if (elapsedHours >= m.hours && m.hours !in storage.notifiedHours) {
                     FastingScheduler.triggerMilestone(applicationContext, m.hours)
@@ -26,7 +28,7 @@ class FastingForegroundService : Service() {
 
             val next = COCKPIT_FASTING_MILESTONES.firstOrNull { it.hours !in storage.notifiedHours }
             val nextText = next?.let {
-                val remainingMs = (storage.startEpochMs + it.hours * 3600_000L - now).coerceAtLeast(0L)
+                val remainingMs = (storage.startEpochMs + it.hours * 3_600_000L - now).coerceAtLeast(0L)
                 val remH = remainingMs / 3_600_000L
                 val remM = (remainingMs % 3_600_000L) / 60_000L
                 "Prochain palier : ${it.hours}h dans ${remH}h${remM.toString().padStart(2, '0')}"
