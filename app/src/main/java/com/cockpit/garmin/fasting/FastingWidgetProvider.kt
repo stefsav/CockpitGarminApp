@@ -6,7 +6,6 @@ import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
-import android.graphics.PorterDuff
 import android.os.Build
 import android.widget.RemoteViews
 import com.cockpit.garmin.R
@@ -79,8 +78,7 @@ class FastingWidgetProvider : AppWidgetProvider() {
                 views.setTextViewText(R.id.widget_elapsed, elapsed)
                 views.setTextViewText(R.id.widget_next, nextText)
                 runCatching {
-                    views.setInt(R.id.widget_stage_bar, "setColorFilter", stage.colorInt)
-                    views.setInt(R.id.widget_stage_bar, "setPorterDuffMode", PorterDuff.Mode.SRC_IN.ordinal)
+                    views.setInt(R.id.widget_stage_bar, "setBackgroundColor", stage.colorInt)
                 }
             } else {
                 val lastInfo = if (storage.lastDurationMs > 0L) {
@@ -93,7 +91,7 @@ class FastingWidgetProvider : AppWidgetProvider() {
                 views.setTextViewText(R.id.widget_elapsed, "Inactif")
                 views.setTextViewText(R.id.widget_next, lastInfo)
                 runCatching {
-                    views.setInt(R.id.widget_stage_bar, "setColorFilter", 0xFF475569.toInt())
+                    views.setInt(R.id.widget_stage_bar, "setBackgroundColor", 0xFF475569.toInt())
                 }
             }
 
@@ -106,4 +104,55 @@ class FastingWidgetProvider : AppWidgetProvider() {
                     context,
                     7002,
                     startIntent,
-                    Pending
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                )
+            } else {
+                PendingIntent.getService(
+                    context,
+                    7002,
+                    startIntent,
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                )
+            }
+            views.setOnClickPendingIntent(R.id.widget_start, startPending)
+
+            val finishIntent = Intent(context, FastingForegroundService::class.java).apply {
+                action = FastingForegroundService.ACTION_STOP
+            }
+            val finishPending = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                PendingIntent.getForegroundService(
+                    context,
+                    7003,
+                    finishIntent,
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                )
+            } else {
+                PendingIntent.getService(
+                    context,
+                    7003,
+                    finishIntent,
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                )
+            }
+            views.setOnClickPendingIntent(R.id.widget_finish, finishPending)
+
+            views.setBoolean(R.id.widget_start, "setEnabled", !isActive)
+            views.setBoolean(R.id.widget_finish, "setEnabled", isActive)
+            views.setFloat(R.id.widget_start, "setAlpha", if (isActive) 0.45f else 1f)
+            views.setFloat(R.id.widget_finish, "setAlpha", if (isActive) 1f else 0.45f)
+
+            val launchIntent = context.packageManager.getLaunchIntentForPackage(context.packageName)
+            if (launchIntent != null) {
+                val pendingIntent = PendingIntent.getActivity(
+                    context,
+                    7001,
+                    launchIntent,
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                )
+                views.setOnClickPendingIntent(R.id.widget_root, pendingIntent)
+            }
+
+            appWidgetManager.updateAppWidget(appWidgetId, views)
+        }
+    }
+}
