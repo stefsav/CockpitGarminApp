@@ -3,7 +3,7 @@
     android:id="@+id/widget_root"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:background="#131D33"
+    android:background="@drawable/bg_widget_fasting_tint"
     android:orientation="vertical"
     android:padding="12dp">
 
