@@ -7,7 +7,7 @@
     android:orientation="vertical"
     android:padding="12dp">
 
-    <View
+    <FrameLayout
         android:id="@+id/widget_stage_bar"
         android:layout_width="match_parent"
         android:layout_height="4dp"
@@ -18,8 +18,8 @@
         android:id="@+id/tv_fasting_status"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:maxLines="1"
         android:ellipsize="end"
+        android:maxLines="1"
         android:text="JEÛNE INACTIF"
         android:textColor="#93C5FD"
         android:textSize="11sp"
@@ -30,8 +30,8 @@
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_marginTop="2dp"
-        android:maxLines="1"
         android:ellipsize="end"
+        android:maxLines="1"
         android:text="--h --m"
         android:textColor="#FFFFFF"
         android:textSize="22sp"
@@ -42,8 +42,8 @@
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_marginTop="2dp"
-        android:maxLines="1"
         android:ellipsize="end"
+        android:maxLines="1"
         android:text="Objectif 16h"
         android:textColor="#CBD5E1"
         android:textSize="12sp" />
@@ -67,9 +67,9 @@
             android:textSize="12sp"
             android:textStyle="bold" />
 
-        <View
+        <FrameLayout
             android:layout_width="8dp"
-            android:layout_height="1dp" />
+            android:layout_height="36dp" />
 
         <TextView
             android:id="@+id/widget_finish"
