@@ -7,35 +7,81 @@
     android:orientation="vertical"
     android:padding="12dp">
 
+    <View
+        android:id="@+id/widget_stage_bar"
+        android:layout_width="match_parent"
+        android:layout_height="4dp"
+        android:layout_marginBottom="8dp"
+        android:background="#475569" />
+
     <TextView
         android:id="@+id/tv_fasting_status"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:text="TEST OK"
-        android:textColor="#FFFFFF"
-        android:textSize="14sp" />
+        android:maxLines="1"
+        android:ellipsize="end"
+        android:text="JEÛNE INACTIF"
+        android:textColor="#93C5FD"
+        android:textSize="11sp"
+        android:textStyle="bold" />
 
     <TextView
         android:id="@+id/widget_elapsed"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:visibility="gone" />
+        android:layout_marginTop="2dp"
+        android:maxLines="1"
+        android:ellipsize="end"
+        android:text="--h --m"
+        android:textColor="#FFFFFF"
+        android:textSize="22sp"
+        android:textStyle="bold" />
 
     <TextView
         android:id="@+id/widget_next"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:visibility="gone" />
+        android:layout_marginTop="2dp"
+        android:maxLines="1"
+        android:ellipsize="end"
+        android:text="Objectif 16h"
+        android:textColor="#CBD5E1"
+        android:textSize="12sp" />
 
-    <Button
-        android:id="@+id/widget_start"
-        android:layout_width="wrap_content"
+    <LinearLayout
+        android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:visibility="gone" />
+        android:layout_marginTop="8dp"
+        android:orientation="horizontal">
 
-    <Button
-        android:id="@+id/widget_finish"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:visibility="gone" />
+        <TextView
+            android:id="@+id/widget_start"
+            android:layout_width="0dp"
+            android:layout_height="36dp"
+            android:layout_weight="1"
+            android:background="#FBBF24"
+            android:gravity="center"
+            android:maxLines="1"
+            android:text="Démarrer"
+            android:textColor="#141414"
+            android:textSize="12sp"
+            android:textStyle="bold" />
+
+        <View
+            android:layout_width="8dp"
+            android:layout_height="1dp" />
+
+        <TextView
+            android:id="@+id/widget_finish"
+            android:layout_width="0dp"
+            android:layout_height="36dp"
+            android:layout_weight="1"
+            android:background="#B91C1C"
+            android:gravity="center"
+            android:maxLines="1"
+            android:text="Terminé"
+            android:textColor="#FFFBF2"
+            android:textSize="12sp"
+            android:textStyle="bold" />
+    </LinearLayout>
 </LinearLayout>
