@@ -69,9 +69,9 @@ class FastingWidgetProvider : AppWidgetProvider() {
 
                     val next = COCKPIT_FASTING_MILESTONES.firstOrNull { it.hours !in storage.notifiedHours }
                     val nextText = next?.let {
-                        val remainingMs = (storage.startEpochMs + it.hours * 3600_000L - now).coerceAtLeast(0L)
-                        val remH = remainingMs / 3600_000L
-                        val remM = (remainingMs % 3600_000L) / 60_000L
+                        val remainingMs = (storage.startEpochMs + it.hours * 3_600_000L - now).coerceAtLeast(0L)
+                        val remH = remainingMs / 3_600_000L
+                        val remM = (remainingMs % 3_600_000L) / 60_000L
                         "Palier ${it.hours}h dans ${remH}h${remM.toString().padStart(2, '0')}"
                     } ?: "Tous les paliers atteints"
 
@@ -79,6 +79,9 @@ class FastingWidgetProvider : AppWidgetProvider() {
                     views.setTextColor(R.id.tv_fasting_status, stage.colorInt)
                     views.setTextViewText(R.id.widget_elapsed, elapsed)
                     views.setTextViewText(R.id.widget_next, nextText)
+                    runCatching {
+                        views.setInt(R.id.widget_stage_bar, "setBackgroundColor", stage.colorInt)
+                    }
                 } else {
                     val lastInfo = if (storage.lastDurationMs > 0L) {
                         "Dernier : ${formatFastingDurationCompact(storage.lastDurationMs)}"
@@ -89,6 +92,9 @@ class FastingWidgetProvider : AppWidgetProvider() {
                     views.setTextColor(R.id.tv_fasting_status, 0xFF94A3B8.toInt())
                     views.setTextViewText(R.id.widget_elapsed, "Inactif")
                     views.setTextViewText(R.id.widget_next, lastInfo)
+                    runCatching {
+                        views.setInt(R.id.widget_stage_bar, "setBackgroundColor", 0xFF475569.toInt())
+                    }
                 }
 
                 val startIntent = Intent(context, FastingForegroundService::class.java).apply {
@@ -149,11 +155,13 @@ class FastingWidgetProvider : AppWidgetProvider() {
                 appWidgetManager.updateAppWidget(appWidgetId, views)
             } catch (t: Throwable) {
                 val errMsg = "${t.javaClass.simpleName}: ${t.message ?: "erreur"}"
-                views.setTextViewText(R.id.tv_fasting_status, "DIAG WIDGET")
-                views.setTextColor(R.id.tv_fasting_status, 0xFFF87171.toInt())
-                views.setTextViewText(R.id.widget_elapsed, "Erreur")
-                views.setTextViewText(R.id.widget_next, errMsg.take(120))
-                runCatching { appWidgetManager.updateAppWidget(appWidgetId, views) }
+                runCatching {
+                    views.setTextViewText(R.id.tv_fasting_status, "DIAG WIDGET")
+                    views.setTextColor(R.id.tv_fasting_status, 0xFFF87171.toInt())
+                    views.setTextViewText(R.id.widget_elapsed, "Erreur")
+                    views.setTextViewText(R.id.widget_next, errMsg.take(120))
+                    appWidgetManager.updateAppWidget(appWidgetId, views)
+                }
             }
         }
     }
