@@ -77,9 +77,6 @@ class FastingWidgetProvider : AppWidgetProvider() {
                 views.setTextColor(R.id.tv_fasting_status, stage.colorInt)
                 views.setTextViewText(R.id.widget_elapsed, elapsed)
                 views.setTextViewText(R.id.widget_next, nextText)
-                runCatching {
-                    views.setInt(R.id.widget_stage_bar, "setBackgroundColor", stage.colorInt)
-                }
             } else {
                 val lastInfo = if (storage.lastDurationMs > 0L) {
                     "Dernier : ${formatFastingDurationCompact(storage.lastDurationMs)}"
@@ -90,9 +87,6 @@ class FastingWidgetProvider : AppWidgetProvider() {
                 views.setTextColor(R.id.tv_fasting_status, 0xFF94A3B8.toInt())
                 views.setTextViewText(R.id.widget_elapsed, "Inactif")
                 views.setTextViewText(R.id.widget_next, lastInfo)
-                runCatching {
-                    views.setInt(R.id.widget_stage_bar, "setBackgroundColor", 0xFF475569.toInt())
-                }
             }
 
             val startIntent = Intent(context, FastingForegroundService::class.java).apply {
@@ -136,8 +130,6 @@ class FastingWidgetProvider : AppWidgetProvider() {
             }
             views.setOnClickPendingIntent(R.id.widget_finish, finishPending)
 
-            views.setBoolean(R.id.widget_start, "setEnabled", !isActive)
-            views.setBoolean(R.id.widget_finish, "setEnabled", isActive)
             views.setFloat(R.id.widget_start, "setAlpha", if (isActive) 0.45f else 1f)
             views.setFloat(R.id.widget_finish, "setAlpha", if (isActive) 1f else 0.45f)
 
