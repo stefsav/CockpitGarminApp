@@ -1,8 +1,17 @@
 package com.cockpit.garmin.fasting
 
 import android.content.Context
+import org.json.JSONArray
+import org.json.JSONObject
 
 data class FastingMilestone(val hours: Int, val label: String)
+
+data class FastingSessionRecord(
+    val startEpochMs: Long,
+    val endEpochMs: Long
+) {
+    val durationMs: Long get() = (endEpochMs - startEpochMs).coerceAtLeast(0L)
+}
 
 val COCKPIT_FASTING_MILESTONES = listOf(
     FastingMilestone(12, "Bascule glycémique"),
@@ -42,12 +51,47 @@ class FastingStorage(context: Context) {
         get() = prefs.getLong("last_duration_ms", 0L)
         set(value) = prefs.edit().putLong("last_duration_ms", value).apply()
 
+    fun getCompletedSessions(limit: Int = 60): List<FastingSessionRecord> {
+        val raw = prefs.getString("history_json", null) ?: return emptyList()
+        return runCatching {
+            val arr = JSONArray(raw)
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val obj = arr.optJSONObject(i) ?: continue
+                    val start = obj.optLong("startEpochMs", 0L)
+                    val end = obj.optLong("endEpochMs", 0L)
+                    if (start > 0L && end >= start) {
+                        add(FastingSessionRecord(start, end))
+                    }
+                }
+            }
+                .sortedByDescending { it.endEpochMs }
+                .take(limit)
+        }.getOrElse { emptyList() }
+    }
+
     fun recordCompletedSession(startMs: Long, endMs: Long = System.currentTimeMillis()) {
-        if (startMs > 0L && endMs >= startMs) {
-            lastStartEpochMs = startMs
-            lastEndEpochMs = endMs
-            lastDurationMs = endMs - startMs
+        if (startMs <= 0L || endMs < startMs) return
+
+        lastStartEpochMs = startMs
+        lastEndEpochMs = endMs
+        lastDurationMs = endMs - startMs
+
+        val updated = (listOf(FastingSessionRecord(startMs, endMs)) + getCompletedSessions(limit = 120))
+            .distinctBy { "${it.startEpochMs}_${it.endEpochMs}" }
+            .sortedByDescending { it.endEpochMs }
+            .take(100)
+
+        val arr = JSONArray()
+        for (item in updated) {
+            arr.put(
+                JSONObject().apply {
+                    put("startEpochMs", item.startEpochMs)
+                    put("endEpochMs", item.endEpochMs)
+                }
+            )
         }
+        prefs.edit().putString("history_json", arr.toString()).apply()
     }
 
     fun reset() {
