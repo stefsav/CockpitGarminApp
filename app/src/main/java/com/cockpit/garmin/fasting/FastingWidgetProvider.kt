@@ -5,8 +5,6 @@ import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
-import android.content.Intent
-import android.os.Build
 import android.widget.RemoteViews
 import com.cockpit.garmin.R
 
@@ -99,50 +97,6 @@ class FastingWidgetProvider : AppWidgetProvider() {
                         views.setInt(R.id.widget_root, "setBackgroundColor", 0xFF131D33.toInt())
                     }
                 }
-
-                val startIntent = Intent(context, FastingForegroundService::class.java).apply {
-                    action = FastingForegroundService.ACTION_START
-                    putExtra(FastingForegroundService.EXTRA_START_EPOCH_MS, System.currentTimeMillis())
-                }
-                val startPending = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    PendingIntent.getForegroundService(
-                        context,
-                        7002,
-                        startIntent,
-                        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-                    )
-                } else {
-                    PendingIntent.getService(
-                        context,
-                        7002,
-                        startIntent,
-                        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-                    )
-                }
-                views.setOnClickPendingIntent(R.id.widget_start, startPending)
-
-                val finishIntent = Intent(context, FastingForegroundService::class.java).apply {
-                    action = FastingForegroundService.ACTION_STOP
-                }
-                val finishPending = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    PendingIntent.getForegroundService(
-                        context,
-                        7003,
-                        finishIntent,
-                        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-                    )
-                } else {
-                    PendingIntent.getService(
-                        context,
-                        7003,
-                        finishIntent,
-                        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-                    )
-                }
-                views.setOnClickPendingIntent(R.id.widget_finish, finishPending)
-
-                views.setFloat(R.id.widget_start, "setAlpha", if (isActive) 0.45f else 1f)
-                views.setFloat(R.id.widget_finish, "setAlpha", if (isActive) 1f else 0.45f)
 
                 val launchIntent = context.packageManager.getLaunchIntentForPackage(context.packageName)
                 if (launchIntent != null) {
