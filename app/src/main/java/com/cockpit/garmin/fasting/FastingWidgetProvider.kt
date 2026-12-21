@@ -24,21 +24,20 @@ class FastingWidgetProvider : AppWidgetProvider() {
 
     companion object {
         private data class StageVisual(
-    val label: String,
-    val accentColorInt: Int,
-    val cardBgColorInt: Int
-)
+            val label: String,
+            val accentColorInt: Int,
+            val cardBgColorInt: Int
+        )
 
-private fun resolveStageVisual(elapsedHours: Double): StageVisual = when {
-    elapsedHours >= 72.0 -> StageVisual("72H+ • ADAPTATION", 0xFF2DD4BF.toInt(), 0xFF0B2E2C.toInt())
-    elapsedHours >= 48.0 -> StageVisual("48–72H • CÉTOSE PROLONGÉE", 0xFFF87171.toInt(), 0xFF331316.toInt())
-    elapsedHours >= 24.0 -> StageVisual("24–48H • CÉTOSE SIGNIF.", 0xFF818CF8.toInt(), 0xFF191C3B.toInt())
-    elapsedHours >= 18.0 -> StageVisual("18–24H • CÉTOSE", 0xFFC084FC.toInt(), 0xFF2A143B.toInt())
-    elapsedHours >= 16.0 -> StageVisual("16–18H • AUTOPHAGIE", 0xFFFBBF24.toInt(), 0xFF332309.toInt())
-    elapsedHours >= 12.0 -> StageVisual("12–16H • LIPOLYSE", 0xFF34D399.toInt(), 0xFF0C2E22.toInt())
-    else -> StageVisual("0–12H • DIGESTION", 0xFF60A5FA.toInt(), 0xFF10233F.toInt())
-}
-
+        private fun resolveStageVisual(elapsedHours: Double): StageVisual = when {
+            elapsedHours >= 72.0 -> StageVisual("72H+ • ADAPTATION", 0xFF2DD4BF.toInt(), 0xFF0B2E2C.toInt())
+            elapsedHours >= 48.0 -> StageVisual("48–72H • CÉTOSE PROLONGÉE", 0xFFF87171.toInt(), 0xFF331316.toInt())
+            elapsedHours >= 24.0 -> StageVisual("24–48H • CÉTOSE SIGNIF.", 0xFF818CF8.toInt(), 0xFF191C3B.toInt())
+            elapsedHours >= 18.0 -> StageVisual("18–24H • CÉTOSE", 0xFFC084FC.toInt(), 0xFF2A143B.toInt())
+            elapsedHours >= 16.0 -> StageVisual("16–18H • AUTOPHAGIE", 0xFFFBBF24.toInt(), 0xFF332309.toInt())
+            elapsedHours >= 12.0 -> StageVisual("12–16H • LIPOLYSE", 0xFF34D399.toInt(), 0xFF0C2E22.toInt())
+            else -> StageVisual("0–12H • DIGESTION", 0xFF60A5FA.toInt(), 0xFF10233F.toInt())
+        }
 
         fun updateAllWidgets(context: Context) {
             val manager = AppWidgetManager.getInstance(context)
@@ -78,11 +77,12 @@ private fun resolveStageVisual(elapsedHours: Double): StageVisual = when {
                     } ?: "Tous les paliers atteints"
 
                     views.setTextViewText(R.id.tv_fasting_status, "JEÛNE ACTIF • ${stage.label}")
-                    views.setTextColor(R.id.tv_fasting_status, stage.colorInt)
+                    views.setTextColor(R.id.tv_fasting_status, stage.accentColorInt)
                     views.setTextViewText(R.id.widget_elapsed, elapsed)
                     views.setTextViewText(R.id.widget_next, nextText)
                     runCatching {
-                        views.setInt(R.id.widget_stage_bar, "setBackgroundColor", stage.colorInt)
+                        views.setInt(R.id.widget_stage_bar, "setBackgroundColor", stage.accentColorInt)
+                        views.setInt(R.id.widget_root, "setBackgroundColor", stage.cardBgColorInt)
                     }
                 } else {
                     val lastInfo = if (storage.lastDurationMs > 0L) {
@@ -96,6 +96,7 @@ private fun resolveStageVisual(elapsedHours: Double): StageVisual = when {
                     views.setTextViewText(R.id.widget_next, lastInfo)
                     runCatching {
                         views.setInt(R.id.widget_stage_bar, "setBackgroundColor", 0xFF475569.toInt())
+                        views.setInt(R.id.widget_root, "setBackgroundColor", 0xFF131D33.toInt())
                     }
                 }
 
