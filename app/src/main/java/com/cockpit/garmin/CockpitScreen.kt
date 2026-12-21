@@ -436,10 +436,16 @@ private fun syncFastingStateToWidgetStorage(context: Context, state: FastingPers
         storage.reset()
     }
 
-    val lastRec = state.history.firstOrNull()
-    if (lastRec != null && lastRec.endEpochMs >= lastRec.startEpochMs) {
-        if (storage.lastEndEpochMs < lastRec.endEpochMs) {
-            storage.recordCompletedSession(lastRec.startEpochMs, lastRec.endEpochMs)
+    val fromStorage = storage.getCompletedSessions(limit = 30).map {
+        FastingSessionRecord(startEpochMs = it.startEpochMs, endEpochMs = it.endEpochMs)
+    }
+    if (fromStorage.isNotEmpty()) {
+        val merged = (state.history + fromStorage)
+            .distinctBy { "${it.startEpochMs}_${it.endEpochMs}" }
+            .sortedByDescending { it.endEpochMs }
+            .take(15)
+        if (merged != state.history) {
+            saveFastingState(context, state.copy(history = merged))
         }
     }
 
@@ -2682,7 +2688,14 @@ private fun StoryShareCard(
     var shareStatus by remember { mutableStateOf<String?>(null) }
 
     val fastingState = remember(context) { loadFastingState(context) }
-    val nowEpochMs = remember { System.currentTimeMillis() }
+        var nowEpochMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            nowEpochMs = System.currentTimeMillis()
+            delay(15_000L)
+        }
+    }
+
     val lines = remember(selectedPeriod, health, activities, disciplines, fastingState, nowEpochMs, palette) {
         buildStoryLinesForPeriod(
             period = selectedPeriod,
