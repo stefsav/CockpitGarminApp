@@ -460,11 +460,14 @@ private data class WeekDayFastingCell(
 
 private fun computeAlignedWeekDayCells(
     state: FastingPersistedState,
-    nowEpochMs: Long
+    nowEpochMs: Long,
+    weekOffset: Int = 0
 ): List<WeekDayFastingCell> {
     val zone = ZoneId.systemDefault()
     val today = Instant.ofEpochMilli(nowEpochMs).atZone(zone).toLocalDate()
-    val weekStart = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+    val weekStart = today
+        .with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+        .plusWeeks(weekOffset.toLong())
     val letters = listOf("L", "M", "M", "J", "V", "S", "D")
     val totalsByDay = LongArray(7) { 0L }
 
@@ -494,6 +497,7 @@ private fun computeAlignedWeekDayCells(
         WeekDayFastingCell(shortLetter = letter, durationMs = totalsByDay[idx])
     }
 }
+
 
 private fun computeTodayFastingSummary(
     state: FastingPersistedState,
@@ -1627,6 +1631,19 @@ private fun IntermittentFastingPage(
     } else {
         0L
     }
+        val prevWeekDayCells = remember(fastingState, nowEpochMs) {
+        computeAlignedWeekDayCells(fastingState, nowEpochMs, weekOffset = -1)
+    }
+    val prevWeekTotalMs = remember(prevWeekDayCells) {
+        prevWeekDayCells.sumOf { it.durationMs }
+    }
+    val prevActiveDays = prevWeekDayCells.filter { it.durationMs > 0L }
+    val prevAvgMs = if (prevActiveDays.isNotEmpty()) {
+        prevWeekTotalMs / prevActiveDays.size
+    } else {
+        0L
+    }
+    val twoWeeksTotalMs = weekTotalMs + prevWeekTotalMs
 
     Column(
         modifier = modifier.fillMaxWidth(),
@@ -1847,7 +1864,7 @@ private fun IntermittentFastingPage(
             }
         }
 
-        StyledSurfaceCard(
+                StyledSurfaceCard(
             modifier = Modifier.fillMaxWidth(),
             border = BorderStroke(1.5.dp, palette.borderColor),
             solidColor = palette.subCardBg,
@@ -1865,19 +1882,157 @@ private fun IntermittentFastingPage(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     SectionBadgePill(
-                        text = "SEMAINE EN COURS",
+                        text = "2 DERNIÈRES SEMAINES",
                         accentColor = palette.accentBlue,
                         bodyFontFamily = titleFontFamily,
                         icon = Icons.Rounded.DateRange
                     )
                     Text(
-                        text = "Total : ${formatDurationHoursMinutes(weekTotalMs)}",
+                        text = "Total : ${formatDurationHoursMinutes(twoWeeksTotalMs)}",
                         style = MaterialTheme.typography.labelSmall,
                         fontFamily = bodyFontFamily,
                         fontWeight = FontWeight.ExtraBold,
                         color = palette.accentRed,
                         maxLines = 1,
                         softWrap = false
+                    )
+                }
+
+                // --- Semaine précédente (S-1) ---
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Semaine précédente",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontFamily = bodyFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        color = palette.textMuted
+                    )
+                    Text(
+                        text = formatDurationHoursMinutes(prevWeekTotalMs),
+                        style = MaterialTheme.typography.labelSmall,
+                        fontFamily = bodyFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        color = palette.textPrimary
+                    )
+                }
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(palette.deepSubCardBg)
+                        .padding(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        prevWeekDayCells.forEach { cell ->
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(Color(0xFFFBBF24).copy(alpha = 0.72f))
+                                    .padding(vertical = 4.dp)
+                            ) {
+                                Text(
+                                    text = cell.shortLetter,
+                                    fontSize = 10.sp,
+                                    fontFamily = bodyFontFamily,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = Color(0xFF141414),
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
+                        }
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(palette.accentRed.copy(alpha = 0.8f))
+                                .padding(vertical = 4.dp)
+                        ) {
+                            Text(
+                                text = "MOY",
+                                fontSize = 10.sp,
+                                fontFamily = bodyFontFamily,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = Color(0xFFFFFBF2),
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        prevWeekDayCells.forEach { cell ->
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(vertical = 4.dp)
+                            ) {
+                                Text(
+                                    text = if (cell.durationMs > 0L) formatDurationHoursMinutes(cell.durationMs) else "-",
+                                    fontSize = 9.sp,
+                                    fontFamily = bodyFontFamily,
+                                    fontWeight = if (cell.durationMs > 0L) FontWeight.Bold else FontWeight.Normal,
+                                    color = if (cell.durationMs > 0L) palette.textPrimary else palette.textMuted,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
+                        }
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(vertical = 4.dp)
+                        ) {
+                            Text(
+                                text = if (prevAvgMs > 0L) formatDurationHoursMinutes(prevAvgMs) else "-",
+                                fontSize = 9.sp,
+                                fontFamily = bodyFontFamily,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = palette.accentGreen,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                    }
+                }
+
+                // --- Semaine en cours (S) ---
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Semaine en cours",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontFamily = bodyFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        color = palette.textMuted
+                    )
+                    Text(
+                        text = formatDurationHoursMinutes(weekTotalMs),
+                        style = MaterialTheme.typography.labelSmall,
+                        fontFamily = bodyFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        color = palette.textPrimary
                     )
                 }
 
@@ -1976,6 +2131,7 @@ private fun IntermittentFastingPage(
                 }
             }
         }
+
 
         if (fastingState.history.isNotEmpty()) {
             StyledSurfaceCard(
