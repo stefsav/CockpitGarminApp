@@ -6,6 +6,7 @@ import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.graphics.PorterDuff
 import android.os.Build
 import android.widget.RemoteViews
 import com.cockpit.garmin.R
@@ -23,6 +24,21 @@ class FastingWidgetProvider : AppWidgetProvider() {
     }
 
     companion object {
+        private data class StageVisual(
+            val label: String,
+            val colorInt: Int
+        )
+
+        private fun resolveStageVisual(elapsedHours: Double): StageVisual = when {
+            elapsedHours >= 72.0 -> StageVisual("72H+ • ADAPTATION", 0xFF2DD4BF.toInt())
+            elapsedHours >= 48.0 -> StageVisual("48–72H • CÉTOSE PROLONGÉE", 0xFFF87171.toInt())
+            elapsedHours >= 24.0 -> StageVisual("24–48H • CÉTOSE SIGNIF.", 0xFF818CF8.toInt())
+            elapsedHours >= 18.0 -> StageVisual("18–24H • CÉTOSE", 0xFFC084FC.toInt())
+            elapsedHours >= 16.0 -> StageVisual("16–18H • AUTOPHAGIE", 0xFFFBBF24.toInt())
+            elapsedHours >= 12.0 -> StageVisual("12–16H • LIPOLYSE", 0xFF34D399.toInt())
+            else -> StageVisual("0–12H • DIGESTION", 0xFF60A5FA.toInt())
+        }
+
         fun updateAllWidgets(context: Context) {
             val manager = AppWidgetManager.getInstance(context)
             val component = ComponentName(context, FastingWidgetProvider::class.java)
@@ -45,7 +61,11 @@ class FastingWidgetProvider : AppWidgetProvider() {
 
             if (isActive) {
                 val now = System.currentTimeMillis()
+                val elapsedMs = (now - storage.startEpochMs).coerceAtLeast(0L)
+                val elapsedHours = elapsedMs / 3_600_000.0
+                val stage = resolveStageVisual(elapsedHours)
                 val elapsed = formatFastingElapsed(storage.startEpochMs, now)
+
                 val next = COCKPIT_FASTING_MILESTONES.firstOrNull { it.hours !in storage.notifiedHours }
                 val nextText = next?.let {
                     val remainingMs = (storage.startEpochMs + it.hours * 3600_000L - now).coerceAtLeast(0L)
@@ -54,9 +74,14 @@ class FastingWidgetProvider : AppWidgetProvider() {
                     "Palier ${it.hours}h dans ${remH}h${remM.toString().padStart(2, '0')}"
                 } ?: "Tous les paliers atteints"
 
-                views.setTextViewText(R.id.tv_fasting_status, "JEÛNE ACTIF")
+                views.setTextViewText(R.id.tv_fasting_status, "JEÛNE ACTIF • ${stage.label}")
+                views.setTextColor(R.id.tv_fasting_status, stage.colorInt)
                 views.setTextViewText(R.id.widget_elapsed, elapsed)
                 views.setTextViewText(R.id.widget_next, nextText)
+                runCatching {
+                    views.setInt(R.id.widget_stage_bar, "setColorFilter", stage.colorInt)
+                    views.setInt(R.id.widget_stage_bar, "setPorterDuffMode", PorterDuff.Mode.SRC_IN.ordinal)
+                }
             } else {
                 val lastInfo = if (storage.lastDurationMs > 0L) {
                     "Dernier : ${formatFastingDurationCompact(storage.lastDurationMs)}"
@@ -64,8 +89,12 @@ class FastingWidgetProvider : AppWidgetProvider() {
                     "Prêt à démarrer"
                 }
                 views.setTextViewText(R.id.tv_fasting_status, "JEÛNE INACTIF")
+                views.setTextColor(R.id.tv_fasting_status, 0xFF94A3B8.toInt())
                 views.setTextViewText(R.id.widget_elapsed, "Inactif")
                 views.setTextViewText(R.id.widget_next, lastInfo)
+                runCatching {
+                    views.setInt(R.id.widget_stage_bar, "setColorFilter", 0xFF475569.toInt())
+                }
             }
 
             val startIntent = Intent(context, FastingForegroundService::class.java).apply {
@@ -77,55 +106,4 @@ class FastingWidgetProvider : AppWidgetProvider() {
                     context,
                     7002,
                     startIntent,
-                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-                )
-            } else {
-                PendingIntent.getService(
-                    context,
-                    7002,
-                    startIntent,
-                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-                )
-            }
-            views.setOnClickPendingIntent(R.id.widget_start, startPending)
-
-            val finishIntent = Intent(context, FastingForegroundService::class.java).apply {
-                action = FastingForegroundService.ACTION_STOP
-            }
-            val finishPending = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                PendingIntent.getForegroundService(
-                    context,
-                    7003,
-                    finishIntent,
-                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-                )
-            } else {
-                PendingIntent.getService(
-                    context,
-                    7003,
-                    finishIntent,
-                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-                )
-            }
-            views.setOnClickPendingIntent(R.id.widget_finish, finishPending)
-
-            views.setBoolean(R.id.widget_start, "setEnabled", !isActive)
-            views.setBoolean(R.id.widget_finish, "setEnabled", isActive)
-            views.setFloat(R.id.widget_start, "setAlpha", if (isActive) 0.45f else 1f)
-            views.setFloat(R.id.widget_finish, "setAlpha", if (isActive) 1f else 0.45f)
-
-            val launchIntent = context.packageManager.getLaunchIntentForPackage(context.packageName)
-            if (launchIntent != null) {
-                val pendingIntent = PendingIntent.getActivity(
-                    context,
-                    7001,
-                    launchIntent,
-                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-                )
-                views.setOnClickPendingIntent(R.id.widget_root, pendingIntent)
-            }
-
-            appWidgetManager.updateAppWidget(appWidgetId, views)
-        }
-    }
-}
+                    Pending
