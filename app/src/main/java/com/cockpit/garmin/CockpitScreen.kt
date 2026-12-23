@@ -2739,6 +2739,13 @@ private fun DerniereActiviteSubBox(
                     latest.caloriesKcal.trim()
                         .takeIf { it.isNotBlank() && it != "0" }
                         ?.let { add("$it kcal") }
+                        latest.caloriesKcal.trim()
+                        .takeIf { it.isNotBlank() && it != "0" }
+                        ?.let { add("$it kcal") }
+                    latest.tonnageKg.trim()
+                        .takeIf { it.isNotBlank() && it != "0" && it != "0.0" && it != "0,0" }
+                        ?.let { add(if (it.endsWith("kg", ignoreCase = true)) it else "$it kg") }
+
                 }
                 if (detailParts.isNotEmpty()) {
                     Text(
