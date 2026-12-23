@@ -75,4 +75,12 @@ dependencies {
     // Stockage chiffré du PAT GitHub
     implementation("androidx.security:security-crypto:1.1.0-alpha06")
 
+    // Client HTTP pour l'API GitHub
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
+
+    // Chiffrement sealed box (libsodium Android)
+    implementation("com.goterl:lazysodium-android:5.1.0@aar")
+    implementation("net.java.dev.jna:jna:5.14.0@aar")
+
+
 }
