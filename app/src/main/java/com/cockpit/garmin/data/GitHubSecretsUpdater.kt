@@ -1,5 +1,8 @@
 package com.cockpit.garmin.data
 
+import com.goterl.lazysodium.LazySodiumAndroid
+import com.goterl.lazysodium.SodiumAndroid
+import com.goterl.lazysodium.interfaces.Box
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -11,6 +14,10 @@ import java.util.Base64
 class GitHubSecretsUpdater(
     private val tokenStore: GitHubTokenStore
 ) {
+    private val lazySodium by lazy {
+        LazySodiumAndroid(SodiumAndroid())
+    }
+
     suspend fun updateGarminTokenSecret(
         repos: List<String>,
         secretName: String,
@@ -88,9 +95,18 @@ class GitHubSecretsUpdater(
 
     private fun sealSecretForGitHub(publicKeyBase64: String, secretValue: String): String {
         val pubKeyBytes = Base64.getDecoder().decode(publicKeyBase64.trim())
-        // TODO: brancher ici le chiffrement libsodium sealed box (Curve25519 + XSalsa20-Poly1305)
-        // selon la librairie présente dans ton app/build.gradle.kts.
-        val _unused = secretValue.toByteArray(StandardCharsets.UTF_8)
-        error("Chiffrement libsodium sealed box à brancher (clé ${pubKeyBytes.size} octets)")
+        val messageBytes = secretValue.toByteArray(StandardCharsets.UTF_8)
+        val cipherBytes = ByteArray(messageBytes.size + Box.SEALBYTES)
+
+        val ok = lazySodium.cryptoBoxSeal(
+            cipherBytes,
+            messageBytes,
+            messageBytes.size.toLong(),
+            pubKeyBytes
+        )
+        if (!ok) {
+            error("Échec du chiffrement libsodium cryptoBoxSeal")
+        }
+        return Base64.getEncoder().encodeToString(cipherBytes)
     }
 }
