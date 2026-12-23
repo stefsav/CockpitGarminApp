@@ -16,6 +16,8 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.cockpit.garmin.data.GitHubSecretsUpdater
+import com.cockpit.garmin.data.GitHubTokenStore
 import com.cockpit.garmin.fasting.FastingForegroundService
 import com.cockpit.garmin.fasting.FastingStorage
 import com.cockpit.garmin.fasting.formatFastingElapsed
@@ -35,6 +37,9 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
 
     private val repository = CockpitRepository(application.applicationContext)
     private val fastingStorage = FastingStorage(application.applicationContext)
+
+    val githubTokenStore = GitHubTokenStore(application.applicationContext)
+    val githubSecretsUpdater = GitHubSecretsUpdater(githubTokenStore)
 
     private val _garminTraces = MutableStateFlow(repository.loadCachedGarminTraces())
     val garminTraces = _garminTraces.asStateFlow()
@@ -213,7 +218,9 @@ class MainActivity : ComponentActivity() {
                     currentViewModel = vm
                     CockpitScreen(
                         viewModel = vm,
-                        endpointUrl = endpointUrl
+                        endpointUrl = endpointUrl,
+                        githubTokenStore = vm.githubTokenStore,
+                        githubSecretsUpdater = vm.githubSecretsUpdater
                     )
                 }
             }
