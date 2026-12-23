@@ -2729,6 +2729,8 @@ private fun DerniereActiviteSubBox(
                 )
 
                 val cleanPace = latest.pace.trim().removeSuffix("/km").trim()
+                val cleanTonnage = latest.tonnageKg.trim().replace(",", ".")
+                val tonnageValue = cleanTonnage.toDoubleOrNull()
                 val detailParts = buildList {
                     latest.date.trim().takeIf { it.isNotBlank() }?.let { add(it) }
                     latest.distanceKm.trim()
@@ -2739,14 +2741,11 @@ private fun DerniereActiviteSubBox(
                     latest.caloriesKcal.trim()
                         .takeIf { it.isNotBlank() && it != "0" }
                         ?.let { add("$it kcal") }
-                        latest.caloriesKcal.trim()
-                        .takeIf { it.isNotBlank() && it != "0" }
-                        ?.let { add("$it kcal") }
-                    latest.tonnageKg.trim()
-                        .takeIf { it.isNotBlank() && it != "0" && it != "0.0" && it != "0,0" }
-                        ?.let { add(if (it.endsWith("kg", ignoreCase = true)) it else "$it kg") }
-
+                    if (tonnageValue != null && tonnageValue > 0.0) {
+                        add(if (cleanTonnage.endsWith("kg", ignoreCase = true)) cleanTonnage else "${latest.tonnageKg.trim()} kg")
+                    }
                 }
+
                 if (detailParts.isNotEmpty()) {
                     Text(
                         text = detailParts.joinToString(" • "),
