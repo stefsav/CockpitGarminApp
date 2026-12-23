@@ -590,20 +590,25 @@ private fun mergeGarminOfficialRaces(
     garminRaces: List<ActivityItem>
 ): List<OfficialRace> {
     val byId = existingRaces.associateBy { it.id }.toMutableMap()
-    val byTitleDate = existingRaces.associateBy {
-        "${it.name.trim().lowercase(Locale.FRANCE)}|${it.dateLabel.trim().lowercase(Locale.FRANCE)}"
-    }.toMutableMap()
+    val byTitleDate = mutableMapOf<String, OfficialRace>()
+    for (race in existingRaces) {
+        val key = "${race.name.trim().lowercase(Locale.FRANCE)}|${race.dateLabel.trim().lowercase(Locale.FRANCE)}"
+        byTitleDate.putIfAbsent(key, race)
+    }
 
     for (act in garminRaces) {
         val titleDateKey = "${act.title.trim().lowercase(Locale.FRANCE)}|${act.date.trim().lowercase(Locale.FRANCE)}"
         val matched = byTitleDate[titleDateKey]
         val distanceFormatted = act.distanceKm
-            .takeIf { it.isNotBlank() && it != "0,00" }
-            ?.let { "$it km" }
+            .trim()
+            .takeIf { it.isNotBlank() && it != "0,00" && it != "0.00" }
+            ?.let { if (it.endsWith("km")) it else "$it km" }
             .orEmpty()
+
+        val cleanPace = act.pace.trim().removeSuffix("/km").trim()
         val timeInfo = listOfNotNull(
-            act.durationSec.takeIf { it.isNotBlank() },
-            act.pace.takeIf { it.isNotBlank() }?.let { "$it/km" }
+            act.durationSec.trim().takeIf { it.isNotBlank() },
+            cleanPace.takeIf { it.isNotBlank() }?.let { "$it/km" }
         ).joinToString(" • ")
 
         if (matched != null) {
@@ -629,11 +634,12 @@ private fun mergeGarminOfficialRaces(
                 notes = ""
             )
             byId[newId] = created
-            byTitleDate[titleDateKey] = created
+            byTitleDate.putIfAbsent(titleDateKey, created)
         }
     }
     return byId.values.toList()
 }
+
 
 private fun computeMoonPhaseForDate(date: LocalDate = LocalDate.now()): MoonPhaseInfo {
     val synodicMonth = 29.53058867
