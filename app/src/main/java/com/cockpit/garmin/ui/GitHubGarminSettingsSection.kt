@@ -1,8 +1,6 @@
 package com.cockpit.garmin.ui
 
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -33,7 +31,6 @@ fun GitHubGarminSettingsSection(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .verticalScroll(rememberScrollState())
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
@@ -97,15 +94,15 @@ fun GitHubGarminSettingsSection(
                 isUpdating = true
                 statusLines = listOf("Chiffrement et envoi en cours...")
                 scope.launch {
-                    val results = secretsUpdater.updateGarminTokenSecret(
+                    val results: Map<String, Result<Unit>> = secretsUpdater.updateGarminTokenSecret(
                         repos = repos,
                         secretName = "GARMIN_DI_TOKEN_JSON",
                         secretValue = rawJson
                     )
-                    val lines = results.map { (repo, res) ->
+                    val lines = results.entries.map { (repo, res) ->
                         res.fold(
                             onSuccess = { "$repo : OK (secret mis à jour)" },
-                            onFailure = { "$repo : ERREUR (${it.message})" }
+                            onFailure = { err -> "$repo : ERREUR (${err.message})" }
                         )
                     }
                     statusLines = lines
