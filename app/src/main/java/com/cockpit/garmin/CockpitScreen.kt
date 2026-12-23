@@ -169,6 +169,9 @@ import kotlin.math.tan
 import com.cockpit.garmin.fasting.FastingForegroundService
 import com.cockpit.garmin.fasting.FastingStorage
 import com.cockpit.garmin.fasting.FastingWidgetProvider
+import com.cockpit.garmin.data.GitHubSecretsUpdater
+import com.cockpit.garmin.data.GitHubTokenStore
+
 
 
 private const val GARMIN_BASE_CALORIES_KCAL = 2196
@@ -3581,6 +3584,16 @@ private suspend fun fetchMapOverlayForTrace(
             tiles = tiles
         )
     }
+
+@Composable
+fun CockpitScreen(
+    viewModel: CockpitViewModel,
+    endpointUrl: String,
+    autoRefreshMinutes: Long = 15L,
+    githubTokenStore: GitHubTokenStore? = null,
+    githubSecretsUpdater: GitHubSecretsUpdater? = null,
+    modifier: Modifier = Modifier
+)
 
 @Composable
 private fun TraceMapCard(
