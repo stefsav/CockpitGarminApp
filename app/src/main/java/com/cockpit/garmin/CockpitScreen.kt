@@ -611,7 +611,14 @@ private fun mergeGarminOfficialRaces(
             cleanPace.takeIf { it.isNotBlank() }?.let { "$it/km" }
         ).joinToString(" • ")
 
+                
                 if (matched != null) {
+                    // ...
+                } else {
+                    val newId = buildOfficialRaceKey(act)
+                    // ...
+                }
+
             val mergedTargetTime = when {
                 matched.targetTime.isBlank() -> timeInfo
                 timeInfo.contains("•") && !matched.targetTime.contains("•") -> timeInfo
