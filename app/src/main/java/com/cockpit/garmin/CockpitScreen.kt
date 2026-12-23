@@ -611,14 +611,7 @@ private fun mergeGarminOfficialRaces(
             cleanPace.takeIf { it.isNotBlank() }?.let { "$it/km" }
         ).joinToString(" • ")
 
-                
-                if (matched != null) {
-                    // ...
-                } else {
-                    val newId = buildOfficialRaceKey(act)
-                    // ...
-                }
-
+        if (matched != null) {
             val mergedTargetTime = when {
                 matched.targetTime.isBlank() -> timeInfo
                 timeInfo.contains("•") && !matched.targetTime.contains("•") -> timeInfo
@@ -632,8 +625,6 @@ private fun mergeGarminOfficialRaces(
             )
             byId[updated.id] = updated
             byTitleDate[titleDateKey] = updated
-        }
-
         } else {
             val newId = buildOfficialRaceKey(act)
             val created = OfficialRace(
@@ -653,8 +644,6 @@ private fun mergeGarminOfficialRaces(
     }
     return byId.values.toList()
 }
-
-
 private fun computeMoonPhaseForDate(date: LocalDate = LocalDate.now()): MoonPhaseInfo {
     val synodicMonth = 29.53058867
     val julianDay = date.toEpochDay() + 2440587.5 + 0.5
@@ -993,6 +982,7 @@ private fun SectionBadgePill(
         }
     }
 }
+
 private fun DrawScope.drawFastingDialFaceCanvas(
     center: Offset,
     dialRadius: Float,
@@ -2712,16 +2702,61 @@ private fun SketchDisciplineCard(discipline: DisciplineSummary, trace: Disciplin
 }
 
 @Composable
-private fun DerniereActiviteSubBox(latest: ActivityItem?, trace: DisciplineTraceData?, routeColor: Color, palette: CockpitPalette, titleFontFamily: FontFamily, bodyFontFamily: FontFamily, modifier: Modifier = Modifier) {
-    StyledSurfaceCard(modifier = modifier.fillMaxWidth(), border = BorderStroke(1.5.dp, palette.borderColor), solidColor = palette.subCardBg, gradient = palette.subCardGradient) {
+private fun DerniereActiviteSubBox(
+    latest: ActivityItem?,
+    trace: DisciplineTraceData?,
+    routeColor: Color,
+    palette: CockpitPalette,
+    titleFontFamily: FontFamily,
+    bodyFontFamily: FontFamily,
+    modifier: Modifier = Modifier
+) {
+    StyledSurfaceCard(
+        modifier = modifier.fillMaxWidth(),
+        border = BorderStroke(1.5.dp, palette.borderColor),
+        solidColor = palette.subCardBg,
+        gradient = palette.subCardGradient
+    ) {
         Column(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             SectionBadgePill("Dernière Activité", palette.accentBlue, titleFontFamily)
             if (latest != null) {
-                Text(latest.title, style = MaterialTheme.typography.bodyMedium, fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = palette.textPrimary)
+                Text(
+                    text = latest.title,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontFamily = bodyFontFamily,
+                    fontWeight = FontWeight.Bold,
+                    color = palette.textPrimary
+                )
+
+                val cleanPace = latest.pace.trim().removeSuffix("/km").trim()
+                val detailParts = buildList {
+                    latest.date.trim().takeIf { it.isNotBlank() }?.let { add(it) }
+                    latest.distanceKm.trim()
+                        .takeIf { it.isNotBlank() && it != "0" && it != "0.0" && it != "0,00" && it != "0.00" }
+                        ?.let { add(if (it.endsWith("km")) it else "$it km") }
+                    latest.durationSec.trim().takeIf { it.isNotBlank() }?.let { add(it) }
+                    cleanPace.takeIf { it.isNotBlank() }?.let { add("$it/km") }
+                    latest.caloriesKcal.trim()
+                        .takeIf { it.isNotBlank() && it != "0" }
+                        ?.let { add("$it kcal") }
+                }
+                if (detailParts.isNotEmpty()) {
+                    Text(
+                        text = detailParts.joinToString(" • "),
+                        style = MaterialTheme.typography.bodySmall,
+                        fontFamily = bodyFontFamily,
+                        color = palette.textSecondary
+                    )
+                }
+
                 val (p, s) = inferMusclesFromTitle(latest.title, latest.primaryMuscles, latest.secondaryMuscles)
-                if (p.isNotBlank() || s.isNotBlank()) MuscleMapCard(p, s, palette, titleFontFamily, bodyFontFamily, title = latest.title)
+                if (p.isNotBlank() || s.isNotBlank()) {
+                    MuscleMapCard(p, s, palette, titleFontFamily, bodyFontFamily, title = latest.title)
+                }
             }
-            if (trace != null && trace.points.size >= 2) TraceMapCard(trace, routeColor, palette, bodyFontFamily)
+            if (trace != null && trace.points.size >= 2) {
+                TraceMapCard(trace, routeColor, palette, bodyFontFamily)
+            }
         }
     }
 }
