@@ -71,4 +71,8 @@ dependencies {
     // Coil pour afficher le GIF animé et les photos locales
     implementation("io.coil-kt:coil-compose:2.7.0")
     implementation("io.coil-kt:coil-gif:2.7.0")
+
+    // Stockage chiffré du PAT GitHub
+    implementation("androidx.security:security-crypto:1.1.0-alpha06")
+
 }
