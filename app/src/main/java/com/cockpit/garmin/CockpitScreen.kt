@@ -1634,13 +1634,18 @@ private fun computeCalorieTargetAndDiff(health: HealthSnapshot, activities: List
         .roundToInt()
     val targetWithActivities = GARMIN_BASE_CALORIES_KCAL + activeKcalToday
     val intakeKcal = parseNumberFrench(health.nutritionCaloriesKcal)?.roundToInt() ?: 0
-    val diff = targetWithActivities - intakeKcal
-    val signText = if (diff > 0) "+$diff kcal" else "$diff kcal"
+    val delta = intakeKcal - targetWithActivities
+    val signText = when {
+        delta > 0 -> "+$delta kcal"
+        delta < 0 -> "$delta kcal"
+        else -> "0 kcal"
+    }
     val dateLabel = health.nutritionDate.ifBlank {
         String.format(Locale.FRANCE, "%02d/%02d", today.dayOfMonth, today.monthValue)
     }
     return "$signText (cible $targetWithActivities)" to dateLabel
 }
+
 
 private fun formatMealsBreakdownEntries(rawMealsSummary: String): List<HealthMetricEntry> {
     val labelsOrder = listOf("Petit-déjeuner", "Déjeuner", "Encas", "Dîner")
