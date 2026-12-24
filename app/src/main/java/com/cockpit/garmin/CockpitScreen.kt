@@ -8,8 +8,6 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Matrix
 import android.graphics.Paint
-import android.graphics.Rect
-import android.graphics.RectF
 import android.graphics.Typeface
 import android.location.Location
 import android.location.LocationManager
@@ -265,69 +263,13 @@ private data class FastingPersistedState(
 )
 
 private val FASTING_STAGES: List<FastingStageInfo> = listOf(
-    FastingStageInfo(
-        startHours = 0.0,
-        endHours = 12.0,
-        title = "0–12H • DIGESTION",
-        subtitle = "Absorption des nutriments & baisse progressive de l'insuline",
-        detail = "L'organisme termine la digestion du dernier repas et utilise le glucose circulant.",
-        accentColor = Color(0xFF1D4ED8),
-        panelTint = Color(0xFFE8F1FE)
-    ),
-    FastingStageInfo(
-        startHours = 12.0,
-        endHours = 16.0,
-        title = "12–16H • BRÛLAGE DES GRAISSES",
-        subtitle = "Oxydation lipidique & bascule métabolique (fenêtre 16:8)",
-        detail = "Les réserves de glycogène diminuent et la lipolyse s'active davantage.",
-        accentColor = Color(0xFF047857),
-        panelTint = Color(0xFFE5F7EE)
-    ),
-    FastingStageInfo(
-        startHours = 16.0,
-        endHours = 18.0,
-        title = "16–18H • AUTOPHAGIE",
-        subtitle = "Processus de réparation & renouvellement cellulaire",
-        detail = "Le renouvellement autophagique s'installe progressivement sur cette fenêtre.",
-        accentColor = Color(0xFFB45309),
-        panelTint = Color(0xFFFEF3DC)
-    ),
-    FastingStageInfo(
-        startHours = 18.0,
-        endHours = 24.0,
-        title = "18–24H • CÉTOSE",
-        subtitle = "Production soutenue de corps cétoniques",
-        detail = "Les corps cétoniques prennent une part plus importante comme carburant énergétique.",
-        accentColor = Color(0xFF6D28D9),
-        panelTint = Color(0xFFF1E9FE)
-    ),
-    FastingStageInfo(
-        startHours = 24.0,
-        endHours = 48.0,
-        title = "24–48H • CÉTOSE SIGNIFICATIVE",
-        subtitle = "Production soutenue de corps cétoniques",
-        detail = "Les réserves de glycogène sont basses ; la faim baisse souvent sur ce palier.",
-        accentColor = Color(0xFF4338CA),
-        panelTint = Color(0xFFE0E7FF)
-    ),
-    FastingStageInfo(
-        startHours = 48.0,
-        endHours = 72.0,
-        title = "48–72H • CÉTOSE PROLONGÉE",
-        subtitle = "Recyclage cellulaire soutenu & vigilance électrolytes",
-        detail = "Privilégier l'eau, le sodium/magnésium et un repos actif très léger.",
-        accentColor = Color(0xFFB91C1C),
-        panelTint = Color(0xFFFEE2E2)
-    ),
-    FastingStageInfo(
-        startHours = 72.0,
-        endHours = 999.0,
-        title = "72H+ • ADAPTATION MÉTABOLIQUE",
-        subtitle = "Niveau maximal d'adaptation au jeûne long",
-        detail = "Économie d'énergie marquée ; reprise alimentaire progressive recommandée.",
-        accentColor = Color(0xFF0F766E),
-        panelTint = Color(0xFFCCFBF1)
-    )
+    FastingStageInfo(0.0, 12.0, "0–12H • DIGESTION", "Absorption des nutriments & baisse progressive de l'insuline", "L'organisme termine la digestion du dernier repas et utilise le glucose circulant.", Color(0xFF1D4ED8), Color(0xFFE8F1FE)),
+    FastingStageInfo(12.0, 16.0, "12–16H • BRÛLAGE DES GRAISSES", "Oxydation lipidique & bascule métabolique (fenêtre 16:8)", "Les réserves de glycogène diminuent et la lipolyse s'active davantage.", Color(0xFF047857), Color(0xFFE5F7EE)),
+    FastingStageInfo(16.0, 18.0, "16–18H • AUTOPHAGIE", "Processus de réparation & renouvellement cellulaire", "Le renouvellement autophagique s'installe progressivement sur cette fenêtre.", Color(0xFFB45309), Color(0xFFFEF3DC)),
+    FastingStageInfo(18.0, 24.0, "18–24H • CÉTOSE", "Production soutenue de corps cétoniques", "Les corps cétoniques prennent une part plus importante comme carburant énergétique.", Color(0xFF6D28D9), Color(0xFFF1E9FE)),
+    FastingStageInfo(24.0, 48.0, "24–48H • CÉTOSE SIGNIFICATIVE", "Production soutenue de corps cétoniques", "Les réserves de glycogène sont basses ; la faim baisse souvent sur ce palier.", Color(0xFF4338CA), Color(0xFFE0E7FF)),
+    FastingStageInfo(48.0, 72.0, "48–72H • CÉTOSE PROLONGÉE", "Recyclage cellulaire soutenu & vigilance électrolytes", "Privilégier l'eau, le sodium/magnésium et un repos actif très léger.", Color(0xFFB91C1C), Color(0xFFFEE2E2)),
+    FastingStageInfo(72.0, 999.0, "72H+ • ADAPTATION MÉTABOLIQUE", "Niveau maximal d'adaptation au jeûne long", "Économie d'énergie marquée ; reprise alimentaire progressive recommandée.", Color(0xFF0F766E), Color(0xFFCCFBF1))
 )
 
 private fun formatEpochDateTimeFr(epochMs: Long?): String {
@@ -606,15 +548,21 @@ private fun mergeGarminOfficialRaces(
             .orEmpty()
 
         val cleanPace = act.pace.trim().removeSuffix("/km").trim()
+        val cleanKcal = act.caloriesKcal.trim()
+            .takeIf { it.isNotBlank() && it != "0" }
+            ?.let { if (it.endsWith("kcal", ignoreCase = true)) it else "$it kcal" }
+
         val timeInfo = listOfNotNull(
             act.durationSec.trim().takeIf { it.isNotBlank() },
-            cleanPace.takeIf { it.isNotBlank() }?.let { "$it/km" }
+            cleanPace.takeIf { it.isNotBlank() }?.let { "$it/km" },
+            cleanKcal
         ).joinToString(" • ")
 
         if (matched != null) {
+            val hasKcalAlready = matched.targetTime.contains("kcal", ignoreCase = true)
             val mergedTargetTime = when {
                 matched.targetTime.isBlank() -> timeInfo
-                timeInfo.contains("•") && !matched.targetTime.contains("•") -> timeInfo
+                timeInfo.isNotBlank() && !hasKcalAlready -> timeInfo
                 else -> matched.targetTime
             }
             val updated = matched.copy(
@@ -1431,11 +1379,18 @@ private fun buildStoryLinesForPeriod(
             val activeKcalToday = todayActivities.sumOf { parseNumberFrench(it.caloriesKcal) ?: 0.0 }.roundToInt()
             val targetKcal = GARMIN_BASE_CALORIES_KCAL + activeKcalToday
             val repasKcalInt = parseNumberFrench(kcalIn.orEmpty())?.roundToInt() ?: 0
-            val diffKcal = repasKcalInt - targetKcal
+            val diffKcal = targetKcal - repasKcalInt
             if (kcalOut != null) add(StoryHighlightLine("Calories dépensé", "$kcalOut kcal", palette.accentRed, "BRÛLÉ !"))
             if (kcalIn != null) add(StoryHighlightLine("Calories repas", "$kcalIn kcal", palette.accentAmber, "NOM NOM"))
             add(StoryHighlightLine("Calories cible", "$targetKcal kcal", palette.accentBlue, "OBJECTIF"))
-            add(StoryHighlightLine("Différence Calories", if (diffKcal > 0) "+$diffKcal kcal" else "$diffKcal kcal", palette.accentGreen, if (diffKcal < 0) "DÉFICIT" else "SURPLUS"))
+            add(
+                StoryHighlightLine(
+                    "Différence Calories",
+                    if (diffKcal > 0) "+$diffKcal kcal" else "$diffKcal kcal",
+                    palette.accentGreen,
+                    if (diffKcal >= 0) "RESTE" else "SURPLUS"
+                )
+            )
             if (health.nutritionDate.isBlank() || isTodayDateLabel(health.nutritionDate, today)) {
                 val chips = listOfNotNull(
                     health.nutritionCarbsG.takeIf { it.isNotBlank() }?.let { "G ${it}g" },
@@ -1686,7 +1641,6 @@ private fun computeCalorieTargetAndDiff(health: HealthSnapshot, activities: List
     }
     return "$signText (cible $targetWithActivities)" to dateLabel
 }
-
 
 private fun formatMealsBreakdownEntries(rawMealsSummary: String): List<HealthMetricEntry> {
     val labelsOrder = listOf("Petit-déjeuner", "Déjeuner", "Encas", "Dîner")
@@ -2074,7 +2028,7 @@ private fun OfficialRaceDetailEditor(race: OfficialRace, palette: CockpitPalette
                 OutlinedTextField(dateLabel, { dateLabel = it }, singleLine = true, label = { Text("Date") }, modifier = Modifier.fillMaxWidth())
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     OutlinedTextField(distanceLabel, { distanceLabel = it }, singleLine = true, label = { Text("Distance") }, modifier = Modifier.weight(1f))
-                    OutlinedTextField(targetTime, { targetTime = it }, singleLine = true, label = { Text("Temps / Allure") }, modifier = Modifier.weight(1f))
+                    OutlinedTextField(targetTime, { targetTime = it }, singleLine = true, label = { Text("Temps / Allure / Kcal") }, modifier = Modifier.weight(1f))
                 }
                 OutlinedTextField(location, { location = it }, singleLine = true, label = { Text("Lieu") }, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(notes, { notes = it }, label = { Text("Notes") }, modifier = Modifier.fillMaxWidth())
@@ -2108,7 +2062,26 @@ private fun OfficialRacesPage(officialActivities: List<ActivityItem>, savedRaces
                 val currentRot = remember(targetId, rotationVersion) { getMedalRotationDeg(context, targetId) }
                 val bibBmp = rememberLocalPhotoBitmap(linkedRace?.bibPhotoPath)
                 val medalBmp = rememberLocalPhotoBitmap(linkedRace?.medalPhotoPath, currentRot)
-                val editableRace = linkedRace ?: OfficialRace(actKey, act.title, act.date, "", "", act.distanceKm.takeIf { it.isNotBlank() && it != "0,00" }?.let { "$it km" }.orEmpty(), "", "", "")
+                val actCleanPace = act.pace.trim().removeSuffix("/km").trim()
+                val actCleanKcal = act.caloriesKcal.trim()
+                    .takeIf { it.isNotBlank() && it != "0" }
+                    ?.let { if (it.endsWith("kcal", ignoreCase = true)) it else "$it kcal" }
+                val fallbackTimeInfo = listOfNotNull(
+                    act.durationSec.trim().takeIf { it.isNotBlank() },
+                    actCleanPace.takeIf { it.isNotBlank() }?.let { "$it/km" },
+                    actCleanKcal
+                ).joinToString(" • ")
+                val editableRace = linkedRace ?: OfficialRace(
+                    id = actKey,
+                    name = act.title,
+                    dateLabel = act.date,
+                    bibNumber = "",
+                    categoryRank = "",
+                    distanceLabel = act.distanceKm.takeIf { it.isNotBlank() && it != "0,00" }?.let { "$it km" }.orEmpty(),
+                    location = "",
+                    targetTime = fallbackTimeInfo,
+                    notes = ""
+                )
 
                 StyledSurfaceCard(modifier = Modifier.fillMaxWidth().clickable { playClick(); expandedRaceId = if (isExpanded) null else targetId }, border = BorderStroke(1.5.dp, if (isExpanded) Color(0xFFFBBF24) else palette.borderColor), solidColor = palette.subCardBg, gradient = palette.subCardGradient) {
                     Row(modifier = Modifier.fillMaxWidth().padding(10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -2116,6 +2089,10 @@ private fun OfficialRacesPage(officialActivities: List<ActivityItem>, savedRaces
                             Text(editableRace.name, style = MaterialTheme.typography.bodyLarge, fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = palette.textPrimary)
                             Text(formatCategoryAndRankLabel(editableRace.dateLabel, editableRace.categoryRank), style = MaterialTheme.typography.labelMedium, fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = palette.accentGreen)
                             Text("${editableRace.dateLabel} • ${editableRace.distanceLabel}", style = MaterialTheme.typography.bodySmall, fontFamily = bodyFontFamily, color = palette.textSecondary)
+                            val displayStats = editableRace.targetTime.ifBlank { fallbackTimeInfo }
+                            if (displayStats.isNotBlank()) {
+                                Text(displayStats, style = MaterialTheme.typography.labelMedium, fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = palette.accentBlue)
+                            }
                         }
                         Column(modifier = Modifier.weight(0.82f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             if (bibBmp != null) Image(bibBmp, "Dossard", contentScale = ContentScale.Fit, modifier = Modifier.fillMaxWidth().height(68.dp))
@@ -2752,7 +2729,6 @@ private fun DerniereActiviteSubBox(
                         add(if (cleanTonnage.endsWith("kg", ignoreCase = true)) cleanTonnage else "${latest.tonnageKg.trim()} kg")
                     }
                 }
-
                 if (detailParts.isNotEmpty()) {
                     Text(
                         text = detailParts.joinToString(" • "),
