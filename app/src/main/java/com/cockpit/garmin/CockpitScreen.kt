@@ -1673,13 +1673,20 @@ private fun parseNumberFrench(raw: String): Double? = raw.replace(",", ".").repl
 
 private fun computeCalorieTargetAndDiff(health: HealthSnapshot, activities: List<ActivityItem>): Pair<String, String> {
     val today = LocalDate.now()
-    val activeKcalToday = activities.filter { parseFlexibleLocalDate(it.date) == today }.sumOf { parseNumberFrench(it.caloriesKcal) ?: 0.0 }.roundToInt()
-    val targetKcal = GARMIN_BASE_CALORIES_KCAL + activeKcalToday
-    val yazioKcal = parseNumberFrench(health.nutritionCaloriesKcal)?.roundToInt() ?: 0
-    val diff = yazioKcal - targetKcal
+    val activeKcalToday = activities
+        .filter { isTodayDateLabel(it.date, today) }
+        .sumOf { parseNumberFrench(it.caloriesKcal) ?: 0.0 }
+        .roundToInt()
+    val targetWithActivities = GARMIN_BASE_CALORIES_KCAL + activeKcalToday
+    val intakeKcal = parseNumberFrench(health.nutritionCaloriesKcal)?.roundToInt() ?: 0
+    val diff = targetWithActivities - intakeKcal
     val signText = if (diff > 0) "+$diff kcal" else "$diff kcal"
-    return "$signText (cible $targetKcal)" to String.format(Locale.FRANCE, "%02d/%02d", today.dayOfMonth, today.monthValue)
+    val dateLabel = health.nutritionDate.ifBlank {
+        String.format(Locale.FRANCE, "%02d/%02d", today.dayOfMonth, today.monthValue)
+    }
+    return "$signText (cible $targetWithActivities)" to dateLabel
 }
+
 
 private fun formatMealsBreakdownEntries(rawMealsSummary: String): List<HealthMetricEntry> {
     val labelsOrder = listOf("Petit-déjeuner", "Déjeuner", "Encas", "Dîner")
