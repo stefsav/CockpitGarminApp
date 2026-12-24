@@ -1626,13 +1626,18 @@ private fun parseFlexibleLocalDate(raw: String): LocalDate? {
 
 private fun parseNumberFrench(raw: String): Double? = raw.replace(",", ".").replace("[^0-9.-]".toRegex(), "").toDoubleOrNull()
 
-private fun computeCalorieTargetAndDiff(health: HealthSnapshot, activities: List<ActivityItem>): Pair<String, String> {
+private const val YAZIO_BASE_CALORIES_KCAL = 2148
+
+private fun computeCalorieTargetAndDiff(
+    health: HealthSnapshot,
+    activities: List<ActivityItem>
+): Pair<String, String> {
     val today = LocalDate.now()
     val activeKcalToday = activities
         .filter { isTodayDateLabel(it.date, today) }
         .sumOf { parseNumberFrench(it.caloriesKcal) ?: 0.0 }
         .roundToInt()
-    val targetWithActivities = GARMIN_BASE_CALORIES_KCAL + activeKcalToday
+    val targetWithActivities = YAZIO_BASE_CALORIES_KCAL + activeKcalToday
     val intakeKcal = parseNumberFrench(health.nutritionCaloriesKcal)?.roundToInt() ?: 0
     val delta = intakeKcal - targetWithActivities
     val signText = when {
@@ -1645,8 +1650,6 @@ private fun computeCalorieTargetAndDiff(health: HealthSnapshot, activities: List
     }
     return "$signText (cible $targetWithActivities)" to dateLabel
 }
-
-
 private fun formatMealsBreakdownEntries(rawMealsSummary: String): List<HealthMetricEntry> {
     val labelsOrder = listOf("Petit-déjeuner", "Déjeuner", "Encas", "Dîner")
     val valuesByLabel = mutableMapOf<String, String>()
