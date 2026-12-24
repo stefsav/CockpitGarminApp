@@ -171,7 +171,7 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.math.tan
 
-private const val GARMIN_BASE_CALORIES_KCAL = 2196
+private const val GARMIN_BASE_CALORIES_KCAL = 2148
 private const val GARMIN_TRACES_RAW_URL =
     "https://raw.githubusercontent.com/stefsav/CockpitGarminApp/main/garmin_traces.json"
 private val ATHLETE_BIRTH_DATE: LocalDate = LocalDate.of(1964, 10, 3)
@@ -1377,7 +1377,7 @@ private fun buildStoryLinesForPeriod(
             val kcalOut = health.caloriesKcal.takeIf { it.isNotBlank() && (health.caloriesDate.isBlank() || isTodayDateLabel(health.caloriesDate, today)) }
             val kcalIn = health.nutritionCaloriesKcal.takeIf { it.isNotBlank() && (health.nutritionDate.isBlank() || isTodayDateLabel(health.nutritionDate, today)) }
             val activeKcalToday = todayActivities.sumOf { parseNumberFrench(it.caloriesKcal) ?: 0.0 }.roundToInt()
-            val targetKcal = GARMIN_BASE_CALORIES_KCAL + activeKcalToday
+            val targetKcal = YAZIO_BASE_CALORIES_KCAL + activeKcalToday
             val repasKcalInt = parseNumberFrench(kcalIn.orEmpty())?.roundToInt() ?: 0
             val diffKcal = targetKcal - repasKcalInt
             if (kcalOut != null) add(StoryHighlightLine("Calories dépensé", "$kcalOut kcal", palette.accentRed, "BRÛLÉ !"))
