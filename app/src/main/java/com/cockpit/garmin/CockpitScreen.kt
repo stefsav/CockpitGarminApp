@@ -3098,4 +3098,3 @@ private fun MuscleMapCard(primaryMuscles: String, secondaryMuscles: String, pale
     }
 }
 
-Je galere a trouver si tu peux me faire les modification et envoie le code en 4 partie
