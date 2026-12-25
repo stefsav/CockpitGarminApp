@@ -915,6 +915,29 @@ private fun DrawScope.drawFastingDialFaceCanvas(center: Offset, dialRadius: Floa
         val sf = (s / maxScaleHours).toFloat().coerceIn(0f, 1f); val ef = (e / maxScaleHours).toFloat().coerceIn(0f, 1f)
         drawArc(col.copy(alpha = 0.85f), (zeroHourAngleDeg - 90f) + sf * totalSweepDeg, ((ef - sf) * totalSweepDeg).coerceAtLeast(0f), false, bandTopLeft, bandSize, style = Stroke(bandStrokeW, cap = StrokeCap.Butt))
     }
+        val tickStep = if (maxScaleHours > 48.0) 12 else if (maxScaleHours > 24.0) 6 else 3
+    val tickRadiusOuter = dialRadius * 0.89f
+    val tickRadiusInnerMajor = dialRadius * 0.78f
+    val tickRadiusInnerMinor = dialRadius * 0.83f
+    val maxHourInt = maxScaleHours.toInt().coerceAtLeast(1)
+
+    for (h in 0..maxHourInt) {
+        val fraction = (h.toDouble() / maxScaleHours).toFloat().coerceIn(0f, 1f)
+        val deg = (zeroHourAngleDeg - 90f) + fraction * totalSweepDeg
+        val rad = Math.toRadians(deg.toDouble())
+        val cosA = cos(rad).toFloat()
+        val sinA = sin(rad).toFloat()
+        val isMajor = h % tickStep == 0 || h == maxHourInt
+        val rStart = if (isMajor) tickRadiusInnerMajor else tickRadiusInnerMinor
+        drawLine(
+            color = inkColor.copy(alpha = if (isMajor) 0.85f else 0.4f),
+            start = Offset(center.x + cosA * rStart, center.y + sinA * rStart),
+            end = Offset(center.x + cosA * tickRadiusOuter, center.y + sinA * tickRadiusOuter),
+            strokeWidth = if (isMajor) 2.2.dp.toPx() else 1.1.dp.toPx(),
+            cap = StrokeCap.Round
+        )
+    }
+
     drawIntoCanvas { c ->
         val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = inkColor.toArgb(); textSize = (dialRadius * 0.105f).coerceIn(17f, 30f); typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD); textAlign = Paint.Align.CENTER }
         c.nativeCanvas.drawText("FIN ($targetHoursLabel) • $plannedEndTimeText", center.x, center.y + dialRadius * 0.58f, p)
