@@ -602,6 +602,12 @@ private data class LoadedMapTile(val tx: Int, val ty: Int, val bitmap: ImageBitm
 private data class MapOverlayBundle(val zoom: Int, val originWorldX: Double, val originWorldY: Double, val spanWorldX: Double, val spanWorldY: Double, val tiles: List<LoadedMapTile>)
 private data class MoonPhaseInfo(val emoji: String, val label: String, val illuminationPct: Int)
 private enum class StoryPeriod(val label: String, val badge: String) { JOUR("Journée", "BILAN DU JOUR"), SEMAINE("Semaine", "BILAN HEBDO"), MOIS("Mois", "BILAN MENSUEL"), ANNEE("Année", "BILAN ANNUEL") }
+private val storyPeriods = listOf(
+    StoryPeriod.JOUR,
+    StoryPeriod.SEMAINE,
+    StoryPeriod.MOIS,
+    StoryPeriod.ANNEE,
+)
 private data class StoryHighlightLine(val title: String, val value: String, val accent: Color, val rightBadge: String? = null, val macroChips: List<String> = emptyList())
 private data class CachedAgendaWeather(val agenda: AgendaContext, val weatherLeft: WeatherLocationBlock, val weatherRight: WeatherLocationBlock)
 private data class HealthMetricEntry(val label: String, val value: String, val dateLabel: String = "", val isMealRow: Boolean = false)
@@ -1515,7 +1521,7 @@ val effectiveWeatherRight = WeatherLocationBlock(
         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             SectionBadgePill("PARTAGE STORY 9:16", palette.accentRed, titleFontFamily, Icons.Rounded.Share)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                StoryPeriod.values().forEach { p -> Box(modifier = Modifier.clip(RoundedCornerShape(50)).background(if (p == selectedPeriod) Color(0xFFFBBF24) else palette.subCardBg).clickable { playClick(); selectedPeriod = p; shareStatus = null }.padding(horizontal = 12.dp, vertical = 6.dp)) { Text(p.label, color = palette.textPrimary, fontWeight = FontWeight.ExtraBold) } }
+                storyPeriods.forEach { p -> Box(modifier = Modifier.clip(RoundedCornerShape(50)).background(if (p == selectedPeriod) Color(0xFFFBBF24) else palette.subCardBg).clickable { playClick(); selectedPeriod = p; shareStatus = null }.padding(horizontal = 12.dp, vertical = 6.dp)) { Text(p.label, color = palette.textPrimary, fontWeight = FontWeight.ExtraBold) } }
             }
             Button(onClick = {
                 playClick()
