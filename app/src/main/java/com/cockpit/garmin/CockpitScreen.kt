@@ -461,6 +461,23 @@ private fun setMedalRotationDeg(context: Context, raceId: String, deg: Int) {
         .putInt("rot_$raceId", normalized)
         .apply()
 }
+private fun getMedalCropShape(context: Context, raceId: String): MedalCropShape {
+    if (raceId.isBlank()) return MedalCropShape.CIRCLE
+    val prefs = context.getSharedPreferences("cockpit_medal_rotations", Context.MODE_PRIVATE)
+    return when (prefs.getString("crop_shape_$raceId", MedalCropShape.CIRCLE.name)) {
+        MedalCropShape.SQUARE.name -> MedalCropShape.SQUARE
+        else -> MedalCropShape.CIRCLE
+    }
+}
+
+private fun setMedalCropShape(context: Context, raceId: String, shape: MedalCropShape) {
+    if (raceId.isBlank()) return
+    context.getSharedPreferences("cockpit_medal_rotations", Context.MODE_PRIVATE)
+        .edit()
+        .putString("crop_shape_$raceId", shape.name)
+        .apply()
+}
+
 
 enum class MedalCropShape { CIRCLE, SQUARE }
 
