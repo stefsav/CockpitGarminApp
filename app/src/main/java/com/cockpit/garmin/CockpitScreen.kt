@@ -2276,9 +2276,89 @@ private fun OfficialRaceDetailEditor(race: OfficialRace, palette: CockpitPalette
             }
         }
         RacePhotoSelectorCard("Photo du dossard", bibPhotoPath, "dossard_${race.id}", palette, titleFontFamily, bodyFontFamily, { bibPhotoPath = it; onSaveRace(buildUpdated(newBib = it)) }, { bibPhotoPath = null; onSaveRace(buildUpdated(newBib = null)) })
-        RacePhotoSelectorCard("Photo de la médaille", medalPhotoPath, "medaille_${race.id}", palette, titleFontFamily, bodyFontFamily, { medalPhotoPath = it; medalRotationDeg = 0; setMedalRotationDeg(context, race.id, 0); onMedalRotationChanged?.invoke(0); onSaveRace(buildUpdated(newMedal = it)) }, { medalPhotoPath = null; medalRotationDeg = 0; setMedalRotationDeg(context, race.id, 0); onMedalRotationChanged?.invoke(0); onSaveRace(buildUpdated(newMedal = null)) }, extraRotationDeg = medalRotationDeg, onRotatePhoto = { val next = (medalRotationDeg + 90) % 360; medalRotationDeg = next; setMedalRotationDeg(context, race.id, next); onMedalRotationChanged?.invoke(next) })
+        var showMedalCropEditor by remember(race.id) { mutableStateOf(false) }
+var medalCropShape by remember(race.id) { mutableStateOf(getMedalCropShape(context, race.id)) }
+val medalSourceBitmap = remember(medalPhotoPath) {
+    medalPhotoPath?.let { path ->
+        runCatching { android.graphics.BitmapFactory.decodeFile(path) }.getOrNull()
     }
 }
+
+RacePhotoSelectorCard(
+    "Photo de la médaille",
+    medalPhotoPath,
+    "medaille_${race.id}",
+    palette,
+    titleFontFamily,
+    bodyFontFamily,
+    {
+        medalPhotoPath = it
+        medalRotationDeg = 0
+        showMedalCropEditor = false
+        setMedalRotationDeg(context, race.id, 0)
+        onMedalRotationChanged?.invoke(0)
+        onSaveRace(buildUpdated(newMedal = it))
+    },
+    {
+        medalPhotoPath = null
+        medalRotationDeg = 0
+        showMedalCropEditor = false
+        setMedalRotationDeg(context, race.id, 0)
+        onMedalRotationChanged?.invoke(0)
+        onSaveRace(buildUpdated(newMedal = null))
+    },
+    extraRotationDeg = medalRotationDeg,
+    onRotatePhoto = {
+        val next = (medalRotationDeg + 90) % 360
+        medalRotationDeg = next
+        setMedalRotationDeg(context, race.id, next)
+        onMedalRotationChanged?.invoke(next)
+    }
+)
+
+if (medalSourceBitmap != null) {
+    OutlinedButton(
+        onClick = { showMedalCropEditor = !showMedalCropEditor },
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Text(if (showMedalCropEditor) "Fermer le cadrage" else "Cadrer la médaille")
+    }
+}
+
+if (showMedalCropEditor && medalSourceBitmap != null) {
+    MedalCropEditor(
+        bitmap = medalSourceBitmap,
+        shape = medalCropShape,
+        rotationDeg = medalRotationDeg,
+        onShapeChange = { newShape ->
+            medalCropShape = newShape
+            setMedalCropShape(context, race.id, newShape)
+        },
+        onRotate90 = {
+            val next = (medalRotationDeg + 90) % 360
+            medalRotationDeg = next
+            setMedalRotationDeg(context, race.id, next)
+            onMedalRotationChanged?.invoke(next)
+        },
+        onConfirmCrop = { croppedBitmap, confirmedShape ->
+            val outDir = java.io.File(context.filesDir, "medal_crops").apply { mkdirs() }
+            val outFile = java.io.File(outDir, "medaille_${race.id}_${System.currentTimeMillis()}.png")
+            outFile.outputStream().use { out ->
+                croppedBitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 95, out)
+            }
+            val savedPath = outFile.absolutePath
+            medalCropShape = confirmedShape
+            setMedalCropShape(context, race.id, confirmedShape)
+            medalPhotoPath = savedPath
+            medalRotationDeg = 0
+            setMedalRotationDeg(context, race.id, 0)
+            onMedalRotationChanged?.invoke(0)
+            showMedalCropEditor = false
+            onSaveRace(buildUpdated(newMedal = savedPath))
+        }
+    )
+}
+
 
 @Composable
 private fun OfficialRacesPage(officialActivities: List<ActivityItem>, savedRaces: List<OfficialRace>, palette: CockpitPalette, titleFontFamily: FontFamily, bodyFontFamily: FontFamily, onBack: () -> Unit, onSaveRace: (OfficialRace) -> Unit, onReplaceAllRaces: (List<OfficialRace>) -> Unit, modifier: Modifier = Modifier) {
