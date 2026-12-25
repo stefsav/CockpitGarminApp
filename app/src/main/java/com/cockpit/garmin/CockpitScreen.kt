@@ -1311,6 +1311,21 @@ private enum class CockpitPage(val menuLabel: String) {
     MUSCU("Musculation"), YOGA("Yoga"), RANDO("Randonnée"), PARTAGE("Partage Story"), PARAMETRES("Paramètres GitHub")
 }
 
+private val cockpitPages = listOf(
+    CockpitPage.FETE_METEO,
+    CockpitPage.JEUNE,
+    CockpitPage.CALENDRIER_JEUNE,
+    CockpitPage.KM_ANNUELS,
+    CockpitPage.SANTE,
+    CockpitPage.COURSE,
+    CockpitPage.VELO,
+    CockpitPage.MUSCU,
+    CockpitPage.YOGA,
+    CockpitPage.RANDO,
+    CockpitPage.PARTAGE,
+    CockpitPage.PARAMETRES,
+)
+
 @Composable
 fun CockpitScreen(viewModel: CockpitViewModel, endpointUrl: String, autoRefreshMinutes: Long = 15L, githubTokenStore: GitHubTokenStore? = null, githubSecretsUpdater: GitHubSecretsUpdater? = null, modifier: Modifier = Modifier) {
     val state by viewModel.uiState.collectAsState()
@@ -1339,11 +1354,13 @@ fun CockpitScreen(viewModel: CockpitViewModel, endpointUrl: String, autoRefreshM
     var fastingHoursInput by remember { mutableStateOf("") }
 
     fun navigatePageByOffset(delta: Int) {
-    val pages = CockpitPage.values()
-    val idx = pages.indexOf(currentPage).coerceAtLeast(0)
-    val next = (idx + delta).coerceIn(0, pages.lastIndex)
-    if (next != idx) { playClick(); currentPage = pages[next] }
-}
+        val idx = cockpitPages.indexOf(currentPage).coerceAtLeast(0)
+        val next = (idx + delta).coerceIn(0, cockpitPages.lastIndex)
+        if (next != idx) {
+            playClick()
+            currentPage = cockpitPages[next]
+        }
+    }
 
 
     if (!showOfficialRacePage && currentPage != CockpitPage.FETE_METEO) BackHandler(true) { playClick(); currentPage = CockpitPage.FETE_METEO }
@@ -1423,7 +1440,7 @@ val effectiveWeatherRight = WeatherLocationBlock(
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) { HeaderAppAvatar(palette); Column { Text("Cockpit Garmin", style = MaterialTheme.typography.titleMedium, fontFamily = titleFontFamily, fontWeight = FontWeight.Bold, color = Color(0xFFFFFBF2)); Text("Navigation & affichage", style = MaterialTheme.typography.bodySmall, fontFamily = bodyFontFamily, color = Color(0xFFE7D8C1)) } }
                 HorizontalDivider(color = Color(0xFF7F1D1D))
                 NavigationDrawerItem(icon = { Icon(Icons.Rounded.Star, null, tint = palette.textPrimary) }, label = { Text("Courses officielles (${officialActivities.size})", fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = palette.textPrimary) }, selected = false, onClick = { playClick(); coroutineScope.launch { drawerState.close() }; showOfficialRacePage = true }, shape = RoundedCornerShape(50), colors = NavigationDrawerItemDefaults.colors(unselectedContainerColor = palette.subCardBg))
-                CockpitPage.values().forEach { page ->
+                cockpitPages.forEach { page ->
                     val sel = currentPage == page
                     NavigationDrawerItem(icon = { Icon(Icons.Rounded.DateRange, null, tint = if (sel) palette.pillSelectedText else palette.accentRed) }, label = { Text(page.menuLabel, fontFamily = bodyFontFamily, fontWeight = if (sel) FontWeight.ExtraBold else FontWeight.SemiBold, color = if (sel) palette.pillSelectedText else palette.textPrimary) }, selected = sel, onClick = { playClick(); currentPage = page; coroutineScope.launch { drawerState.close() } }, shape = RoundedCornerShape(50), colors = NavigationDrawerItemDefaults.colors(selectedContainerColor = palette.pillSelectedBg, unselectedContainerColor = palette.subCardBg))
                 }
