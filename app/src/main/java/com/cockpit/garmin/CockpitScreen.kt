@@ -484,6 +484,7 @@ private fun rememberCustomClickSound(rawResName: String = "clic_cockpit"): () ->
     DisposableEffect(soundState) { onDispose { soundState?.first?.release() } }
     return remember(soundState, view) { { if (soundState != null) soundState.third() else view.playSoundEffect(SoundEffectConstants.CLICK) } }
 }
+
 private data class FastingStageInfo(val startHours: Double, val endHours: Double, val title: String, val subtitle: String, val detail: String, val accentColor: Color, val panelTint: Color)
 private data class FastingSessionRecord(val startEpochMs: Long, val endEpochMs: Long)
 private data class FastingPersistedState(val isRunning: Boolean, val startEpochMs: Long?, val lastEndEpochMs: Long?, val targetHours: Int, val history: List<FastingSessionRecord>)
@@ -727,17 +728,16 @@ private fun loadAgendaAndWeatherCache(context: Context): CachedAgendaWeather = r
             }
         }
         return WeatherLocationBlock(
-    city = o.optString("city"),
-    slots = slots
-)
-
+            city = o.optString("city"),
+            slots = slots
+        )
+    }
     CachedAgendaWeather(
         AgendaContext(ag?.optString("dateLabel").orEmpty(), ag?.optString("nameDay").orEmpty(), ag?.optString("schoolHolidays").orEmpty(), goals),
         dec(root.optJSONObject("weatherLeft")),
         dec(root.optJSONObject("weatherRight"))
     )
 }.getOrDefault(CachedAgendaWeather(AgendaContext(), WeatherLocationBlock(), WeatherLocationBlock()))
-
 
 @Composable private fun StyledSurfaceCard(modifier: Modifier = Modifier, shape: Shape = RoundedCornerShape(16.dp), border: BorderStroke? = null, solidColor: Color, gradient: Brush?, content: @Composable () -> Unit) {
     Card(modifier = modifier, shape = shape, border = border, colors = CardDefaults.cardColors(containerColor = if (gradient != null) Color.Transparent else solidColor)) {
@@ -1339,12 +1339,11 @@ fun CockpitScreen(viewModel: CockpitViewModel, endpointUrl: String, autoRefreshM
     var fastingHoursInput by remember { mutableStateOf("") }
 
     fun navigatePageByOffset(delta: Int) {
-    val pages = CockpitPage.entries
-    val idx = pages.indexOf(currentPage).coerceAtLeast(0)
-    val next = (idx + delta).coerceIn(0, pages.lastIndex)
-    if (next != idx) { playClick(); currentPage = pages[next] }
-}
-
+        val pages = CockpitPage.entries
+        val idx = pages.indexOf(currentPage).coerceAtLeast(0)
+        val next = (idx + delta).coerceIn(0, pages.lastIndex)
+        if (next != idx) { playClick(); currentPage = pages[next] }
+    }
 
     if (!showOfficialRacePage && currentPage != CockpitPage.FETE_METEO) BackHandler(true) { playClick(); currentPage = CockpitPage.FETE_METEO }
 
@@ -1390,13 +1389,13 @@ fun CockpitScreen(viewModel: CockpitViewModel, endpointUrl: String, autoRefreshM
     val payload = state.payload
     val effectiveAgenda = AgendaContext(payload.agenda.dateLabel.ifBlank { cachedAgendaWeather.agenda.dateLabel }, payload.agenda.nameDay.ifBlank { cachedAgendaWeather.agenda.nameDay }, payload.agenda.schoolHolidays.ifBlank { cachedAgendaWeather.agenda.schoolHolidays }, payload.agenda.goals.ifEmpty { cachedAgendaWeather.agenda.goals })
     val effectiveWeatherLeft = WeatherLocationBlock(
-    city = payload.weatherSaintMaurice.city.ifBlank { cachedAgendaWeather.weatherLeft.city.ifBlank { "Saint-Maurice" } },
-    slots = payload.weatherSaintMaurice.slots.ifEmpty { cachedAgendaWeather.weatherLeft.slots }
-)
-val effectiveWeatherRight = WeatherLocationBlock(
-    city = payload.weatherGrasse.city.ifBlank { cachedAgendaWeather.weatherRight.city.ifBlank { "Grasse" } },
-    slots = payload.weatherGrasse.slots.ifEmpty { cachedAgendaWeather.weatherRight.slots }
-)
+        city = payload.weatherSaintMaurice.city.ifBlank { cachedAgendaWeather.weatherLeft.city.ifBlank { "Saint-Maurice" } },
+        slots = payload.weatherSaintMaurice.slots.ifEmpty { cachedAgendaWeather.weatherLeft.slots }
+    )
+    val effectiveWeatherRight = WeatherLocationBlock(
+        city = payload.weatherGrasse.city.ifBlank { cachedAgendaWeather.weatherRight.city.ifBlank { "Grasse" } },
+        slots = payload.weatherGrasse.slots.ifEmpty { cachedAgendaWeather.weatherRight.slots }
+    )
 
     val health = payload.health; val activities = payload.activities
     val sortedDisciplines = remember(payload.disciplines) { orderedDisciplines(payload.disciplines) }
@@ -1423,7 +1422,7 @@ val effectiveWeatherRight = WeatherLocationBlock(
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) { HeaderAppAvatar(palette); Column { Text("Cockpit Garmin", style = MaterialTheme.typography.titleMedium, fontFamily = titleFontFamily, fontWeight = FontWeight.Bold, color = Color(0xFFFFFBF2)); Text("Navigation & affichage", style = MaterialTheme.typography.bodySmall, fontFamily = bodyFontFamily, color = Color(0xFFE7D8C1)) } }
                 HorizontalDivider(color = Color(0xFF7F1D1D))
                 NavigationDrawerItem(icon = { Icon(Icons.Rounded.Star, null, tint = palette.textPrimary) }, label = { Text("Courses officielles (${officialActivities.size})", fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = palette.textPrimary) }, selected = false, onClick = { playClick(); coroutineScope.launch { drawerState.close() }; showOfficialRacePage = true }, shape = RoundedCornerShape(50), colors = NavigationDrawerItemDefaults.colors(unselectedContainerColor = palette.subCardBg))
-                CockpitPage.values().forEach { page ->
+                CockpitPage.entries.forEach { page ->
                     val sel = currentPage == page
                     NavigationDrawerItem(icon = { Icon(Icons.Rounded.DateRange, null, tint = if (sel) palette.pillSelectedText else palette.accentRed) }, label = { Text(page.menuLabel, fontFamily = bodyFontFamily, fontWeight = if (sel) FontWeight.ExtraBold else FontWeight.SemiBold, color = if (sel) palette.pillSelectedText else palette.textPrimary) }, selected = sel, onClick = { playClick(); currentPage = page; coroutineScope.launch { drawerState.close() } }, shape = RoundedCornerShape(50), colors = NavigationDrawerItemDefaults.colors(selectedContainerColor = palette.pillSelectedBg, unselectedContainerColor = palette.subCardBg))
                 }
@@ -1456,7 +1455,6 @@ val effectiveWeatherRight = WeatherLocationBlock(
                         if (currentPage == CockpitPage.FETE_METEO) {
                             TopFeteVacancesObjectifRow(effectiveAgenda, dateLabelText, palette, titleFontFamily, bodyFontFamily)
                             WeatherSplitRow(effectiveWeatherLeft, effectiveWeatherRight, weeklyDays, palette, titleFontFamily, bodyFontFamily, onCitySelected = { if (endpointUrl.isNotBlank()) viewModel.refresh(endpointUrl) }, modifier = Modifier.fillMaxWidth())
-
                         }
                         if (currentPage == CockpitPage.SANTE) HealthHorizontalStrip(health, activities, palette, titleFontFamily, bodyFontFamily, Modifier.fillMaxWidth())
                         val visibleDisciplines = remember(sortedDisciplines, currentPage) {
@@ -1498,7 +1496,7 @@ val effectiveWeatherRight = WeatherLocationBlock(
         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             SectionBadgePill("PARTAGE STORY 9:16", palette.accentRed, titleFontFamily, Icons.Rounded.Share)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                StoryPeriod.values().forEach { p -> Box(modifier = Modifier.clip(RoundedCornerShape(50)).background(if (p == selectedPeriod) Color(0xFFFBBF24) else palette.subCardBg).clickable { playClick(); selectedPeriod = p; shareStatus = null }.padding(horizontal = 12.dp, vertical = 6.dp)) { Text(p.label, color = palette.textPrimary, fontWeight = FontWeight.ExtraBold) } }
+                StoryPeriod.entries.forEach { p -> Box(modifier = Modifier.clip(RoundedCornerShape(50)).background(if (p == selectedPeriod) Color(0xFFFBBF24) else palette.subCardBg).clickable { playClick(); selectedPeriod = p; shareStatus = null }.padding(horizontal = 12.dp, vertical = 6.dp)) { Text(p.label, color = palette.textPrimary, fontWeight = FontWeight.ExtraBold) } }
             }
             Button(onClick = {
                 playClick()
