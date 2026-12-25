@@ -1759,7 +1759,7 @@ private fun StoryShareCard(
                 Text(selectedPeriod.label, style = MaterialTheme.typography.labelSmall, fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = Color(0xFFFBBF24))
             }
             FlowRow(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                StoryPeriod.entries.forEach { period ->
+                StoryPeriod.values().forEach { period ->
                     val isSel = period == selectedPeriod
                     Box(contentAlignment = Alignment.Center, modifier = Modifier.clip(RoundedCornerShape(50)).background(if (isSel) Color(0xFFFBBF24) else palette.subCardBg).clickable { playClick(); selectedPeriod = period; shareStatus = null }.padding(horizontal = 12.dp, vertical = 6.dp)) {
                         Text(period.label, style = MaterialTheme.typography.labelSmall, fontFamily = bodyFontFamily, fontWeight = FontWeight.ExtraBold, color = palette.textPrimary)
@@ -2473,7 +2473,7 @@ fun CockpitScreen(
     var currentPage by rememberSaveable { mutableStateOf(CockpitPage.FETE_METEO) }
 
     fun navigatePageByOffset(delta: Int) {
-        val pages = CockpitPage.entries
+        val pages = CockpitPage.values()
         val currentIdx = pages.indexOf(currentPage).coerceAtLeast(0)
         val nextIdx = (currentIdx + delta).coerceIn(0, pages.lastIndex)
         if (nextIdx != currentIdx) { playClick(); currentPage = pages[nextIdx] }
@@ -2612,7 +2612,7 @@ fun CockpitScreen(
                         shape = RoundedCornerShape(50),
                         colors = NavigationDrawerItemDefaults.colors(unselectedContainerColor = palette.subCardBg)
                     )
-                    CockpitPage.entries.forEach { page ->
+                    CockpitPage.values().forEach { page ->
                         val isSelected = currentPage == page
                         val pageIcon = when (page) {
                             CockpitPage.FETE_METEO -> Icons.Rounded.DateRange
