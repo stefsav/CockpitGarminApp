@@ -306,7 +306,7 @@ private fun computeMonthlyDistancesByGroup(
         val targetTotal = if (yearTotalFromDisc > 0f) yearTotalFromDisc else activitiesSum
         val remaining = (targetTotal - currentMonthFromDisc).coerceAtLeast(0f)
         val priorMonths = (0..11).filter { it != currentMonthIdx && totals[it] > 0f }
-        if (currentMonthFromDisc > 0f) totals[currentMonthIdx] = currentMonthDisc
+        if (currentMonthFromDisc > 0f) totals[currentMonthIdx] = currentMonthFromDisc
         if (priorMonths.isNotEmpty() && remaining > 0f) {
             val priorSum = priorMonths.sumOf { totals[it].toDouble() }.toFloat().coerceAtLeast(0.001f)
             val ratio = remaining / priorSum
