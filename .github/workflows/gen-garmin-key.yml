@@ -1,0 +1,16 @@
+name: Generate Garmin Dev Key (temp)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  gen-key:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Generate RSA DER key & base64
+        run: |
+          openssl genrsa -out private_key.pem 4096
+          openssl pkcs8 -topk8 -inform PEM -outform DER -in private_key.pem -out developer_key.der -nocrypt
+          echo "--- COPY THIS INTO GARMIN_DEV_KEY_B64 ---"
+          base64 -w 0 developer_key.der
+          echo ""
