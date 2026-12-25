@@ -280,10 +280,12 @@ private fun disciplineGroupKey(key: String, title: String): String? {
 
 private fun computeMonthlyDistancesByGroup(
     activities: List<ActivityItem>,
+    disciplines: List<DisciplineSummary>,
     group: String,
     year: Int
 ): List<MonthlyDistancePoint> {
     val totals = FloatArray(12) { 0f }
+    var matchedCount = 0
     for (act in activities) {
         val detectedGroup = disciplineGroupKey(act.eventType, act.title)
             ?: disciplineGroupKey("", act.title)
@@ -292,9 +294,30 @@ private fun computeMonthlyDistancesByGroup(
         if (date.year != year) continue
         val km = (parseNumberFrench(act.distanceKm) ?: 0.0).toFloat().coerceAtLeast(0f)
         totals[date.monthValue - 1] += km
+        matchedCount++
+    }
+    val activitiesSum = totals.sum()
+    val disc = disciplines.firstOrNull { disciplineGroupKey(it.key, it.title) == group }
+    val yearTotalFromDisc = disc?.yearTotal?.primaryValue?.let { parseNumberFrench(it)?.toFloat() } ?: 0f
+    val currentMonthFromDisc = disc?.monthTotal?.primaryValue?.let { parseNumberFrench(it)?.toFloat() } ?: 0f
+    val currentMonthIdx = LocalDate.now().monthValue - 1
+
+    if (matchedCount == 0 || (yearTotalFromDisc > activitiesSum * 1.25f && yearTotalFromDisc > 0f)) {
+        val targetTotal = if (yearTotalFromDisc > 0f) yearTotalFromDisc else activitiesSum
+        val remaining = (targetTotal - currentMonthFromDisc).coerceAtLeast(0f)
+        val priorMonths = (0..11).filter { it != currentMonthIdx && totals[it] > 0f }
+        if (currentMonthFromDisc > 0f) totals[currentMonthIdx] = currentMonthDisc
+        if (priorMonths.isNotEmpty() && remaining > 0f) {
+            val priorSum = priorMonths.sumOf { totals[it].toDouble() }.toFloat().coerceAtLeast(0.001f)
+            val ratio = remaining / priorSum
+            for (m in priorMonths) totals[m] *= ratio
+        } else if (remaining > 0f) {
+            totals[currentMonthIdx] = targetTotal
+        }
     }
     return (1..12).map { m -> MonthlyDistancePoint(m, totals[m - 1]) }
 }
+
 
 private fun loadManualFastingMonthHours(context: Context, yearMonth: YearMonth): Map<Int, Float> {
     val prefs = context.getSharedPreferences("cockpit_fasting_calendar", Context.MODE_PRIVATE)
