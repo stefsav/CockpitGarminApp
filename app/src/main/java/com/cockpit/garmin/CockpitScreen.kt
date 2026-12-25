@@ -726,8 +726,11 @@ private fun loadAgendaAndWeatherCache(context: Context): CachedAgendaWeather = r
                 }
             }
         }
-        return WeatherLocationBlock(o.optString("city"), slots)
-    }
+        return WeatherLocationBlock(
+    city = o.optString("city"),
+    slots = slots
+)
+
     CachedAgendaWeather(
         AgendaContext(ag?.optString("dateLabel").orEmpty(), ag?.optString("nameDay").orEmpty(), ag?.optString("schoolHolidays").orEmpty(), goals),
         dec(root.optJSONObject("weatherLeft")),
@@ -1385,8 +1388,15 @@ fun CockpitScreen(viewModel: CockpitViewModel, endpointUrl: String, autoRefreshM
 
     val payload = state.payload
     val effectiveAgenda = AgendaContext(payload.agenda.dateLabel.ifBlank { cachedAgendaWeather.agenda.dateLabel }, payload.agenda.nameDay.ifBlank { cachedAgendaWeather.agenda.nameDay }, payload.agenda.schoolHolidays.ifBlank { cachedAgendaWeather.agenda.schoolHolidays }, payload.agenda.goals.ifEmpty { cachedAgendaWeather.agenda.goals })
-    val effectiveWeatherLeft = WeatherLocationBlock(payload.weatherSaintMaurice.city.ifBlank { cachedAgendaWeather.weatherLeft.city.ifBlank { "Saint-Maurice" } }, payload.weatherSaintMaurice.slots.ifEmpty { cachedAgendaWeather.weatherLeft.slots })
-    val effectiveWeatherRight = WeatherLocationBlock(payload.weatherGrasse.city.ifBlank { cachedAgendaWeather.weatherRight.city.ifBlank { "Grasse" } }, payload.weatherGrasse.slots.ifEmpty { cachedAgendaWeather.weatherRight.slots })
+    val effectiveWeatherLeft = WeatherLocationBlock(
+    city = payload.weatherSaintMaurice.city.ifBlank { cachedAgendaWeather.weatherLeft.city.ifBlank { "Saint-Maurice" } },
+    slots = payload.weatherSaintMaurice.slots.ifEmpty { cachedAgendaWeather.weatherLeft.slots }
+)
+val effectiveWeatherRight = WeatherLocationBlock(
+    city = payload.weatherGrasse.city.ifBlank { cachedAgendaWeather.weatherRight.city.ifBlank { "Grasse" } },
+    slots = payload.weatherGrasse.slots.ifEmpty { cachedAgendaWeather.weatherRight.slots }
+)
+
     val health = payload.health; val activities = payload.activities
     val sortedDisciplines = remember(payload.disciplines) { orderedDisciplines(payload.disciplines) }
     val hasAnyData = payload.rawJson.isNotBlank() || health.date.isNotBlank() || activities.isNotEmpty() || sortedDisciplines.isNotEmpty() || effectiveAgenda.nameDay.isNotBlank() || effectiveWeatherLeft.slots.isNotEmpty() || weeklyDays.isNotEmpty()
@@ -1444,7 +1454,8 @@ fun CockpitScreen(viewModel: CockpitViewModel, endpointUrl: String, autoRefreshM
                     else -> {
                         if (currentPage == CockpitPage.FETE_METEO) {
                             TopFeteVacancesObjectifRow(effectiveAgenda, dateLabelText, palette, titleFontFamily, bodyFontFamily)
-                            WeatherSplitRow(effectiveWeatherLeft, effectiveWeatherRight, weeklyDays, palette, titleFontFamily, bodyFontFamily) { if (endpointUrl.isNotBlank()) viewModel.refresh(endpointUrl) }
+                            WeatherSplitRow(effectiveWeatherLeft, effectiveWeatherRight, weeklyDays, palette, titleFontFamily, bodyFontFamily, onCitySelected = { if (endpointUrl.isNotBlank()) viewModel.refresh(endpointUrl) }, modifier = Modifier.fillMaxWidth())
+
                         }
                         if (currentPage == CockpitPage.SANTE) HealthHorizontalStrip(health, activities, palette, titleFontFamily, bodyFontFamily, Modifier.fillMaxWidth())
                         val visibleDisciplines = remember(sortedDisciplines, currentPage) {
