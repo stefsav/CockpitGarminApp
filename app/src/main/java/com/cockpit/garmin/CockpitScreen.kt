@@ -949,7 +949,7 @@ private fun DrawScope.drawFastingDialFaceCanvas(center: Offset, dialRadius: Floa
         for (h in 0..maxH step tickStep) {
             val frac = (h.toDouble() / maxScaleHours).toFloat().coerceIn(0f, 1f)
             val rad = Math.toRadians(((zeroHourAngleDeg - 90f) + frac * totalSweepDeg).toDouble())
-            val rText = dialRadius * 0.84f
+            val rText = dialRadius * 1.14f
             val tx = center.x + cos(rad).toFloat() * rText
             val ty = center.y + sin(rad).toFloat() * rText + labelPaint.textSize * 0.35f
             c.nativeCanvas.drawText("${h}h", tx, ty, labelPaint)
