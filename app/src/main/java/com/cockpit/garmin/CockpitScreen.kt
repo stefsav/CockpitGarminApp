@@ -454,6 +454,213 @@ private fun setMedalRotationDeg(context: Context, raceId: String, deg: Int) {
         .apply()
 }
 
+enum class MedalCropShape { CIRCLE, SQUARE }
+
+@Composable
+fun MedalCropEditor(
+    bitmap: Bitmap,
+    shape: MedalCropShape,
+    rotationDeg: Int,
+    onShapeChange: (MedalCropShape) -> Unit,
+    onRotate90: () -> Unit,
+    onConfirmCrop: (Bitmap, MedalCropShape) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var scale by remember(bitmap, shape) { mutableFloatStateOf(1f) }
+    var offset by remember(bitmap, shape) { mutableStateOf(Offset.Zero) }
+
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            FilterChip(
+                selected = shape == MedalCropShape.CIRCLE,
+                onClick = { onShapeChange(MedalCropShape.CIRCLE) },
+                label = { Text("Rond") }
+            )
+            FilterChip(
+                selected = shape == MedalCropShape.SQUARE,
+                onClick = { onShapeChange(MedalCropShape.SQUARE) },
+                label = { Text("Carré") }
+            )
+            TextButton(onClick = {
+                scale = 1f
+                offset = Offset.Zero
+                onRotate90()
+            }) { Text("↻ 90°") }
+            TextButton(onClick = {
+                scale = 1f
+                offset = Offset.Zero
+            }) { Text("Reset") }
+        }
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(1f)
+                .clip(RoundedCornerShape(16.dp))
+                .background(Color(0xFF1A0A0C))
+                .pointerInput(bitmap, shape) {
+                    detectTransformGestures { _, pan, zoom, _ ->
+                        scale = (scale * zoom).coerceIn(1f, 3.5f)
+                        offset += pan
+                    }
+                },
+            contentAlignment = Alignment.Center
+        ) {
+            Image(
+                bitmap = bitmap.asImageBitmap(),
+                contentDescription = "Cadrage médaille",
+                contentScale = ContentScale.Fit,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        rotationZ = rotationDeg.toFloat()
+                        scaleX = scale
+                        scaleY = scale
+                        translationX = offset.x
+                        translationY = offset.y
+                    }
+            )
+
+            Canvas(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        compositingStrategy = CompositingStrategy.Offscreen
+                    }
+            ) {
+                val guideSize = size.minDimension * 0.82f
+                val left = (size.width - guideSize) / 2f
+                val top = (size.height - guideSize) / 2f
+
+                drawRect(Color(0xAA000000))
+                if (shape == MedalCropShape.CIRCLE) {
+                    drawCircle(
+                        color = Color.Transparent,
+                        radius = guideSize / 2f,
+                        center = center,
+                        blendMode = BlendMode.Clear
+                    )
+                    drawCircle(
+                        color = Color(0xFFFBBF24),
+                        radius = guideSize / 2f,
+                        center = center,
+                        style = Stroke(width = 3.dp.toPx())
+                    )
+                } else {
+                    drawRoundRect(
+                        color = Color.Transparent,
+                        topLeft = Offset(left, top),
+                        size = Size(guideSize, guideSize),
+                        cornerRadius = CornerRadius(12.dp.toPx()),
+                        blendMode = BlendMode.Clear
+                    )
+                    drawRoundRect(
+                        color = Color(0xFFFBBF24),
+                        topLeft = Offset(left, top),
+                        size = Size(guideSize, guideSize),
+                        cornerRadius = CornerRadius(12.dp.toPx()),
+                        style = Stroke(width = 3.dp.toPx())
+                    )
+                }
+            }
+        }
+
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Zoom ${"%.1f".format(scale)}x", modifier = Modifier.width(84.dp))
+            Slider(
+                value = scale,
+                onValueChange = { scale = it },
+                valueRange = 1f..3.5f
+            )
+        }
+
+        Button(
+            onClick = {
+                val cropped = renderMedalBitmap(bitmap, shape, rotationDeg, scale, offset)
+                onConfirmCrop(cropped, shape)
+            },
+            modifier = Modifier.fillMaxWidth()
+        ) { Text("Valider le cadrage") }
+    }
+}
+
+private fun renderMedalBitmap(
+    source: Bitmap,
+    shape: MedalCropShape,
+    rotationDeg: Int,
+    scale: Float,
+    panOffset: Offset,
+    outSize: Int = 512
+): Bitmap {
+    val normRot = ((rotationDeg % 360) + 360) % 360
+    val rotated = if (normRot == 0) {
+        source
+    } else {
+        val matrix = android.graphics.Matrix().apply { postRotate(normRot.toFloat()) }
+        Bitmap.createBitmap(source, 0, 0, source.width, source.height, matrix, true)
+    }
+
+    val output = Bitmap.createBitmap(outSize, outSize, Bitmap.Config.ARGB_8888)
+    val canvas = android.graphics.Canvas(output)
+    val cx = outSize / 2f
+    val cy = outSize / 2f
+    val guideSize = outSize * 0.82f
+
+    canvas.save()
+    val clipPath = android.graphics.Path()
+    if (shape == MedalCropShape.CIRCLE) {
+        clipPath.addOval(
+            cx - guideSize / 2f,
+            cy - guideSize / 2f,
+            cx + guideSize / 2f,
+            cy + guideSize / 2f,
+            android.graphics.Path.Direction.CW
+        )
+    } else {
+        val radius = outSize * 0.04f
+        clipPath.addRoundRect(
+            cx - guideSize / 2f,
+            cy - guideSize / 2f,
+            cx + guideSize / 2f,
+            cy + guideSize / 2f,
+            radius,
+            radius,
+            android.graphics.Path.Direction.CW
+        )
+    }
+    canvas.clipPath(clipPath)
+
+    val fitScale = minOf(outSize.toFloat() / rotated.width, outSize.toFloat() / rotated.height)
+    val drawW = rotated.width * fitScale * scale
+    val drawH = rotated.height * fitScale * scale
+    val factor = outSize.toFloat() / 360f
+    val left = cx - drawW / 2f + panOffset.x * factor
+    val top = cy - drawH / 2f + panOffset.y * factor
+
+    val dst = android.graphics.RectF(left, top, left + drawW, top + drawH)
+    canvas.drawBitmap(
+        rotated,
+        null,
+        dst,
+        android.graphics.Paint(
+            android.graphics.Paint.FILTER_BITMAP_FLAG or android.graphics.Paint.ANTI_ALIAS_FLAG
+        )
+    )
+    canvas.restore()
+
+    if (rotated !== source) {
+        rotated.recycle()
+    }
+    return output
+}
+
+
 private data class TracePoint(val lat: Double, val lon: Double)
 
 private data class DisciplineTraceData(
