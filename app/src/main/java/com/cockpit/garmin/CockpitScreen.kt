@@ -1,4 +1,4 @@
-Package com.cockpit.garmin
+package com.cockpit.garmin
 
 import android.Manifest
 import android.content.Context
@@ -27,8 +27,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.foundation.gestures.detectTransformGestures 
-import androidx.compose.foundation.layout.aspectRatio 
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -38,6 +37,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -70,6 +70,7 @@ import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
@@ -77,6 +78,7 @@ import androidx.compose.material3.NavigationDrawerItem
 import androidx.compose.material3.NavigationDrawerItemDefaults
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDrawerState
@@ -97,10 +99,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
@@ -112,6 +117,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -125,17 +131,13 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.graphics.BlendMode
-import androidx.compose.ui.graphics.CompositingStrategy
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.material3.Slider
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.core.content.res.ResourcesCompat
@@ -163,9 +165,11 @@ import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
+import java.time.YearMonth
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.DateTimeParseException
+import java.time.format.TextStyle
 import java.time.temporal.ChronoUnit
 import java.time.temporal.TemporalAdjusters
 import java.util.Locale
@@ -184,6 +188,64 @@ private const val GARMIN_TRACES_RAW_URL =
     "https://raw.githubusercontent.com/stefsav/CockpitGarminApp/main/garmin_traces.json"
 private val ATHLETE_BIRTH_DATE: LocalDate = LocalDate.of(1964, 10, 3)
 private const val ATHLETE_GENDER_CODE = "H"
+
+data class MonthlyDistancePoint(val monthIndex: Int, val km: Float)
+data class FastingDayRecord(val dayOfMonth: Int, val hours: Float?)
+
+enum class FastingCalendarStatus {
+    GREEN_18PLUS,
+    ORANGE_12_TO_16,
+    AMBER_16_TO_18,
+    RED_UNDER_12,
+    NONE
+}
+
+fun classifyFastingCalendarHours(hours: Float?): FastingCalendarStatus {
+    if (hours == null || hours <= 0f) return FastingCalendarStatus.NONE
+    return when {
+        hours >= 18f -> FastingCalendarStatus.GREEN_18PLUS
+        hours >= 16f -> FastingCalendarStatus.AMBER_16_TO_18
+        hours >= 12f -> FastingCalendarStatus.ORANGE_12_TO_16
+        else -> FastingCalendarStatus.RED_UNDER_12
+    }
+}
+
+private fun loadManualFastingMonthHours(context: Context, yearMonth: YearMonth): Map<Int, Float> {
+    val prefs = context.getSharedPreferences("cockpit_fasting_calendar", Context.MODE_PRIVATE)
+    val prefix = String.format(Locale.ROOT, "%04d-%02d-", yearMonth.year, yearMonth.monthValue)
+    return buildMap {
+        for (day in 1..yearMonth.lengthOfMonth()) {
+            val key = prefix + String.format(Locale.ROOT, "%02d", day)
+            if (prefs.contains(key)) {
+                val h = prefs.getFloat(key, -1f)
+                if (h >= 0f) put(day, h)
+            }
+        }
+    }
+}
+
+private fun saveManualFastingDayHours(context: Context, yearMonth: YearMonth, day: Int, hours: Float?) {
+    val key = String.format(Locale.ROOT, "%04d-%02d-%02d", yearMonth.year, yearMonth.monthValue, day)
+    val editor = context.getSharedPreferences("cockpit_fasting_calendar", Context.MODE_PRIVATE).edit()
+    if (hours == null) editor.remove(key) else editor.putFloat(key, hours.coerceAtLeast(0f))
+    editor.apply()
+}
+
+private fun computeMonthlyDistancesByGroup(
+    activities: List<ActivityItem>,
+    group: String,
+    year: Int
+): List<MonthlyDistancePoint> {
+    val totals = FloatArray(12) { 0f }
+    for (act in activities) {
+        if (disciplineGroupKey(act.eventType, act.title) != group) continue
+        val date = parseFlexibleLocalDate(act.date) ?: continue
+        if (date.year != year) continue
+        val km = (parseNumberFrench(act.distanceKm) ?: 0.0).toFloat().coerceAtLeast(0f)
+        totals[date.monthValue - 1] += km
+    }
+    return (1..12).map { m -> MonthlyDistancePoint(m, totals[m - 1]) }
+}
 
 @Composable
 private fun rememberCustomClickSound(
@@ -388,6 +450,35 @@ private fun syncFastingStateToWidgetStorage(context: Context, state: FastingPers
     FastingWidgetProvider.updateAllWidgets(context)
 }
 
+private fun computeFastingMonthRecords(
+    context: Context,
+    state: FastingPersistedState,
+    yearMonth: YearMonth
+): List<FastingDayRecord> {
+    val zone = ZoneId.systemDefault()
+    val manual = loadManualFastingMonthHours(context, yearMonth)
+    val computedMax = mutableMapOf<Int, Float>()
+
+    fun addSession(startMs: Long, endMs: Long) {
+        if (endMs <= startMs) return
+        val startDt = Instant.ofEpochMilli(startMs).atZone(zone).toLocalDate()
+        if (YearMonth.from(startDt) == yearMonth) {
+            val hours = ((endMs - startMs) / 3_600_000.0).toFloat()
+            val prev = computedMax[startDt.dayOfMonth] ?: 0f
+            computedMax[startDt.dayOfMonth] = max(prev, hours)
+        }
+    }
+
+    for (rec in state.history) addSession(rec.startEpochMs, rec.endEpochMs)
+    if (state.isRunning && state.startEpochMs != null && state.startEpochMs > 0L) {
+        addSession(state.startEpochMs, max(System.currentTimeMillis(), state.startEpochMs))
+    }
+
+    return (1..yearMonth.lengthOfMonth()).map { day ->
+        FastingDayRecord(day, manual[day] ?: computedMax[day])
+    }
+}
+
 private data class WeekDayFastingCell(val shortLetter: String, val durationMs: Long)
 
 private fun computeAlignedWeekDayCells(
@@ -447,6 +538,196 @@ private fun computeTodayFastingSummary(state: FastingPersistedState, nowEpochMs:
     return "0h00"
 }
 
+@Composable
+private fun AnnualVolumeStatsPage(
+    year: Int,
+    runMonthlyKm: List<MonthlyDistancePoint>,
+    bikeMonthlyKm: List<MonthlyDistancePoint>,
+    hikeMonthlyKm: List<MonthlyDistancePoint>,
+    palette: CockpitPalette,
+    titleFontFamily: FontFamily,
+    bodyFontFamily: FontFamily,
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "Kilomètres annuels $year",
+                style = MaterialTheme.typography.titleLarge,
+                fontFamily = titleFontFamily,
+                color = if (palette.isDark) Color(0xFFFFFBF2) else palette.textPrimary
+            )
+            TextButton(onClick = onBack) {
+                Text("Retour", color = Color(0xFFFBBF24), fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold)
+            }
+        }
+        MonthlyBarChartCard("Run (km)", Color(0xFF2563EB), runMonthlyKm, palette, bodyFontFamily)
+        MonthlyBarChartCard("Vélo (km)", Color(0xFF059669), bikeMonthlyKm, palette, bodyFontFamily)
+        MonthlyBarChartCard("Randonnée (km)", Color(0xFFD97706), hikeMonthlyKm, palette, bodyFontFamily)
+    }
+}
+
+@Composable
+private fun MonthlyBarChartCard(
+    title: String,
+    accentColor: Color,
+    data: List<MonthlyDistancePoint>,
+    palette: CockpitPalette,
+    bodyFontFamily: FontFamily
+) {
+    val labels = listOf("J", "F", "M", "A", "M", "J", "J", "A", "S", "O", "N", "D")
+    val values = remember(data) {
+        (1..12).map { m -> data.firstOrNull { it.monthIndex == m }?.km?.coerceAtLeast(0f) ?: 0f }
+    }
+    val total = remember(values) { values.sum() }
+    val maxVal = remember(values) { (values.maxOrNull() ?: 1f).coerceAtLeast(1f) }
+
+    StyledSurfaceCard(
+        modifier = Modifier.fillMaxWidth(),
+        border = BorderStroke(1.5.dp, palette.borderColor),
+        solidColor = palette.subCardBg,
+        gradient = palette.subCardGradient
+    ) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text(title, style = MaterialTheme.typography.titleMedium, fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = palette.textPrimary)
+                Text(
+                    text = String.format(Locale.FRANCE, "%.1f km", total),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontFamily = bodyFontFamily,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = accentColor
+                )
+            }
+            Canvas(modifier = Modifier.fillMaxWidth().height(150.dp)) {
+                val slotW = size.width / 12f
+                val barW = slotW * 0.58f
+                val bottomPad = 14.dp.toPx()
+                val chartH = (size.height - bottomPad).coerceAtLeast(1f)
+                drawLine(Color.Gray.copy(alpha = 0.35f), Offset(0f, chartH), Offset(size.width, chartH), 1.dp.toPx())
+                values.forEachIndexed { i, km ->
+                    val h = chartH * (km / maxVal).coerceIn(0f, 1f)
+                    val left = i * slotW + (slotW - barW) / 2f
+                    drawRoundRect(
+                        color = accentColor,
+                        topLeft = Offset(left, chartH - h),
+                        size = Size(barW, h.coerceAtLeast(if (km > 0f) 4.dp.toPx() else 0f)),
+                        cornerRadius = CornerRadius(6.dp.toPx(), 6.dp.toPx())
+                    )
+                }
+            }
+            Row(modifier = Modifier.fillMaxWidth()) {
+                labels.forEach { l ->
+                    Text(l, modifier = Modifier.weight(1f), textAlign = TextAlign.Center, style = MaterialTheme.typography.labelSmall, fontFamily = bodyFontFamily, color = palette.textMuted)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FastingCalendarPage(
+    yearMonth: YearMonth,
+    records: List<FastingDayRecord>,
+    palette: CockpitPalette,
+    titleFontFamily: FontFamily,
+    bodyFontFamily: FontFamily,
+    onPreviousMonth: () -> Unit,
+    onNextMonth: () -> Unit,
+    onSelectDay: (Int) -> Unit,
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val firstDayOfWeek = remember(yearMonth) { (yearMonth.atDay(1).dayOfWeek.value - 1) % 7 }
+    val daysInMonth = remember(yearMonth) { yearMonth.lengthOfMonth() }
+    val byDay = remember(records) { records.associateBy { it.dayOfMonth } }
+    val greenCount = records.count { classifyFastingCalendarHours(it.hours) == FastingCalendarStatus.GREEN_18PLUS }
+    val orangeCount = records.count { classifyFastingCalendarHours(it.hours) == FastingCalendarStatus.ORANGE_12_TO_16 }
+    val redCount = records.count { classifyFastingCalendarHours(it.hours) == FastingCalendarStatus.RED_UNDER_12 }
+
+    StyledSurfaceCard(
+        modifier = modifier.fillMaxWidth(),
+        border = BorderStroke(1.5.dp, palette.borderColor),
+        solidColor = palette.subCardBg,
+        gradient = palette.subCardGradient
+    ) {
+        Column(modifier = Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                val monthLabel = yearMonth.month.getDisplayName(TextStyle.FULL, Locale.FRANCE).replaceFirstChar { it.uppercase() }
+                Text("Jeûnes • $monthLabel ${yearMonth.year}", style = MaterialTheme.typography.titleMedium, fontFamily = titleFontFamily, fontWeight = FontWeight.Bold, color = palette.textPrimary)
+                TextButton(onClick = onBack) { Text("Retour", color = palette.accentRed, fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold) }
+            }
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = onPreviousMonth) { Text("◀", color = palette.textPrimary) }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    LegendBadge(Color(0xFF16A34A), "≥18h ($greenCount)", bodyFontFamily, palette)
+                    LegendBadge(Color(0xFFF59E0B), "12–16h ($orangeCount)", bodyFontFamily, palette)
+                    LegendBadge(Color(0xFFDC2626), "<12h ($redCount)", bodyFontFamily, palette)
+                }
+                IconButton(onClick = onNextMonth) { Text("▶", color = palette.textPrimary) }
+            }
+            Row(modifier = Modifier.fillMaxWidth()) {
+                listOf("Lun", "Mar", "Mer", "Jeu", "Ven", "Sam", "Dim").forEach { d ->
+                    Text(d, modifier = Modifier.weight(1f), textAlign = TextAlign.Center, style = MaterialTheme.typography.labelSmall, fontFamily = bodyFontFamily, color = palette.textMuted)
+                }
+            }
+            val rows = (firstDayOfWeek + daysInMonth + 6) / 7
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                for (row in 0 until rows) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        for (col in 0 until 7) {
+                            val dayNum = row * 7 + col - firstDayOfWeek + 1
+                            if (dayNum !in 1..daysInMonth) {
+                                Spacer(modifier = Modifier.weight(1f).aspectRatio(1f))
+                            } else {
+                                val hours = byDay[dayNum]?.hours
+                                val status = classifyFastingCalendarHours(hours)
+                                val bg = when (status) {
+                                    FastingCalendarStatus.GREEN_18PLUS -> Color(0xFF16A34A)
+                                    FastingCalendarStatus.ORANGE_12_TO_16 -> Color(0xFFF59E0B)
+                                    FastingCalendarStatus.AMBER_16_TO_18 -> Color(0xFF84CC16)
+                                    FastingCalendarStatus.RED_UNDER_12 -> Color(0xFFDC2626)
+                                    FastingCalendarStatus.NONE -> Color(0xFF3F3F46)
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .aspectRatio(1f)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(bg.copy(alpha = if (status == FastingCalendarStatus.NONE) 0.35f else 0.92f))
+                                        .clickable { onSelectDay(dayNum) }
+                                        .padding(2.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                        Text(dayNum.toString(), color = Color.White, style = MaterialTheme.typography.bodySmall, fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold)
+                                        if (hours != null) {
+                                            Text(String.format(Locale.FRANCE, "%.0fh", hours), color = Color.White, style = MaterialTheme.typography.labelSmall, fontFamily = bodyFontFamily)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LegendBadge(color: Color, label: String, bodyFontFamily: FontFamily, palette: CockpitPalette) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        Box(modifier = Modifier.size(9.dp).clip(CircleShape).background(color))
+        Text(label, style = MaterialTheme.typography.labelSmall, fontFamily = bodyFontFamily, color = palette.textPrimary)
+    }
+}
+
 private fun getMedalRotationDeg(context: Context, raceId: String): Int {
     if (raceId.isBlank()) return 0
     val prefs = context.getSharedPreferences("cockpit_medal_rotations", Context.MODE_PRIVATE)
@@ -461,6 +742,7 @@ private fun setMedalRotationDeg(context: Context, raceId: String, deg: Int) {
         .putInt("rot_$raceId", normalized)
         .apply()
 }
+
 private fun getMedalCropShape(context: Context, raceId: String): MedalCropShape {
     if (raceId.isBlank()) return MedalCropShape.CIRCLE
     val prefs = context.getSharedPreferences("cockpit_medal_rotations", Context.MODE_PRIVATE)
@@ -477,7 +759,6 @@ private fun setMedalCropShape(context: Context, raceId: String, shape: MedalCrop
         .putString("crop_shape_$raceId", shape.name)
         .apply()
 }
-
 
 enum class MedalCropShape { CIRCLE, SQUARE }
 
@@ -627,7 +908,7 @@ private fun renderMedalBitmap(
     val rotated = if (normRot == 0) {
         source
     } else {
-        val matrix = android.graphics.Matrix().apply { postRotate(normRot.toFloat()) }
+        val matrix = Matrix().apply { postRotate(normRot.toFloat()) }
         Bitmap.createBitmap(source, 0, 0, source.width, source.height, matrix, true)
     }
 
@@ -673,9 +954,7 @@ private fun renderMedalBitmap(
         rotated,
         null,
         dst,
-        android.graphics.Paint(
-            android.graphics.Paint.FILTER_BITMAP_FLAG or android.graphics.Paint.ANTI_ALIAS_FLAG
-        )
+        Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
     )
     canvas.restore()
 
@@ -684,7 +963,6 @@ private fun renderMedalBitmap(
     }
     return output
 }
-
 
 private data class TracePoint(val lat: Double, val lon: Double)
 
@@ -824,6 +1102,7 @@ private fun mergeGarminOfficialRaces(
     }
     return byId.values.toList()
 }
+
 private fun computeMoonPhaseForDate(date: LocalDate = LocalDate.now()): MoonPhaseInfo {
     val synodicMonth = 29.53058867
     val julianDay = date.toEpochDay() + 2440587.5 + 0.5
@@ -1374,6 +1653,7 @@ private fun IntermittentFastingPage(
     titleFontFamily: FontFamily,
     bodyFontFamily: FontFamily,
     playClick: () -> Unit,
+    onOpenCalendar: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -1414,8 +1694,13 @@ private fun IntermittentFastingPage(
             Column(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     SectionBadgePill("SUIVI JEÛNE INTERMITTENT", palette.accentGreen, titleFontFamily, Icons.Rounded.Favorite)
-                    Box(modifier = Modifier.clip(RoundedCornerShape(50)).background(if (fastingState.isRunning) Color(0xFFFBBF24) else palette.subCardBg).padding(horizontal = 9.dp, vertical = 3.dp)) {
-                        Text(if (fastingState.isRunning) "En cours" else "Terminé / Prêt", style = MaterialTheme.typography.labelSmall, fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = palette.textPrimary)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Box(modifier = Modifier.clip(RoundedCornerShape(50)).background(Color(0xFFFBBF24)).clickable { playClick(); onOpenCalendar() }.padding(horizontal = 9.dp, vertical = 3.dp)) {
+                            Text("Calendrier", style = MaterialTheme.typography.labelSmall, fontFamily = bodyFontFamily, fontWeight = FontWeight.ExtraBold, color = Color(0xFF141414))
+                        }
+                        Box(modifier = Modifier.clip(RoundedCornerShape(50)).background(if (fastingState.isRunning) Color(0xFFFBBF24) else palette.subCardBg).padding(horizontal = 9.dp, vertical = 3.dp)) {
+                            Text(if (fastingState.isRunning) "En cours" else "Terminé / Prêt", style = MaterialTheme.typography.labelSmall, fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = palette.textPrimary)
+                        }
                     }
                 }
                 FlowRow(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -1552,6 +1837,7 @@ private fun WeekFastingTable(
         }
     }
 }
+
 private fun isTodayDateLabel(rawDate: String, today: LocalDate): Boolean {
     val parsed = parseFlexibleLocalDate(rawDate)
     if (parsed != null) return parsed == today
@@ -1882,6 +2168,7 @@ private fun computeCalorieTargetAndDiff(
     }
     return "$signText (cible $targetWithActivities)" to dateLabel
 }
+
 private fun formatMealsBreakdownEntries(rawMealsSummary: String): List<HealthMetricEntry> {
     val labelsOrder = listOf("Petit-déjeuner", "Déjeuner", "Encas", "Dîner")
     val valuesByLabel = mutableMapOf<String, String>()
@@ -2088,6 +2375,7 @@ private fun TraceMapCard(trace: DisciplineTraceData, routeColor: Color, palette:
         }
     }
 }
+
 private fun disciplineIcon(key: String, title: String): ImageVector {
     val norm = "${key.lowercase(Locale.FRANCE)} ${title.lowercase(Locale.FRANCE)}"
     return when {
@@ -2240,7 +2528,15 @@ private fun RacePhotoSelectorCard(
 }
 
 @Composable
-private fun OfficialRaceDetailEditor(race: OfficialRace, palette: CockpitPalette, titleFontFamily: FontFamily, bodyFontFamily: FontFamily, onSaveRace: (OfficialRace) -> Unit, onMedalRotationChanged: ((Int) -> Unit)? = null, modifier: Modifier = Modifier) {
+private fun OfficialRaceDetailEditor(
+    race: OfficialRace,
+    palette: CockpitPalette,
+    titleFontFamily: FontFamily,
+    bodyFontFamily: FontFamily,
+    onSaveRace: (OfficialRace) -> Unit,
+    onMedalRotationChanged: ((Int) -> Unit)? = null,
+    modifier: Modifier = Modifier
+) {
     val context = LocalContext.current
     val playClick = rememberCustomClickSound("clic_cockpit")
     var name by remember(race.id) { mutableStateOf(race.name) }
@@ -2254,7 +2550,24 @@ private fun OfficialRaceDetailEditor(race: OfficialRace, palette: CockpitPalette
     var bibPhotoPath by remember(race.id) { mutableStateOf(race.bibPhotoPath) }
     var medalPhotoPath by remember(race.id) { mutableStateOf(race.medalPhotoPath) }
     var medalRotationDeg by remember(race.id) { mutableIntStateOf(getMedalRotationDeg(context, race.id)) }
-    fun buildUpdated(newBib: String? = bibPhotoPath, newMedal: String? = medalPhotoPath) = race.copy(name = name.trim(), dateLabel = dateLabel.trim(), bibNumber = bibNumber.trim(), categoryRank = categoryRank.trim(), distanceLabel = distanceLabel.trim(), location = location.trim(), targetTime = targetTime.trim(), notes = notes.trim(), bibPhotoPath = newBib, medalPhotoPath = newMedal)
+    var showMedalCropEditor by remember(race.id) { mutableStateOf(false) }
+    var medalCropShape by remember(race.id) { mutableStateOf(getMedalCropShape(context, race.id)) }
+    val medalSourceBitmap = remember(medalPhotoPath) {
+        medalPhotoPath?.let { path -> runCatching { BitmapFactory.decodeFile(path) }.getOrNull() }
+    }
+
+    fun buildUpdated(newBib: String? = bibPhotoPath, newMedal: String? = medalPhotoPath) = race.copy(
+        name = name.trim(),
+        dateLabel = dateLabel.trim(),
+        bibNumber = bibNumber.trim(),
+        categoryRank = categoryRank.trim(),
+        distanceLabel = distanceLabel.trim(),
+        location = location.trim(),
+        targetTime = targetTime.trim(),
+        notes = notes.trim(),
+        bibPhotoPath = newBib,
+        medalPhotoPath = newMedal
+    )
 
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         StyledSurfaceCard(modifier = Modifier.fillMaxWidth(), border = BorderStroke(1.5.dp, palette.borderColor), solidColor = palette.cardBg, gradient = palette.cardGradient) {
@@ -2272,96 +2585,108 @@ private fun OfficialRaceDetailEditor(race: OfficialRace, palette: CockpitPalette
                 }
                 OutlinedTextField(location, { location = it }, singleLine = true, label = { Text("Lieu") }, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(notes, { notes = it }, label = { Text("Notes") }, modifier = Modifier.fillMaxWidth())
-                Button(onClick = { playClick(); onSaveRace(buildUpdated()) }, shape = RoundedCornerShape(50), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFBBF24), contentColor = Color(0xFF141414)), modifier = Modifier.fillMaxWidth()) { Text("Sauvegarder", fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold) }
+                Button(onClick = { playClick(); onSaveRace(buildUpdated()) }, shape = RoundedCornerShape(50), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFBBF24), contentColor = Color(0xFF141414)), modifier = Modifier.fillMaxWidth()) {
+                    Text("Sauvegarder", fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold)
+                }
             }
         }
-        RacePhotoSelectorCard("Photo du dossard", bibPhotoPath, "dossard_${race.id}", palette, titleFontFamily, bodyFontFamily, { bibPhotoPath = it; onSaveRace(buildUpdated(newBib = it)) }, { bibPhotoPath = null; onSaveRace(buildUpdated(newBib = null)) })
-        var showMedalCropEditor by remember(race.id) { mutableStateOf(false) }
-var medalCropShape by remember(race.id) { mutableStateOf(getMedalCropShape(context, race.id)) }
-val medalSourceBitmap = remember(medalPhotoPath) {
-    medalPhotoPath?.let { path ->
-        runCatching { android.graphics.BitmapFactory.decodeFile(path) }.getOrNull()
-    }
-}
-
-RacePhotoSelectorCard(
-    "Photo de la médaille",
-    medalPhotoPath,
-    "medaille_${race.id}",
-    palette,
-    titleFontFamily,
-    bodyFontFamily,
-    {
-        medalPhotoPath = it
-        medalRotationDeg = 0
-        showMedalCropEditor = false
-        setMedalRotationDeg(context, race.id, 0)
-        onMedalRotationChanged?.invoke(0)
-        onSaveRace(buildUpdated(newMedal = it))
-    },
-    {
-        medalPhotoPath = null
-        medalRotationDeg = 0
-        showMedalCropEditor = false
-        setMedalRotationDeg(context, race.id, 0)
-        onMedalRotationChanged?.invoke(0)
-        onSaveRace(buildUpdated(newMedal = null))
-    },
-    extraRotationDeg = medalRotationDeg,
-    onRotatePhoto = {
-        val next = (medalRotationDeg + 90) % 360
-        medalRotationDeg = next
-        setMedalRotationDeg(context, race.id, next)
-        onMedalRotationChanged?.invoke(next)
-    }
-)
-
-if (medalSourceBitmap != null) {
-    OutlinedButton(
-        onClick = { showMedalCropEditor = !showMedalCropEditor },
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Text(if (showMedalCropEditor) "Fermer le cadrage" else "Cadrer la médaille")
-    }
-}
-
-if (showMedalCropEditor && medalSourceBitmap != null) {
-    MedalCropEditor(
-        bitmap = medalSourceBitmap,
-        shape = medalCropShape,
-        rotationDeg = medalRotationDeg,
-        onShapeChange = { newShape ->
-            medalCropShape = newShape
-            setMedalCropShape(context, race.id, newShape)
-        },
-        onRotate90 = {
-            val next = (medalRotationDeg + 90) % 360
-            medalRotationDeg = next
-            setMedalRotationDeg(context, race.id, next)
-            onMedalRotationChanged?.invoke(next)
-        },
-        onConfirmCrop = { croppedBitmap, confirmedShape ->
-            val outDir = java.io.File(context.filesDir, "medal_crops").apply { mkdirs() }
-            val outFile = java.io.File(outDir, "medaille_${race.id}_${System.currentTimeMillis()}.png")
-            outFile.outputStream().use { out ->
-                croppedBitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 95, out)
+        RacePhotoSelectorCard(
+            "Photo du dossard",
+            bibPhotoPath,
+            "dossard_${race.id}",
+            palette,
+            titleFontFamily,
+            bodyFontFamily,
+            { bibPhotoPath = it; onSaveRace(buildUpdated(newBib = it)) },
+            { bibPhotoPath = null; onSaveRace(buildUpdated(newBib = null)) }
+        )
+        RacePhotoSelectorCard(
+            "Photo de la médaille",
+            medalPhotoPath,
+            "medaille_${race.id}",
+            palette,
+            titleFontFamily,
+            bodyFontFamily,
+            {
+                medalPhotoPath = it
+                medalRotationDeg = 0
+                showMedalCropEditor = false
+                setMedalRotationDeg(context, race.id, 0)
+                onMedalRotationChanged?.invoke(0)
+                onSaveRace(buildUpdated(newMedal = it))
+            },
+            {
+                medalPhotoPath = null
+                medalRotationDeg = 0
+                showMedalCropEditor = false
+                setMedalRotationDeg(context, race.id, 0)
+                onMedalRotationChanged?.invoke(0)
+                onSaveRace(buildUpdated(newMedal = null))
+            },
+            extraRotationDeg = medalRotationDeg,
+            onRotatePhoto = {
+                val next = (medalRotationDeg + 90) % 360
+                medalRotationDeg = next
+                setMedalRotationDeg(context, race.id, next)
+                onMedalRotationChanged?.invoke(next)
             }
-            val savedPath = outFile.absolutePath
-            medalCropShape = confirmedShape
-            setMedalCropShape(context, race.id, confirmedShape)
-            medalPhotoPath = savedPath
-            medalRotationDeg = 0
-            setMedalRotationDeg(context, race.id, 0)
-            onMedalRotationChanged?.invoke(0)
-            showMedalCropEditor = false
-            onSaveRace(buildUpdated(newMedal = savedPath))
+        )
+        if (medalSourceBitmap != null) {
+            OutlinedButton(
+                onClick = { showMedalCropEditor = !showMedalCropEditor },
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(if (showMedalCropEditor) "Fermer le cadrage" else "Cadrer la médaille")
+            }
         }
-    )
+        if (showMedalCropEditor && medalSourceBitmap != null) {
+            MedalCropEditor(
+                bitmap = medalSourceBitmap,
+                shape = medalCropShape,
+                rotationDeg = medalRotationDeg,
+                onShapeChange = { newShape ->
+                    medalCropShape = newShape
+                    setMedalCropShape(context, race.id, newShape)
+                },
+                onRotate90 = {
+                    val next = (medalRotationDeg + 90) % 360
+                    medalRotationDeg = next
+                    setMedalRotationDeg(context, race.id, next)
+                    onMedalRotationChanged?.invoke(next)
+                },
+                onConfirmCrop = { croppedBitmap, confirmedShape ->
+                    val outDir = File(context.filesDir, "medal_crops").apply { mkdirs() }
+                    val outFile = File(outDir, "medaille_${race.id}_${System.currentTimeMillis()}.png")
+                    outFile.outputStream().use { out ->
+                        croppedBitmap.compress(Bitmap.CompressFormat.PNG, 95, out)
+                    }
+                    val savedPath = outFile.absolutePath
+                    medalCropShape = confirmedShape
+                    setMedalCropShape(context, race.id, confirmedShape)
+                    medalPhotoPath = savedPath
+                    medalRotationDeg = 0
+                    setMedalRotationDeg(context, race.id, 0)
+                    onMedalRotationChanged?.invoke(0)
+                    showMedalCropEditor = false
+                    onSaveRace(buildUpdated(newMedal = savedPath))
+                }
+            )
+        }
+    }
 }
-
 
 @Composable
-private fun OfficialRacesPage(officialActivities: List<ActivityItem>, savedRaces: List<OfficialRace>, palette: CockpitPalette, titleFontFamily: FontFamily, bodyFontFamily: FontFamily, onBack: () -> Unit, onSaveRace: (OfficialRace) -> Unit, onReplaceAllRaces: (List<OfficialRace>) -> Unit, modifier: Modifier = Modifier) {
+private fun OfficialRacesPage(
+    officialActivities: List<ActivityItem>,
+    savedRaces: List<OfficialRace>,
+    palette: CockpitPalette,
+    titleFontFamily: FontFamily,
+    bodyFontFamily: FontFamily,
+    onBack: () -> Unit,
+    onSaveRace: (OfficialRace) -> Unit,
+    onReplaceAllRaces: (List<OfficialRace>) -> Unit,
+    modifier: Modifier = Modifier
+) {
     val context = LocalContext.current
     val playClick = rememberCustomClickSound("clic_cockpit")
     var expandedRaceId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -2431,6 +2756,8 @@ private fun OfficialRacesPage(officialActivities: List<ActivityItem>, savedRaces
 private enum class CockpitPage(val menuLabel: String) {
     FETE_METEO("Fête, Objectif & Météo"),
     JEUNE("Jeûne intermittent"),
+    CALENDRIER_JEUNE("Calendrier jeûnes"),
+    KM_ANNUELS("Km annuels (Run/Vélo/Rando)"),
     SANTE("Santé & Biométrie"),
     COURSE("Course à pied"),
     VELO("Vélo"),
@@ -2471,6 +2798,11 @@ fun CockpitScreen(
     var officialRaces by remember(context) { mutableStateOf(loadOrRestoreOfficialRaces(context)) }
     var showOfficialRacePage by rememberSaveable { mutableStateOf(false) }
     var currentPage by rememberSaveable { mutableStateOf(CockpitPage.FETE_METEO) }
+
+    var fastingMonth by remember { mutableStateOf(YearMonth.now()) }
+    var fastingCalendarVersion by remember { mutableIntStateOf(0) }
+    var editingFastingDay by remember { mutableStateOf<Int?>(null) }
+    var fastingHoursInput by remember { mutableStateOf("") }
 
     fun navigatePageByOffset(delta: Int) {
         val pages = CockpitPage.values()
@@ -2584,6 +2916,42 @@ fun CockpitScreen(
     val sortedDisciplines = remember(payload.disciplines) { orderedDisciplines(payload.disciplines) }
     val hasAnyData = payload.rawJson.isNotBlank() || health.date.isNotBlank() || activities.isNotEmpty() || sortedDisciplines.isNotEmpty() || effectiveAgenda.nameDay.isNotBlank() || effectiveWeatherLeft.slots.isNotEmpty() || weeklyDays.isNotEmpty()
     val dateLabelText = effectiveAgenda.dateLabel.ifBlank { formatFrenchDayMonthYear() }
+
+    val currentYear = remember { LocalDate.now().year }
+    val runMonthlyKm = remember(activities, currentYear) { computeMonthlyDistancesByGroup(activities, "course", currentYear) }
+    val bikeMonthlyKm = remember(activities, currentYear) { computeMonthlyDistancesByGroup(activities, "velo", currentYear) }
+    val hikeMonthlyKm = remember(activities, currentYear) { computeMonthlyDistancesByGroup(activities, "randonnee", currentYear) }
+
+    val fastingState = remember(context, fastingCalendarVersion) { loadFastingState(context) }
+    val fastingMonthRecords = remember(context, fastingMonth, fastingState, fastingCalendarVersion) {
+        computeFastingMonthRecords(context, fastingState, fastingMonth)
+    }
+
+    if (editingFastingDay != null) {
+        val day = editingFastingDay!!
+        AlertDialog(
+            onDismissRequest = { editingFastingDay = null },
+            title = { Text("Jeûne du $day/${fastingMonth.monthValue}/${fastingMonth.year}", fontFamily = bodyFontFamily) },
+            text = {
+                OutlinedTextField(
+                    value = fastingHoursInput,
+                    onValueChange = { fastingHoursInput = it },
+                    singleLine = true,
+                    label = { Text("Heures (vide = supprimer)") }
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val parsed = fastingHoursInput.trim().replace(",", ".").toFloatOrNull()
+                    saveManualFastingDayHours(context, fastingMonth, day, parsed)
+                    fastingCalendarVersion++
+                    editingFastingDay = null
+                }) { Text("Valider") }
+            },
+            dismissButton = { TextButton(onClick = { editingFastingDay = null }) { Text("Annuler") } }
+        )
+    }
+
     val density = LocalDensity.current
     val swipeThresholdPx = remember(density) { with(density) { 56.dp.toPx() } }
     var horizontalDragTotal by remember { mutableFloatStateOf(0f) }
@@ -2615,7 +2983,7 @@ fun CockpitScreen(
                     CockpitPage.values().forEach { page ->
                         val isSelected = currentPage == page
                         val pageIcon = when (page) {
-                            CockpitPage.FETE_METEO -> Icons.Rounded.DateRange
+                            CockpitPage.FETE_METEO, CockpitPage.CALENDRIER_JEUNE, CockpitPage.KM_ANNUELS -> Icons.Rounded.DateRange
                             CockpitPage.JEUNE, CockpitPage.SANTE, CockpitPage.YOGA -> Icons.Rounded.Favorite
                             CockpitPage.COURSE -> Icons.Rounded.PlayArrow
                             CockpitPage.VELO -> Icons.Rounded.Refresh
@@ -2697,7 +3065,40 @@ fun CockpitScreen(
                             modifier = Modifier.fillMaxWidth()
                         )
                     }
-                    currentPage == CockpitPage.JEUNE -> IntermittentFastingPage(palette, titleFontFamily, bodyFontFamily, playClick, Modifier.fillMaxWidth())
+                    currentPage == CockpitPage.JEUNE -> IntermittentFastingPage(
+                        palette = palette,
+                        titleFontFamily = titleFontFamily,
+                        bodyFontFamily = bodyFontFamily,
+                        playClick = playClick,
+                        onOpenCalendar = { currentPage = CockpitPage.CALENDRIER_JEUNE },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    currentPage == CockpitPage.CALENDRIER_JEUNE -> FastingCalendarPage(
+                        yearMonth = fastingMonth,
+                        records = fastingMonthRecords,
+                        palette = palette,
+                        titleFontFamily = titleFontFamily,
+                        bodyFontFamily = bodyFontFamily,
+                        onPreviousMonth = { fastingMonth = fastingMonth.minusMonths(1) },
+                        onNextMonth = { fastingMonth = fastingMonth.plusMonths(1) },
+                        onSelectDay = { day ->
+                            editingFastingDay = day
+                            fastingHoursInput = fastingMonthRecords.firstOrNull { it.dayOfMonth == day }?.hours?.let { String.format(Locale.ROOT, "%.1f", it) } ?: ""
+                        },
+                        onBack = { currentPage = CockpitPage.JEUNE },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    currentPage == CockpitPage.KM_ANNUELS -> AnnualVolumeStatsPage(
+                        year = currentYear,
+                        runMonthlyKm = runMonthlyKm,
+                        bikeMonthlyKm = bikeMonthlyKm,
+                        hikeMonthlyKm = hikeMonthlyKm,
+                        palette = palette,
+                        titleFontFamily = titleFontFamily,
+                        bodyFontFamily = bodyFontFamily,
+                        onBack = { currentPage = CockpitPage.FETE_METEO },
+                        modifier = Modifier.fillMaxWidth()
+                    )
                     currentPage == CockpitPage.PARTAGE -> StoryShareCard(health, activities, sortedDisciplines, dateLabelText, palette, titleFontFamily, bodyFontFamily, playClick, Modifier.fillMaxWidth())
                     state.isLoading && !hasAnyData -> Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { CircularProgressIndicator(color = Color(0xFFFBBF24)); Text("Récupération des données...", fontFamily = bodyFontFamily) }
                     !hasAnyData -> StyledSurfaceCard(modifier = Modifier.fillMaxWidth(), border = BorderStroke(1.5.dp, palette.borderColor), solidColor = palette.subCardBg, gradient = palette.subCardGradient) { Text("En attente de données", modifier = Modifier.padding(14.dp), fontFamily = bodyFontFamily, color = palette.textPrimary) }
@@ -3097,4 +3498,3 @@ private fun MuscleMapCard(primaryMuscles: String, secondaryMuscles: String, pale
         }
     }
 }
-
