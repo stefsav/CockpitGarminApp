@@ -1425,9 +1425,9 @@ fun CockpitScreen(viewModel: CockpitViewModel, endpointUrl: String, autoRefreshM
     val hasAnyData = payload.rawJson.isNotBlank() || health.date.isNotBlank() || activities.isNotEmpty() || sortedDisciplines.isNotEmpty() || effectiveAgenda.nameDay.isNotBlank() || effectiveWeatherLeft.slots.isNotEmpty() || weeklyDays.isNotEmpty()
     val dateLabelText = effectiveAgenda.dateLabel.ifBlank { formatFrenchDayMonthYear() }
     val currentYear = remember { LocalDate.now().year }
-    val runMonthlyKm = remember(activities, currentYear) { computeMonthlyDistancesByGroup(activities, "course", currentYear) }
-    val bikeMonthlyKm = remember(activities, currentYear) { computeMonthlyDistancesByGroup(activities, "velo", currentYear) }
-    val hikeMonthlyKm = remember(activities, currentYear) { computeMonthlyDistancesByGroup(activities, "randonnee", currentYear) }
+    val runMonthlyKm = remember(activities, payload.disciplines, currentYear) { computeMonthlyDistancesByGroup(activities, payload.disciplines, "course", currentYear) }
+    val bikeMonthlyKm = remember(activities, payload.disciplines, currentYear) { computeMonthlyDistancesByGroup(activities, payload.disciplines, "velo", currentYear) }
+    val hikeMonthlyKm = remember(activities, payload.disciplines, currentYear) { computeMonthlyDistancesByGroup(activities, payload.disciplines, "randonnee", currentYear) }
     val fastingState = remember(context, fastingCalendarVersion) { loadFastingState(context) }
     val fastingMonthRecords = remember(context, fastingMonth, fastingState, fastingCalendarVersion) { computeFastingMonthRecords(context, fastingState, fastingMonth) }
 
