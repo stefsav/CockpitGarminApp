@@ -928,23 +928,70 @@ private fun DrawScope.drawCompassFastingNeedle(center: Offset, radius: Float, an
 }
 
 @Composable
-private fun FastingTachometerGauge(elapsedHours: Double, targetHours: Int, startEpochMs: Long?, elapsedMs: Long, currentStage: FastingStageInfo, palette: CockpitPalette, bodyFontFamily: FontFamily) {
+private fun FastingTachometerGauge(
+    elapsedHours: Double,
+    targetHours: Int,
+    startEpochMs: Long?,
+    elapsedMs: Long,
+    currentStage: FastingStageInfo,
+    palette: CockpitPalette,
+    bodyFontFamily: FontFamily
+) {
     val maxScaleHours = if (targetHours > 24 || elapsedHours > 24.0) max(24.0, targetHours.toDouble()) else 24.0
     val angle = 225f + ((elapsedHours.coerceIn(0.0, maxScaleHours) / maxScaleHours).toFloat() * 270f)
     val endMs = remember(startEpochMs, targetHours) { computePlannedEndEpochMs(startEpochMs, targetHours) }
-    StyledSurfaceCard(modifier = Modifier.fillMaxWidth(), border = BorderStroke(1.5.dp, palette.borderColor), solidColor = palette.subCardBg, gradient = palette.subCardGradient) {
-        Column(modifier = Modifier.padding(12.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    val remainingMs = max(0L, targetHours * 3_600_000L - elapsedMs)
+    val pct = ((elapsedHours / targetHours.coerceAtLeast(1)) * 100.0).roundToInt().coerceIn(0, 999)
+
+    StyledSurfaceCard(
+        modifier = Modifier.fillMaxWidth(),
+        border = BorderStroke(1.5.dp, palette.borderColor),
+        solidColor = palette.subCardBg,
+        gradient = palette.subCardGradient
+    ) {
+        Column(
+            modifier = Modifier.padding(12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
             Box(modifier = Modifier.fillMaxWidth().height(230.dp)) {
                 Canvas(modifier = Modifier.fillMaxSize()) {
                     val r = min(size.width, size.height) * 0.45f
-                    drawFastingDialFaceCanvas(center, r, 225f, 270f, maxScaleHours, endMs?.let(::formatEpochHourMinute) ?: "--:--", endMs?.let(::formatEpochShortDayDate).orEmpty(), "${targetHours}h")
+                    drawFastingDialFaceCanvas(
+                        center, r, 225f, 270f, maxScaleHours,
+                        endMs?.let(::formatEpochHourMinute) ?: "--:--",
+                        endMs?.let(::formatEpochShortDayDate).orEmpty(),
+                        "${targetHours}h"
+                    )
                     drawCompassFastingNeedle(center, r, angle)
                 }
             }
-            if (elapsedMs > 0L) Text("${currentStage.title} — ${currentStage.subtitle}", style = MaterialTheme.typography.bodySmall, fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = currentStage.accentColor)
+            Text(
+                "${formatDurationHoursMinutes(elapsedMs)} / ${targetHours}h ($pct%) • Reste ${formatDurationHoursMinutes(remainingMs)}",
+                style = MaterialTheme.typography.bodyMedium,
+                fontFamily = bodyFontFamily,
+                fontWeight = FontWeight.ExtraBold,
+                color = palette.textPrimary
+            )
+            Text(
+                "Début : ${startEpochMs?.let(::formatEpochDateTimeFr) ?: "—"}  •  Fin : ${endMs?.let(::formatEpochDateTimeFr) ?: "—"}",
+                style = MaterialTheme.typography.labelSmall,
+                fontFamily = bodyFontFamily,
+                color = palette.textSecondary
+            )
+            if (elapsedMs > 0L) {
+                Text(
+                    "${currentStage.title} — ${currentStage.subtitle}",
+                    style = MaterialTheme.typography.bodySmall,
+                    fontFamily = bodyFontFamily,
+                    fontWeight = FontWeight.Bold,
+                    color = currentStage.accentColor
+                )
+            }
         }
     }
 }
+
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
