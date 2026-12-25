@@ -1,1 +1,36 @@
+name: Build Garmin Fasting Widget
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "garmin-fasting-widget/**"
+      - ".github/workflows/build-garmin-fasting.yml"
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Decode Garmin developer key
+        run: |
+          mkdir -p keys
+          echo "${{ secrets.GARMIN_DEV_KEY_B64 }}" | base64 -d > keys/developer_key.der
+
+      - name: Compile Connect IQ PRG
+        uses: docker://ghcr.io/warmsound/connectiq-sdk:latest
+        with:
+          args: >
+            monkeyc
+            -o garmin-fasting-widget/bin/FastingCockpit.prg
+            -f garmin-fasting-widget/monkey.jungle
+            -y keys/developer_key.der
+            -d fenix7pro
+
+      - name: Upload PRG artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: garmin-fasting-widget
+          path: garmin-fasting-widget/bin/FastingCockpit.prg
 
