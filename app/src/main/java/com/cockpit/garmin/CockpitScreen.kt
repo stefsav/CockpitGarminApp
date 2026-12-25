@@ -872,20 +872,26 @@ private fun FastingCalendarPage(
                             val dayNum = row * 7 + col - firstDayOfWeek + 1
                             if (dayNum !in 1..daysInMonth) Spacer(modifier = Modifier.weight(1f).aspectRatio(1f))
                             else {
-                                val hours = byDay[dayNum]?.hours
-                                val status = classifyFastingCalendarHours(hours)
-                                val bg = when (status) {
-                                    FastingCalendarStatus.GREEN_18PLUS -> Color(0xFF16A34A)
-                                    FastingCalendarStatus.ORANGE_12_TO_16 -> Color(0xFFF59E0B)
-                                    FastingCalendarStatus.RED_UNDER_12 -> Color(0xFFDC2626)
-                                    FastingCalendarStatus.NONE -> Color(0xFF3F3F46)
-                                }
-                                Box(modifier = Modifier.weight(1f).aspectRatio(1f).clip(RoundedCornerShape(10.dp)).background(bg.copy(alpha = if (status == FastingCalendarStatus.NONE) 0.35f else 0.92f)).clickable { onSelectDay(dayNum) }.padding(2.dp), contentAlignment = Alignment.Center) {
-                                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                        Text(dayNum.toString(), color = Color.White, style = MaterialTheme.typography.bodySmall, fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold)
-                                        if (hours != null) Text(String.format(Locale.FRANCE, "%.0fh", hours), color = Color.White, style = MaterialTheme.typography.labelSmall, fontFamily = bodyFontFamily)
-                                    }
-                                }
+                                                val hours = byDay[dayNum]?.hours
+                val totalMinutes = hours?.let { (it * 60.0).roundToInt().coerceAtLeast(0) }
+                val bg = when {
+                    totalMinutes == null -> Color(0xFFF3F3F6)
+                    totalMinutes >= 18 * 60 -> Color(0xFF16A34A) // Vert : >= 18h
+                    totalMinutes >= 12 * 60 -> Color(0xFFF59E0B) // Orange : 12h - 17h59
+                    else -> Color(0xFFDC2626)                    // Rouge : < 12h
+                }
+                val durationLabel = totalMinutes?.let { min ->
+                    val h = min / 60
+                    val m = min % 60
+                    if (m == 0) "${h}h" else "${h}h%02d".format(Locale.FRANCE, m)
+                }
+                Box(modifier = Modifier.weight(1f).aspectRatio(1f).clip(RoundedCornerShape(10.dp)).background(bg.copy(alpha = 0.92f))) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(dayNum.toString(), color = Color.White, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold)
+                        if (durationLabel != null) Text(durationLabel, color = Color.White, style = MaterialTheme.typography.labelSmall)
+                    }
+                }
+
                             }
                         }
                     }
