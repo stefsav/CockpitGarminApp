@@ -915,7 +915,7 @@ private fun DrawScope.drawFastingDialFaceCanvas(center: Offset, dialRadius: Floa
         val sf = (s / maxScaleHours).toFloat().coerceIn(0f, 1f); val ef = (e / maxScaleHours).toFloat().coerceIn(0f, 1f)
         drawArc(col.copy(alpha = 0.85f), (zeroHourAngleDeg - 90f) + sf * totalSweepDeg, ((ef - sf) * totalSweepDeg).coerceAtLeast(0f), false, bandTopLeft, bandSize, style = Stroke(bandStrokeW, cap = StrokeCap.Butt))
     }
-        val tickStep = if (maxScaleHours > 48.0) 12 else if (maxScaleHours > 24.0) 6 else 3
+    val tickStep = if (maxScaleHours > 48.0) 12 else if (maxScaleHours > 24.0) 6 else 3
     val tickRadiusOuter = dialRadius * 0.89f
     val tickRadiusInnerMajor = dialRadius * 0.78f
     val tickRadiusInnerMinor = dialRadius * 0.83f
@@ -937,6 +937,25 @@ private fun DrawScope.drawFastingDialFaceCanvas(center: Offset, dialRadius: Floa
             cap = StrokeCap.Round
         )
     }
+
+    drawIntoCanvas { c ->
+        val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = inkColor.toArgb()
+            textSize = (dialRadius * 0.085f).coerceIn(13f, 22f)
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+            textAlign = Paint.Align.CENTER
+        }
+        val maxH = maxScaleHours.toInt().coerceAtLeast(1)
+        for (h in 0..maxH step tickStep) {
+            val frac = (h.toDouble() / maxScaleHours).toFloat().coerceIn(0f, 1f)
+            val rad = Math.toRadians(((zeroHourAngleDeg - 90f) + frac * totalSweepDeg).toDouble())
+            val rText = dialRadius * 0.84f
+            val tx = center.x + cos(rad).toFloat() * rText
+            val ty = center.y + sin(rad).toFloat() * rText + labelPaint.textSize * 0.35f
+            c.nativeCanvas.drawText("${h}h", tx, ty, labelPaint)
+        }
+    }
+
 
     drawIntoCanvas { c ->
         val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = inkColor.toArgb(); textSize = (dialRadius * 0.105f).coerceIn(17f, 30f); typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD); textAlign = Paint.Align.CENTER }
