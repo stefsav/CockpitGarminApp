@@ -1339,11 +1339,12 @@ fun CockpitScreen(viewModel: CockpitViewModel, endpointUrl: String, autoRefreshM
     var fastingHoursInput by remember { mutableStateOf("") }
 
     fun navigatePageByOffset(delta: Int) {
-        val pages = CockpitPage.values()
-        val idx = pages.indexOf(currentPage).coerceAtLeast(0)
-        val next = (idx + delta).coerceIn(0, pages.lastIndex)
-        if (next != idx) { playClick(); currentPage = pages[next] }
-    }
+    val pages = CockpitPage.entries
+    val idx = pages.indexOf(currentPage).coerceAtLeast(0)
+    val next = (idx + delta).coerceIn(0, pages.lastIndex)
+    if (next != idx) { playClick(); currentPage = pages[next] }
+}
+
 
     if (!showOfficialRacePage && currentPage != CockpitPage.FETE_METEO) BackHandler(true) { playClick(); currentPage = CockpitPage.FETE_METEO }
 
