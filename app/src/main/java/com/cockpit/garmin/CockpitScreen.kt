@@ -1533,6 +1533,9 @@ fun CockpitScreen(viewModel: CockpitViewModel, endpointUrl: String, autoRefreshM
 
     val density = LocalDensity.current; val swipeThresholdPx = remember(density) { with(density) { 56.dp.toPx() } }
     var hDrag by remember { mutableFloatStateOf(0f) }; var vDrag by remember { mutableFloatStateOf(0f) }; var triggered by remember { mutableStateOf(false) }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val syncPrefs = remember(context) { context.getSharedPreferences("cockpit_sync_prefs", android.content.Context.MODE_PRIVATE) }
+    var githubToken by remember { mutableStateOf(syncPrefs.getString("github_actions_token", "") ?: "") }
 
     ModalNavigationDrawer(drawerState = drawerState, gesturesEnabled = true, drawerContent = {
         ModalDrawerSheet(drawerContainerColor = palette.cardBg, drawerContentColor = Color(0xFFFFFBF2), modifier = Modifier.width(295.dp)) {
@@ -1546,6 +1549,33 @@ fun CockpitScreen(viewModel: CockpitViewModel, endpointUrl: String, autoRefreshM
                 }
                 NavigationDrawerItem(icon = { Icon(Icons.Rounded.Info, null, tint = palette.accentAmber) }, label = { Text(if (isDarkMode) "Passer en mode Clair" else "Passer en mode Sombre", fontFamily = bodyFontFamily, color = palette.textPrimary) }, selected = false, onClick = { playClick(); val next = !isDarkMode; isDarkMode = next; prefs.edit().putBoolean("cockpit_dark_mode", next).apply(); coroutineScope.launch { drawerState.close() } }, shape = RoundedCornerShape(50), colors = NavigationDrawerItemDefaults.colors(unselectedContainerColor = palette.subCardBg))
                 NavigationDrawerItem(icon = { Icon(Icons.Rounded.Refresh, null, tint = palette.accentGreen) }, label = { Text(if (state.isLoading) "Actualisation en cours..." else "Actualiser maintenant", fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = palette.textPrimary) }, selected = false, onClick = { playClick(); if (!state.isLoading) { viewModel.refresh(endpointUrl); coroutineScope.launch { refreshWeekly(); refreshTraces(); drawerState.close() } } }, shape = RoundedCornerShape(50), colors = NavigationDrawerItemDefaults.colors(unselectedContainerColor = Color(0xFFFBBF24)))
+                HorizontalDivider(color = Color(0xFF7F1D1D))
+var showTokenField by remember { mutableStateOf(false) }
+
+androidx.compose.material3.TextButton(
+    onClick = { showTokenField = !showTokenField }
+) {
+    Text(
+        text = if (githubToken.isBlank()) "Configurer le token Sync" else "Token Sync configuré ✓",
+        color = palette.textPrimary
+    )
+}
+
+if (showTokenField) {
+    androidx.compose.material3.OutlinedTextField(
+        value = githubToken,
+        onValueChange = {
+            githubToken = it.trim()
+            syncPrefs.edit().putString("github_actions_token", githubToken).apply()
+        },
+        label = { Text("Token GitHub (Actions)") },
+        singleLine = true,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 4.dp)
+    )
+}
+
             }
         }
     }) {
@@ -1558,15 +1588,9 @@ fun CockpitScreen(viewModel: CockpitViewModel, endpointUrl: String, autoRefreshM
                             Text("Cockpit suivie activités & biométrie", style = MaterialTheme.typography.titleMedium, fontFamily = titleFontFamily, fontWeight = FontWeight.Bold, color = Color(0xFFFFFBF2), maxLines = 1, overflow = TextOverflow.Ellipsis)
                             SectionBadgePill(if (state.isLoading) "Synchronisation en cours..." else currentPage.menuLabel, if (state.isLoading) palette.accentAmber else palette.accentRed, bodyFontFamily)
                         }
-                        val context = androidx.compose.ui.platform.LocalContext.current
-val syncPrefs = remember(context) {
-    context.getSharedPreferences("cockpit_sync_prefs", android.content.Context.MODE_PRIVATE)
-}
-var githubToken by remember {
-    mutableStateOf(syncPrefs.getString("github_actions_token", "") ?: "")
-}
 
-                        var isSyncing by remember { mutableStateOf(false) }
+
+var isSyncing by remember { mutableStateOf(false) }
 var syncStatus by remember { mutableStateOf<String?>(null) }
 val scope = rememberCoroutineScope()
 
