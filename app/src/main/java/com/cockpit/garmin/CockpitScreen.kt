@@ -1743,7 +1743,9 @@ fun CockpitScreen(viewModel: CockpitViewModel, endpointUrl: String, autoRefreshM
                     currentPage == CockpitPage.JEUNE -> IntermittentFastingPage(palette, titleFontFamily, bodyFontFamily, playClick, { currentPage = CockpitPage.CALENDRIER_JEUNE }, Modifier.fillMaxWidth())
                     currentPage == CockpitPage.CALENDRIER_JEUNE -> FastingCalendarPage(fastingMonth, fastingMonthRecords, palette, titleFontFamily, bodyFontFamily, { fastingMonth = fastingMonth.minusMonths(1) }, { fastingMonth = fastingMonth.plusMonths(1) }, { day -> editingFastingDay = day; fastingHoursInput = fastingMonthRecords.firstOrNull { it.dayOfMonth == day }?.hours?.let { String.format(Locale.ROOT, "%.1f", it) } ?: "" }, { currentPage = CockpitPage.JEUNE }, Modifier.fillMaxWidth())
                     currentPage == CockpitPage.KM_ANNUELS -> AnnualVolumeStatsPage(currentYear, runMonthlyKm, bikeMonthlyKm, hikeMonthlyKm, palette, titleFontFamily, bodyFontFamily, { currentPage = CockpitPage.FETE_METEO }, activities.size, Modifier.fillMaxWidth())
-                    currentPage == CockpitPage.PARTAGE -> StoryShareCard(health, activities, sortedDisciplines, dateLabelText, palette, titleFontFamily, bodyFontFamily, playClick, Modifier.fillMaxWidth())
+                    currentPage == CockpitPage.RESERVE -> StyledSurfaceCard(modifier = Modifier.fillMaxWidth(), border = BorderStroke(1.5.dp, palette.borderColor), solidColor = palette.subCardBg, gradient = palette.subCardGradient) { Text("Emplacement réservé", modifier = Modifier.padding(14.dp), fontFamily = bodyFontFamily, color = palette.textPrimary) }
+                    ```[span_1](start_span)[span_1](end_span)
+
                     state.isLoading && !hasAnyData -> Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { CircularProgressIndicator(color = Color(0xFFFBBF24)); Text("Récupération des données...", fontFamily = bodyFontFamily) }
                     !hasAnyData -> StyledSurfaceCard(modifier = Modifier.fillMaxWidth(), border = BorderStroke(1.5.dp, palette.borderColor), solidColor = palette.subCardBg, gradient = palette.subCardGradient) { Text("En attente de données", modifier = Modifier.padding(14.dp), fontFamily = bodyFontFamily, color = palette.textPrimary) }
                     else -> {
@@ -1771,19 +1773,7 @@ fun CockpitScreen(viewModel: CockpitViewModel, endpointUrl: String, autoRefreshM
         }
     }
 }
-currentPage == CockpitPage.RESERVE -> StyledSurfaceCard(
-    modifier = Modifier.fillMaxWidth(),
-    border = BorderStroke(1.5.dp, palette.borderColor),
-    solidColor = palette.subCardBg,
-    gradient = palette.subCardGradient
-) {
-    Text(
-        "Emplacement réservé",
-        modifier = Modifier.padding(14.dp),
-        fontFamily = bodyFontFamily,
-        color = palette.textPrimary
-    )
-}
+
 
 
 @Composable private fun TopFeteVacancesObjectifRow(agenda: AgendaContext, dateDisplay: String, palette: CockpitPalette, titleFontFamily: FontFamily, bodyFontFamily: FontFamily, modifier: Modifier = Modifier) {
