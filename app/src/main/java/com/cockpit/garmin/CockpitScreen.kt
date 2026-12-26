@@ -58,7 +58,6 @@ import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -157,7 +156,6 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
-import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.text.Normalizer
@@ -1354,9 +1352,7 @@ private fun orderedDisciplines(disciplines: List<DisciplineSummary>): List<Disci
     var targetTime by remember(race.id) { mutableStateOf(race.targetTime) }; var notes by remember(race.id) { mutableStateOf(race.notes) }
     var bibPhotoPath by remember(race.id) { mutableStateOf(race.bibPhotoPath) }; var medalPhotoPath by remember(race.id) { mutableStateOf(race.medalPhotoPath) }
     var medalRotationDeg by remember(race.id) { mutableIntStateOf(getMedalRotationDeg(context, race.id)) }
-    var showMedalCropEditor by remember(race.id) { mutableStateOf(false) }
     var medalCropShape by remember(race.id) { mutableStateOf(getMedalCropShape(context, race.id)) }
-    val medalSourceBitmap = remember(medalPhotoPath) { medalPhotoPath?.let { path -> runCatching { BitmapFactory.decodeFile(path) }.getOrNull() } }
     fun buildUpdated(newBib: String? = bibPhotoPath, newMedal: String? = medalPhotoPath) = race.copy(name = name.trim(), dateLabel = dateLabel.trim(), bibNumber = bibNumber.trim(), categoryRank = categoryRank.trim(), distanceLabel = distanceLabel.trim(), location = location.trim(), targetTime = targetTime.trim(), notes = notes.trim(), bibPhotoPath = newBib, medalPhotoPath = newMedal)
 
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -1646,6 +1642,21 @@ private fun pageEmoji(page: CockpitPage): String = when (page) {
     CockpitPage.PARAMETRES -> "⚙️"
 }
 
+private fun pageTitleText(page: CockpitPage): String = when (page) {
+    CockpitPage.FETE_METEO -> "Fête, Objectif & Météo"
+    CockpitPage.JEUNE -> "Jeûne intermittent"
+    CockpitPage.CALENDRIER_JEUNE -> "Calendrier jeûnes"
+    CockpitPage.KM_ANNUELS -> "Km annuels (Run/Vélo/Rando)"
+    CockpitPage.SANTE -> "Santé & Biométrie"
+    CockpitPage.COURSE -> "Course à pied"
+    CockpitPage.VELO -> "Vélo"
+    CockpitPage.MUSCU -> "Musculation"
+    CockpitPage.YOGA -> "Yoga"
+    CockpitPage.RANDO -> "Randonnée"
+    CockpitPage.RESERVE -> "À définir"
+    CockpitPage.PARAMETRES -> "Paramètres GitHub"
+}
+
 @Composable
 fun CockpitScreen(viewModel: CockpitViewModel, endpointUrl: String, autoRefreshMinutes: Long = 15L, githubTokenStore: GitHubTokenStore? = null, githubSecretsUpdater: GitHubSecretsUpdater? = null, modifier: Modifier = Modifier) {
     val state by viewModel.uiState.collectAsState()
@@ -1673,11 +1684,27 @@ fun CockpitScreen(viewModel: CockpitViewModel, endpointUrl: String, autoRefreshM
     var editingFastingDay by remember { mutableStateOf<Int?>(null) }
     var fastingHoursInput by remember { mutableStateOf("") }
 
+    val drawerPages = remember {
+        listOf(
+            CockpitPage.FETE_METEO,
+            CockpitPage.JEUNE,
+            CockpitPage.CALENDRIER_JEUNE,
+            CockpitPage.KM_ANNUELS,
+            CockpitPage.SANTE,
+            CockpitPage.COURSE,
+            CockpitPage.VELO,
+            CockpitPage.MUSCU,
+            CockpitPage.YOGA,
+            CockpitPage.RANDO,
+            CockpitPage.RESERVE,
+            CockpitPage.PARAMETRES
+        )
+    }
+
     fun navigatePageByOffset(delta: Int) {
-        val pages = enumValues<CockpitPage>()
-        val idx = pages.indexOf(currentPage).coerceAtLeast(0)
-        val next = (idx + delta).coerceIn(0, pages.lastIndex)
-        if (next != idx) { playClick(); currentPage = pages[next] }
+        val idx = drawerPages.indexOf(currentPage).coerceAtLeast(0)
+        val next = (idx + delta).coerceIn(0, drawerPages.lastIndex)
+        if (next != idx) { playClick(); currentPage = drawerPages[next] }
     }
 
     if (!showOfficialRacePage && currentPage != CockpitPage.FETE_METEO) BackHandler(true) { playClick(); currentPage = CockpitPage.FETE_METEO }
@@ -1759,16 +1786,35 @@ fun CockpitScreen(viewModel: CockpitViewModel, endpointUrl: String, autoRefreshM
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) { HeaderAppAvatar(palette); Column { Text("Cockpit Garmin", style = MaterialTheme.typography.titleMedium, fontFamily = titleFontFamily, fontWeight = FontWeight.Bold, color = Color(0xFFFFFBF2)); Text("Navigation & affichage", style = MaterialTheme.typography.bodySmall, fontFamily = bodyFontFamily, color = Color(0xFFE7D8C1)) } }
                 HorizontalDivider(color = Color(0xFF7F1D1D))
                 NavigationDrawerItem(icon = { Icon(Icons.Rounded.Star, null, tint = palette.textPrimary) }, label = { Text("Courses officielles (${officialActivities.size})", fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = palette.textPrimary) }, selected = false, onClick = { playClick(); coroutineScope.launch { drawerState.close() }; showOfficialRacePage = true }, shape = RoundedCornerShape(50), colors = NavigationDrawerItemDefaults.colors(unselectedContainerColor = palette.subCardBg))
-                NavigationDrawerItem(
-                    icon = { Text("🌤️", fontSize = 18.sp) },
-                    label = { Text("Météo & Agenda") },
-                    selected = currentPage == CockpitPage.FETE_METEO,
-                    onClick = {
-                        playClick()
-                        currentPage = CockpitPage.FETE_METEO
-                        coroutineScope.launch { drawerState.close() }
-                    }
-                )
+                for (page in drawerPages) {
+                    val isSelected = currentPage == page
+                    val emoji = pageEmoji(page)
+                    val label = pageTitleText(page)
+                    NavigationDrawerItem(
+                        icon = { Text(emoji, fontSize = 18.sp) },
+                        label = {
+                            Text(
+                                text = label,
+                                fontFamily = bodyFontFamily,
+                                fontWeight = FontWeight.Bold,
+                                color = if (isSelected) Color(0xFF141414) else palette.textPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        },
+                        selected = isSelected,
+                        onClick = {
+                            playClick()
+                            currentPage = page
+                            coroutineScope.launch { drawerState.close() }
+                        },
+                        shape = RoundedCornerShape(50),
+                        colors = NavigationDrawerItemDefaults.colors(
+                            unselectedContainerColor = palette.subCardBg,
+                            selectedContainerColor = Color(0xFFFBBF24)
+                        )
+                    )
+                }
                 NavigationDrawerItem(icon = { Icon(Icons.Rounded.Info, null, tint = palette.accentAmber) }, label = { Text(if (isDarkMode) "Passer en mode Clair" else "Passer en mode Sombre", fontFamily = bodyFontFamily, color = palette.textPrimary) }, selected = false, onClick = { playClick(); val next = !isDarkMode; isDarkMode = next; prefs.edit().putBoolean("cockpit_dark_mode", next).apply(); coroutineScope.launch { drawerState.close() } }, shape = RoundedCornerShape(50), colors = NavigationDrawerItemDefaults.colors(unselectedContainerColor = palette.subCardBg))
                 NavigationDrawerItem(icon = { Icon(Icons.Rounded.Refresh, null, tint = palette.accentGreen) }, label = { Text(if (state.isLoading) "Actualisation en cours..." else "Actualiser maintenant", fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = palette.textPrimary) }, selected = false, onClick = { playClick(); if (!state.isLoading) { viewModel.refresh(endpointUrl); coroutineScope.launch { refreshWeekly(); refreshTraces(); drawerState.close() } } }, shape = RoundedCornerShape(50), colors = NavigationDrawerItemDefaults.colors(unselectedContainerColor = Color(0xFFFBBF24)))
                 HorizontalDivider(color = Color(0xFF7F1D1D))
@@ -1827,7 +1873,7 @@ fun CockpitScreen(viewModel: CockpitViewModel, endpointUrl: String, autoRefreshM
                         HeaderAppAvatar(palette, onClick = { playClick(); coroutineScope.launch { drawerState.open() } })
                         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text("Cockpit suivie activités & biométrie", style = MaterialTheme.typography.titleMedium, fontFamily = titleFontFamily, fontWeight = FontWeight.Bold, color = Color(0xFFFFFBF2), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            val badgeLabel = if (state.isLoading) "Synchronisation en cours..." else currentPage.menuLabel
+                            val badgeLabel = if (state.isLoading) "Synchronisation en cours..." else pageTitleText(currentPage)
                             val badgeColor = if (state.isLoading) palette.accentAmber else palette.accentRed
                             SectionBadgePill(badgeLabel, badgeColor, bodyFontFamily)
                         }
@@ -2075,8 +2121,8 @@ suspend fun triggerGitHubWorkflow(
     token: String
 ): Boolean = withContext(Dispatchers.IO) {
     try {
-        val url = java.net.URL("https://api.github.com/repos/$owner/$repo/actions/workflows/$workflowFile/dispatches")
-        val conn = (url.openConnection() as java.net.HttpURLConnection).apply {
+        val url = URL("https://api.github.com/repos/$owner/$repo/actions/workflows/$workflowFile/dispatches")
+        val conn = (url.openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
             setRequestProperty("Accept", "application/vnd.github+json")
             setRequestProperty("Authorization", "Bearer $token")
