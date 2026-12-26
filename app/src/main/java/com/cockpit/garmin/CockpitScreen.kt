@@ -2,7 +2,6 @@ package com.cockpit.garmin
 
 import android.Manifest
 import android.content.Context
-import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -1592,7 +1591,7 @@ private fun orderedDisciplines(disciplines: List<DisciplineSummary>): List<Disci
                 val fallbackTimeInfo = listOfNotNull(act.durationSec.trim().takeIf { it.isNotBlank() }, act.pace.trim().removeSuffix("/km").trim().takeIf { it.isNotBlank() }?.let { "$it/km" }).joinToString(" • ")
                 val editableRace = linkedRace ?: OfficialRace(actKey, act.title, act.date, "", "", act.distanceKm.takeIf { it.isNotBlank() && it != "0,00" }?.let { "$it km" }.orEmpty(), "", fallbackTimeInfo, "")
                 StyledSurfaceCard(modifier = Modifier.fillMaxWidth().clickable { playClick(); expandedRaceId = if (isExpanded) null else targetId }, border = BorderStroke(1.5.dp, if (isExpanded) Color(0xFFFBBF24) else palette.borderColor), solidColor = palette.subCardBg, gradient = palette.subCardGradient) {
-                    Row(modifier = Modifier.fillMaxWidth().padding(10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(modifier = Modifier.fillMaxWidth().padding(10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(modifier = Modifier.weight(1.38f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(editableRace.name, style = MaterialTheme.typography.bodyLarge, fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = palette.textPrimary)
                             Text(formatCategoryAndRankLabel(editableRace.dateLabel, editableRace.categoryRank), style = MaterialTheme.typography.labelMedium, fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = palette.accentGreen)
@@ -1601,28 +1600,29 @@ private fun orderedDisciplines(disciplines: List<DisciplineSummary>): List<Disci
                             if (displayStats.isNotBlank()) Text(displayStats, style = MaterialTheme.typography.labelMedium, fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = palette.accentBlue)
                         }
                         Column(
-    modifier = Modifier.weight(0.82f),
-    horizontalAlignment = Alignment.CenterHorizontally,
-    verticalArrangement = Arrangement.spacedBy(8.dp)
-) {
-    if (bibBmp != null) {
-        Image(
-            bibBmp,
-            "Dossard",
-            contentScale = ContentScale.Fit,
-            modifier = Modifier.fillMaxWidth().height(68.dp)
-        )
-    }
-    if (medalBmp != null) {
-        Image(
-            medalBmp,
-            "Médaille",
-            contentScale = ContentScale.Crop,
-            modifier = Modifier.size(72.dp).clip(CircleShape)
-        )
-    }
-}
-
+                            modifier = Modifier.weight(0.82f),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            if (bibBmp != null) {
+                                Image(
+                                    bibBmp,
+                                    "Dossard",
+                                    contentScale = ContentScale.Fit,
+                                    modifier = Modifier.fillMaxWidth().height(68.dp)
+                                )
+                            }
+                            if (medalBmp != null) {
+                                Image(
+                                    medalBmp,
+                                    "Médaille",
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.size(72.dp).clip(CircleShape)
+                                )
+                            }
+                        }
+                    }
+                }
                 if (isExpanded) OfficialRaceDetailEditor(editableRace, palette, titleFontFamily, bodyFontFamily, onSaveRace, { rotationVersion += 1 })
             }
         }
@@ -1642,7 +1642,7 @@ enum class CockpitPage(val menuLabel: String) {
     RANDO("Randonnée"),
     RESERVE("À définir"),
     PARAMETRES("Paramètres GitHub")
-
+}
 
 private fun pageEmoji(page: CockpitPage): String = when (page) {
     CockpitPage.FETE_METEO -> "🎉"
