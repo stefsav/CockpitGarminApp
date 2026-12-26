@@ -367,6 +367,7 @@ private fun setMedalCropShape(context: Context, raceId: String, shape: MedalCrop
         .putString("crop_shape_$raceId", shape.name)
         .apply()
 }
+
 private enum class CropAspectMode { CIRCLE, SQUARE, FREE }
 
 private fun renderCroppedBitmap(
@@ -433,7 +434,6 @@ private fun renderCroppedBitmap(
     if (rotated !== source) rotated.recycle()
     return output
 }
-
 
 @Composable
 private fun rememberCustomClickSound(rawResName: String = "clic_cockpit"): () -> Unit {
@@ -876,6 +876,7 @@ private fun FastingCalendarPage(
         }
     }
 }
+
 @Composable
 private fun LegendBadge(color: Color, label: String, bodyFontFamily: FontFamily, palette: CockpitPalette) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -1022,9 +1023,11 @@ private fun IntermittentFastingPage(palette: CockpitPalette, titleFontFamily: Fo
     var nowEpochMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(context, fastingState.isRunning, fastingState.startEpochMs, fastingState.lastEndEpochMs) { syncFastingStateToWidgetStorage(context, fastingState) }
     LaunchedEffect(fastingState.isRunning) { while (true) { nowEpochMs = System.currentTimeMillis(); delay(if (fastingState.isRunning) 1_000L else 15_000L) } }
+    val startMs = fastingState.startEpochMs
+    val endMs = fastingState.lastEndEpochMs
     val elapsedMs = when {
-        fastingState.isRunning && fastingState.startEpochMs != null -> max(0L, nowEpochMs - fastingState.startEpochMs!!)
-        fastingState.startEpochMs != null && fastingState.lastEndEpochMs != null -> max(0L, fastingState.lastEndEpochMs!! - fastingState.startEpochMs!!)
+        fastingState.isRunning && startMs != null -> max(0L, nowEpochMs - startMs)
+        startMs != null && endMs != null -> max(0L, endMs - startMs)
         else -> 0L
     }
     val elapsedH = elapsedMs / 3_600_000.0
@@ -1050,42 +1053,40 @@ private fun IntermittentFastingPage(palette: CockpitPalette, titleFontFamily: Fo
                 }
                 FastingTachometerGauge(elapsedH, fastingState.targetHours, fastingState.startEpochMs, elapsedMs, stage, palette, bodyFontFamily)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(
-                    onClick = {
-                        playClick()
-                        val now = System.currentTimeMillis()
-                        fastingState = fastingState.copy(isRunning = true, startEpochMs = now).also { saveFastingState(context, it) }
-                        FastingForegroundService.startFasting(context, now)
-                    },
-                    shape = RoundedCornerShape(50),
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFBBF24), contentColor = Color(0xFF141414)),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Text("Démarrer", fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold)
-                }
-                Button(
-                    onClick = {
-                        playClick()
-                        val now = System.currentTimeMillis()
-                        val s = fastingState.startEpochMs ?: now
-                        val e = max(now, s)
-                        fastingState = fastingState.copy(
-                            isRunning = false,
-                            startEpochMs = s,
-                            lastEndEpochMs = e,
-                            history = (listOf(FastingSessionRecord(s, e)) + fastingState.history).take(15)
-                        ).also { saveFastingState(context, it) }
-                        FastingStorage(context).recordCompletedSession(s, e)
-                        FastingForegroundService.stopFasting(context)
-                    },
-                    shape = RoundedCornerShape(50),
-                    colors = ButtonDefaults.buttonColors(containerColor = palette.accentRed, contentColor = Color.White),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Text("Terminé", fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold)
-                }
-
-
+                    Button(
+                        onClick = {
+                            playClick()
+                            val now = System.currentTimeMillis()
+                            fastingState = fastingState.copy(isRunning = true, startEpochMs = now).also { saveFastingState(context, it) }
+                            FastingForegroundService.startFasting(context, now)
+                        },
+                        shape = RoundedCornerShape(50),
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFBBF24), contentColor = Color(0xFF141414)),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Démarrer", fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold)
+                    }
+                    Button(
+                        onClick = {
+                            playClick()
+                            val now = System.currentTimeMillis()
+                            val s = fastingState.startEpochMs ?: now
+                            val e = max(now, s)
+                            fastingState = fastingState.copy(
+                                isRunning = false,
+                                startEpochMs = s,
+                                lastEndEpochMs = e,
+                                history = (listOf(FastingSessionRecord(s, e)) + fastingState.history).take(15)
+                            ).also { saveFastingState(context, it) }
+                            FastingStorage(context).recordCompletedSession(s, e)
+                            FastingForegroundService.stopFasting(context)
+                        },
+                        shape = RoundedCornerShape(50),
+                        colors = ButtonDefaults.buttonColors(containerColor = palette.accentRed, contentColor = Color.White),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Terminé", fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold)
+                    }
                 }
                 WeekFastingTable(weekCells, avgMs, palette, bodyFontFamily)
             }
@@ -1121,7 +1122,6 @@ private fun WeekFastingTable(cells: List<WeekDayFastingCell>, avgMs: Long, palet
         }
     }
 }
-
 
 private fun isTodayDateLabel(rawDate: String, today: LocalDate): Boolean =
     parseFlexibleLocalDate(rawDate) == today || rawDate.contains(String.format(Locale.FRANCE, "%02d/%02d", today.dayOfMonth, today.monthValue))
@@ -1378,7 +1378,7 @@ private fun orderedDisciplines(disciplines: List<DisciplineSummary>): List<Disci
                 Button(onClick = { playClick(); onSaveRace(buildUpdated()) }, shape = RoundedCornerShape(50), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFBBF24), contentColor = Color(0xFF141414)), modifier = Modifier.fillMaxWidth()) { Text("Sauvegarder", fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold) }
             }
         }
-                var cropTarget by remember(race.id) { mutableStateOf<String?>(null) }
+        var cropTarget by remember(race.id) { mutableStateOf<String?>(null) }
         var cropMode by remember(race.id) { mutableStateOf(CropAspectMode.FREE) }
         var cropRotationDeg by remember(race.id) { mutableIntStateOf(0) }
         var cropScale by remember(race.id) { mutableFloatStateOf(1f) }
@@ -1572,7 +1572,8 @@ private fun orderedDisciplines(disciplines: List<DisciplineSummary>): List<Disci
                 }
             }
         }
-   }
+    }
+}
 
 @Composable private fun OfficialRacesPage(officialActivities: List<ActivityItem>, savedRaces: List<OfficialRace>, palette: CockpitPalette, titleFontFamily: FontFamily, bodyFontFamily: FontFamily, onBack: () -> Unit, onSaveRace: (OfficialRace) -> Unit, onReplaceAllRaces: (List<OfficialRace>) -> Unit, modifier: Modifier = Modifier) {
     val context = LocalContext.current; val playClick = rememberCustomClickSound("clic_cockpit")
@@ -1614,7 +1615,8 @@ private fun orderedDisciplines(disciplines: List<DisciplineSummary>): List<Disci
         }
     }
 }
-private enum class CockpitPage(val menuLabel: String) {
+
+enum class CockpitPage(val menuLabel: String) {
     FETE_METEO("Fête, Objectif & Météo"),
     JEUNE("Jeûne intermittent"),
     CALENDRIER_JEUNE("Calendrier jeûnes"),
@@ -1643,7 +1645,6 @@ private fun pageEmoji(page: CockpitPage): String = when (page) {
     CockpitPage.RESERVE -> "🧩"
     CockpitPage.PARAMETRES -> "⚙️"
 }
-
 
 @Composable
 fun CockpitScreen(viewModel: CockpitViewModel, endpointUrl: String, autoRefreshMinutes: Long = 15L, githubTokenStore: GitHubTokenStore? = null, githubSecretsUpdater: GitHubSecretsUpdater? = null, modifier: Modifier = Modifier) {
@@ -1758,7 +1759,7 @@ fun CockpitScreen(viewModel: CockpitViewModel, endpointUrl: String, autoRefreshM
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) { HeaderAppAvatar(palette); Column { Text("Cockpit Garmin", style = MaterialTheme.typography.titleMedium, fontFamily = titleFontFamily, fontWeight = FontWeight.Bold, color = Color(0xFFFFFBF2)); Text("Navigation & affichage", style = MaterialTheme.typography.bodySmall, fontFamily = bodyFontFamily, color = Color(0xFFE7D8C1)) } }
                 HorizontalDivider(color = Color(0xFF7F1D1D))
                 NavigationDrawerItem(icon = { Icon(Icons.Rounded.Star, null, tint = palette.textPrimary) }, label = { Text("Courses officielles (${officialActivities.size})", fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = palette.textPrimary) }, selected = false, onClick = { playClick(); coroutineScope.launch { drawerState.close() }; showOfficialRacePage = true }, shape = RoundedCornerShape(50), colors = NavigationDrawerItemDefaults.colors(unselectedContainerColor = palette.subCardBg))
-                    NavigationDrawerItem(
+                NavigationDrawerItem(
                     icon = { Text("🌤️", fontSize = 18.sp) },
                     label = { Text("Météo & Agenda") },
                     selected = currentPage == CockpitPage.FETE_METEO,
@@ -1768,8 +1769,6 @@ fun CockpitScreen(viewModel: CockpitViewModel, endpointUrl: String, autoRefreshM
                         coroutineScope.launch { drawerState.close() }
                     }
                 )
-
-
                 NavigationDrawerItem(icon = { Icon(Icons.Rounded.Info, null, tint = palette.accentAmber) }, label = { Text(if (isDarkMode) "Passer en mode Clair" else "Passer en mode Sombre", fontFamily = bodyFontFamily, color = palette.textPrimary) }, selected = false, onClick = { playClick(); val next = !isDarkMode; isDarkMode = next; prefs.edit().putBoolean("cockpit_dark_mode", next).apply(); coroutineScope.launch { drawerState.close() } }, shape = RoundedCornerShape(50), colors = NavigationDrawerItemDefaults.colors(unselectedContainerColor = palette.subCardBg))
                 NavigationDrawerItem(icon = { Icon(Icons.Rounded.Refresh, null, tint = palette.accentGreen) }, label = { Text(if (state.isLoading) "Actualisation en cours..." else "Actualiser maintenant", fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = palette.textPrimary) }, selected = false, onClick = { playClick(); if (!state.isLoading) { viewModel.refresh(endpointUrl); coroutineScope.launch { refreshWeekly(); refreshTraces(); drawerState.close() } } }, shape = RoundedCornerShape(50), colors = NavigationDrawerItemDefaults.colors(unselectedContainerColor = Color(0xFFFBBF24)))
                 HorizontalDivider(color = Color(0xFF7F1D1D))
@@ -1830,8 +1829,7 @@ fun CockpitScreen(viewModel: CockpitViewModel, endpointUrl: String, autoRefreshM
                             Text("Cockpit suivie activités & biométrie", style = MaterialTheme.typography.titleMedium, fontFamily = titleFontFamily, fontWeight = FontWeight.Bold, color = Color(0xFFFFFBF2), maxLines = 1, overflow = TextOverflow.Ellipsis)
                             val badgeLabel = if (state.isLoading) "Synchronisation en cours..." else currentPage.menuLabel
                             val badgeColor = if (state.isLoading) palette.accentAmber else palette.accentRed
-                             SectionBadgePill(badgeLabel, badgeColor, bodyFontFamily)
-
+                            SectionBadgePill(badgeLabel, badgeColor, bodyFontFamily)
                         }
 
                         var isSyncing by remember { mutableStateOf(false) }
@@ -1903,8 +1901,6 @@ fun CockpitScreen(viewModel: CockpitViewModel, endpointUrl: String, autoRefreshM
                     currentPage == CockpitPage.CALENDRIER_JEUNE -> FastingCalendarPage(fastingMonth, fastingMonthRecords, palette, titleFontFamily, bodyFontFamily, { fastingMonth = fastingMonth.minusMonths(1) }, { fastingMonth = fastingMonth.plusMonths(1) }, { day -> editingFastingDay = day; fastingHoursInput = fastingMonthRecords.firstOrNull { it.dayOfMonth == day }?.hours?.let { String.format(Locale.ROOT, "%.1f", it) } ?: "" }, { currentPage = CockpitPage.JEUNE }, Modifier.fillMaxWidth())
                     currentPage == CockpitPage.KM_ANNUELS -> AnnualVolumeStatsPage(currentYear, runMonthlyKm, bikeMonthlyKm, hikeMonthlyKm, palette, titleFontFamily, bodyFontFamily, { currentPage = CockpitPage.FETE_METEO }, activities.size, Modifier.fillMaxWidth())
                     currentPage == CockpitPage.RESERVE -> StyledSurfaceCard(modifier = Modifier.fillMaxWidth(), border = BorderStroke(1.5.dp, palette.borderColor), solidColor = palette.subCardBg, gradient = palette.subCardGradient) { Text("Emplacement réservé", modifier = Modifier.padding(14.dp), fontFamily = bodyFontFamily, color = palette.textPrimary) }
-
-
                     state.isLoading && !hasAnyData -> Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { CircularProgressIndicator(color = Color(0xFFFBBF24)); Text("Récupération des données...", fontFamily = bodyFontFamily) }
                     !hasAnyData -> StyledSurfaceCard(modifier = Modifier.fillMaxWidth(), border = BorderStroke(1.5.dp, palette.borderColor), solidColor = palette.subCardBg, gradient = palette.subCardGradient) { Text("En attente de données", modifier = Modifier.padding(14.dp), fontFamily = bodyFontFamily, color = palette.textPrimary) }
                     else -> {
@@ -1932,8 +1928,6 @@ fun CockpitScreen(viewModel: CockpitViewModel, endpointUrl: String, autoRefreshM
         }
     }
 }
-
-
 
 @Composable private fun TopFeteVacancesObjectifRow(agenda: AgendaContext, dateDisplay: String, palette: CockpitPalette, titleFontFamily: FontFamily, bodyFontFamily: FontFamily, modifier: Modifier = Modifier) {
     val playClick = rememberCustomClickSound("clic_cockpit"); var goalIndex by rememberSaveable { mutableIntStateOf(0) }
