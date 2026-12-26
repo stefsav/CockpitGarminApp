@@ -1095,8 +1095,23 @@ private fun IntermittentFastingPage(palette: CockpitPalette, titleFontFamily: Fo
                 }
                 FastingTachometerGauge(elapsedH, fastingState.targetHours, fastingState.startEpochMs, elapsedMs, stage, palette, bodyFontFamily)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = { playClick(); val now = System.currentTimeMillis(); fastingState = fastingState.copy(isRunning = true, startEpochMs = now).also { saveFastingState(context, it) }; FastingForegroundService.startFasting(context, now) }, shape = RoundedCornerShape(50), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFBBF24), contentColor = Color(0xFF141414)), modifier = Modifier.weight(1f)) { Text("Démarrer") }
-                    Button(onClick = { playClick(); val now = System.currentTimeMillis(); val s = fastingState.startEpochMs ?: now; val e = max(now, s); fastingState = fastingState.copy(isRunning = false, startEpochMs = s, lastEndEpochMs = e, history = (listOf(FastingSessionRecord(s, e)) + fastingState.history).take(15)).also { saveFastingState(context, it) }; FastingStorage(context).recordCompletedSession(s, e); FastingForegroundService.stopFasting(context) }, shape = RoundedCornerShape(50), colors = ButtonDefaults.buttonColors(containerColor = palette.accentRed, contentColor = Color.White), modifier = Modifier.weight(1f)) { Text("Terminé") }
+                    Button(
+    onClick = { ... },
+    shape = RoundedCornerShape(50),
+    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFBBF24), contentColor = Color(0xFF141414)),
+    modifier = Modifier.weight(1f)
+) {
+    Text("Démarrer", fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold)
+}
+Button(
+    onClick = { ... },
+    shape = RoundedCornerShape(50),
+    colors = ButtonDefaults.buttonColors(containerColor = palette.accentRed, contentColor = Color.White),
+    modifier = Modifier.weight(1f)
+) {
+    Text("Terminé", fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold)
+}
+
                 }
                 WeekFastingTable(weekCells, avgMs, palette, bodyFontFamily)
             }
@@ -1104,18 +1119,35 @@ private fun IntermittentFastingPage(palette: CockpitPalette, titleFontFamily: Fo
     }
 }
 
-@Composable private fun WeekFastingTable(cells: List<WeekDayFastingCell>, avgMs: Long, palette: CockpitPalette, bodyFontFamily: FontFamily) {
-    Column(modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(palette.deepSubCardBg).padding(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+@Composable
+private fun WeekFastingTable(cells: List<WeekDayFastingCell>, avgMs: Long, palette: CockpitPalette, bodyFontFamily: FontFamily) {
+    Column(
+        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(palette.deepSubCardBg).padding(8.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
         Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-            cells.forEach { Box(contentAlignment = Alignment.Center, modifier = Modifier.weight(1f).background(Color(0xFFFBBF24), RoundedCornerShape(6.dp)).padding(vertical = 4.dp)) { Text(it.shortLetter, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, color = Color(0xFF141414)) } }
-            Box(contentAlignment = Alignment.Center, modifier = Modifier.weight(1f).background(palette.accentRed, RoundedCornerShape(6.dp)).padding(vertical = 4.dp)) { Text("MOY", fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, color = Color.White) }
+            cells.forEach {
+                Box(contentAlignment = Alignment.Center, modifier = Modifier.weight(1f).background(Color(0xFFFBBF24), RoundedCornerShape(6.dp)).padding(vertical = 4.dp)) {
+                    Text(it.shortLetter, fontFamily = bodyFontFamily, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, color = Color(0xFF141414))
+                }
+            }
+            Box(contentAlignment = Alignment.Center, modifier = Modifier.weight(1f).background(palette.accentRed, RoundedCornerShape(6.dp)).padding(vertical = 4.dp)) {
+                Text("MOY", fontFamily = bodyFontFamily, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, color = Color.White)
+            }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-            cells.forEach { Box(contentAlignment = Alignment.Center, modifier = Modifier.weight(1f).padding(vertical = 4.dp)) { Text(if (it.durationMs > 0L) formatDurationHoursMinutes(it.durationMs) else "-", fontSize = 9.sp, color = palette.textPrimary) } }
-            Box(contentAlignment = Alignment.Center, modifier = Modifier.weight(1f).padding(vertical = 4.dp)) { Text(if (avgMs > 0L) formatDurationHoursMinutes(avgMs) else "-", fontSize = 9.sp, color = palette.accentGreen) }
+            cells.forEach {
+                Box(contentAlignment = Alignment.Center, modifier = Modifier.weight(1f).padding(vertical = 4.dp)) {
+                    Text(if (it.durationMs > 0L) formatDurationHoursMinutes(it.durationMs) else "-", fontFamily = bodyFontFamily, fontSize = 9.sp, color = palette.textPrimary)
+                }
+            }
+            Box(contentAlignment = Alignment.Center, modifier = Modifier.weight(1f).padding(vertical = 4.dp)) {
+                Text(if (avgMs > 0L) formatDurationHoursMinutes(avgMs) else "-", fontFamily = bodyFontFamily, fontSize = 9.sp, color = palette.accentGreen)
+            }
         }
     }
 }
+
 
 private fun isTodayDateLabel(rawDate: String, today: LocalDate): Boolean =
     parseFlexibleLocalDate(rawDate) == today || rawDate.contains(String.format(Locale.FRANCE, "%02d/%02d", today.dayOfMonth, today.monthValue))
