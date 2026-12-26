@@ -367,40 +367,66 @@ private fun setMedalCropShape(context: Context, raceId: String, shape: MedalCrop
         .putString("crop_shape_$raceId", shape.name)
         .apply()
 }
+private enum class CropAspectMode { CIRCLE, SQUARE, FREE }
 
-private fun renderMedalBitmap(
+private fun renderCroppedBitmap(
     source: Bitmap,
-    shape: MedalCropShape,
+    mode: CropAspectMode,
     rotationDeg: Int,
     scale: Float,
     panOffset: Offset,
-    outSize: Int = 512
+    outSize: Int = 768
 ): Bitmap {
     val normRot = ((rotationDeg % 360) + 360) % 360
     val rotated = if (normRot == 0) source
-    else Bitmap.createBitmap(source, 0, 0, source.width, source.height, Matrix().apply { postRotate(normRot.toFloat()) }, true)
-    val output = Bitmap.createBitmap(outSize, outSize, Bitmap.Config.ARGB_8888)
+    else Bitmap.createBitmap(
+        source, 0, 0, source.width, source.height,
+        Matrix().apply { postRotate(normRot.toFloat()) }, true
+    )
+
+    val outW = if (mode == CropAspectMode.FREE) (outSize * 1.35f).toInt() else outSize
+    val outH = outSize
+    val output = Bitmap.createBitmap(outW, outH, Bitmap.Config.ARGB_8888)
     val canvas = android.graphics.Canvas(output)
-    val cx = outSize / 2f
-    val cy = outSize / 2f
-    val guideSize = outSize * 0.82f
+
+    val cx = outW / 2f
+    val cy = outH / 2f
+    val guideW = outW * 0.86f
+    val guideH = outH * 0.86f
+
     canvas.save()
     val clipPath = android.graphics.Path()
-    if (shape == MedalCropShape.CIRCLE) {
-        clipPath.addOval(cx - guideSize / 2f, cy - guideSize / 2f, cx + guideSize / 2f, cy + guideSize / 2f, android.graphics.Path.Direction.CW)
-    } else {
-        val radius = outSize * 0.04f
-        clipPath.addRoundRect(cx - guideSize / 2f, cy - guideSize / 2f, cx + guideSize / 2f, cy + guideSize / 2f, radius, radius, android.graphics.Path.Direction.CW)
+    when (mode) {
+        CropAspectMode.CIRCLE -> clipPath.addOval(
+            cx - minOf(guideW, guideH) / 2f,
+            cy - minOf(guideW, guideH) / 2f,
+            cx + minOf(guideW, guideH) / 2f,
+            cy + minOf(guideW, guideH) / 2f,
+            android.graphics.Path.Direction.CW
+        )
+        CropAspectMode.SQUARE -> {
+            val s = minOf(guideW, guideH)
+            val r = outSize * 0.05f
+            clipPath.addRoundRect(cx - s / 2f, cy - s / 2f, cx + s / 2f, cy + s / 2f, r, r, android.graphics.Path.Direction.CW)
+        }
+        CropAspectMode.FREE -> {
+            val r = outSize * 0.04f
+            clipPath.addRoundRect(cx - guideW / 2f, cy - guideH / 2f, cx + guideW / 2f, cy + guideH / 2f, r, r, android.graphics.Path.Direction.CW)
+        }
     }
     canvas.clipPath(clipPath)
-    val fitScale = minOf(outSize.toFloat() / rotated.width, outSize.toFloat() / rotated.height)
+
+    val fitScale = minOf(outW.toFloat() / rotated.width, outH.toFloat() / rotated.height)
     val drawW = rotated.width * fitScale * scale
     val drawH = rotated.height * fitScale * scale
-    val factor = outSize.toFloat() / 360f
+    val factor = outW.toFloat() / 360f
+    val dx = panOffset.x * factor
+    val dy = panOffset.y * factor
+
     canvas.drawBitmap(
         rotated,
         null,
-        android.graphics.RectF(cx - drawW / 2f + panOffset.x * factor, cy - drawH / 2f + panOffset.y * factor, cx + drawW / 2f + panOffset.x * factor, cy + drawH / 2f + panOffset.y * factor),
+        android.graphics.RectF(cx - drawW / 2f + dx, cy - drawH / 2f + dy, cx + drawW / 2f + dx, cy + drawH / 2f + dy),
         Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
     )
     canvas.restore()
@@ -408,77 +434,6 @@ private fun renderMedalBitmap(
     return output
 }
 
-@Composable
-private fun MedalCropEditor(
-    bitmap: Bitmap,
-    shape: MedalCropShape,
-    rotationDeg: Int,
-    onShapeChange: (MedalCropShape) -> Unit,
-    onRotate90: () -> Unit,
-    onConfirmCrop: (Bitmap, MedalCropShape) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    var scale by remember(bitmap, shape) { mutableFloatStateOf(1f) }
-    var offset by remember(bitmap, shape) { mutableStateOf(Offset.Zero) }
-
-    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            FilterChip(selected = shape == MedalCropShape.CIRCLE, onClick = { onShapeChange(MedalCropShape.CIRCLE) }, label = { Text("Rond") })
-            FilterChip(selected = shape == MedalCropShape.SQUARE, onClick = { onShapeChange(MedalCropShape.SQUARE) }, label = { Text("Carré") })
-            TextButton(onClick = { scale = 1f; offset = Offset.Zero; onRotate90() }) { Text("↻ 90°") }
-            TextButton(onClick = { scale = 1f; offset = Offset.Zero }) { Text("Reset") }
-        }
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .aspectRatio(1f)
-                .clip(RoundedCornerShape(16.dp))
-                .background(Color(0xFF1A0A0C))
-                .pointerInput(bitmap, shape) {
-                    detectTransformGestures { _, pan, zoom, _ ->
-                        scale = (scale * zoom).coerceIn(1f, 3.5f)
-                        offset += pan
-                    }
-                },
-            contentAlignment = Alignment.Center
-        ) {
-            Image(
-                bitmap = bitmap.asImageBitmap(),
-                contentDescription = "Cadrage médaille",
-                contentScale = ContentScale.Fit,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .graphicsLayer {
-                        rotationZ = rotationDeg.toFloat()
-                        scaleX = scale
-                        scaleY = scale
-                        translationX = offset.x
-                        translationY = offset.y
-                    }
-            )
-            Canvas(modifier = Modifier.fillMaxSize().graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }) {
-                val guideSize = size.minDimension * 0.82f
-                val left = (size.width - guideSize) / 2f
-                val top = (size.height - guideSize) / 2f
-                drawRect(Color(0xAA000000))
-                if (shape == MedalCropShape.CIRCLE) {
-                    drawCircle(Color.Transparent, guideSize / 2f, center, blendMode = BlendMode.Clear)
-                    drawCircle(Color(0xFFFBBF24), guideSize / 2f, center, style = Stroke(3.dp.toPx()))
-                } else {
-                    drawRoundRect(Color.Transparent, Offset(left, top), Size(guideSize, guideSize), CornerRadius(12.dp.toPx()), blendMode = BlendMode.Clear)
-                    drawRoundRect(Color(0xFFFBBF24), Offset(left, top), Size(guideSize, guideSize), CornerRadius(12.dp.toPx()), style = Stroke(3.dp.toPx()))
-                }
-            }
-        }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(String.format(Locale.FRANCE, "Zoom %.1fx", scale), modifier = Modifier.width(84.dp))
-            Slider(value = scale, onValueChange = { scale = it }, valueRange = 1f..3.5f)
-        }
-        Button(onClick = { onConfirmCrop(renderMedalBitmap(bitmap, shape, rotationDeg, scale, offset), shape) }, modifier = Modifier.fillMaxWidth()) {
-            Text("Valider le cadrage")
-        }
-    }
-}
 
 @Composable
 private fun rememberCustomClickSound(rawResName: String = "clic_cockpit"): () -> Unit {
@@ -1423,30 +1378,201 @@ private fun orderedDisciplines(disciplines: List<DisciplineSummary>): List<Disci
                 Button(onClick = { playClick(); onSaveRace(buildUpdated()) }, shape = RoundedCornerShape(50), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFBBF24), contentColor = Color(0xFF141414)), modifier = Modifier.fillMaxWidth()) { Text("Sauvegarder", fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold) }
             }
         }
-        RacePhotoSelectorCard("Photo du dossard", bibPhotoPath, "dossard_${race.id}", palette, titleFontFamily, bodyFontFamily, { bibPhotoPath = it; onSaveRace(buildUpdated(newBib = it)) }, { bibPhotoPath = null; onSaveRace(buildUpdated(newBib = null)) })
+                var cropTarget by remember(race.id) { mutableStateOf<String?>(null) }
+        var cropMode by remember(race.id) { mutableStateOf(CropAspectMode.FREE) }
+        var cropRotationDeg by remember(race.id) { mutableIntStateOf(0) }
+        var cropScale by remember(race.id) { mutableFloatStateOf(1f) }
+        var cropOffset by remember(race.id) { mutableStateOf(Offset.Zero) }
+
+        val activeBitmap = remember(cropTarget, bibPhotoPath, medalPhotoPath) {
+            when (cropTarget) {
+                "bib" -> bibPhotoPath?.let { runCatching { BitmapFactory.decodeFile(it) }.getOrNull() }
+                "medal" -> medalPhotoPath?.let { runCatching { BitmapFactory.decodeFile(it) }.getOrNull() }
+                else -> null
+            }
+        }
+
         RacePhotoSelectorCard(
-            "Photo de la médaille", medalPhotoPath, "medaille_${race.id}", palette, titleFontFamily, bodyFontFamily,
-            { medalPhotoPath = it; medalRotationDeg = 0; showMedalCropEditor = false; setMedalRotationDeg(context, race.id, 0); onMedalRotationChanged?.invoke(0); onSaveRace(buildUpdated(newMedal = it)) },
-            { medalPhotoPath = null; medalRotationDeg = 0; showMedalCropEditor = false; setMedalRotationDeg(context, race.id, 0); onMedalRotationChanged?.invoke(0); onSaveRace(buildUpdated(newMedal = null)) },
-            extraRotationDeg = medalRotationDeg,
-            onRotatePhoto = { val next = (medalRotationDeg + 90) % 360; medalRotationDeg = next; setMedalRotationDeg(context, race.id, next); onMedalRotationChanged?.invoke(next) }
+            title = "Photo du dossard",
+            photoPath = bibPhotoPath,
+            filePrefix = "dossard_${race.id}",
+            palette = palette,
+            titleFontFamily = titleFontFamily,
+            bodyFontFamily = bodyFontFamily,
+            onPhotoSelected = { path ->
+                bibPhotoPath = path
+                onSaveRace(buildUpdated(newBib = path))
+                cropMode = CropAspectMode.FREE
+                cropRotationDeg = 0
+                cropScale = 1f
+                cropOffset = Offset.Zero
+                cropTarget = "bib"
+            },
+            onRemovePhoto = {
+                bibPhotoPath = null
+                if (cropTarget == "bib") cropTarget = null
+                onSaveRace(buildUpdated(newBib = null))
+            }
         )
-        if (medalSourceBitmap != null) OutlinedButton(onClick = { showMedalCropEditor = !showMedalCropEditor }, modifier = Modifier.fillMaxWidth()) { Text(if (showMedalCropEditor) "Fermer le cadrage" else "Cadrer la médaille") }
-        if (showMedalCropEditor && medalSourceBitmap != null) {
-            MedalCropEditor(
-                bitmap = medalSourceBitmap, shape = medalCropShape, rotationDeg = medalRotationDeg,
-                onShapeChange = { medalCropShape = it; setMedalCropShape(context, race.id, it) },
-                onRotate90 = { val next = (medalRotationDeg + 90) % 360; medalRotationDeg = next; setMedalRotationDeg(context, race.id, next); onMedalRotationChanged?.invoke(next) },
-                onConfirmCrop = { croppedBitmap, confirmedShape ->
-                    val outDir = File(context.filesDir, "medal_crops").apply { mkdirs() }
-                    val outFile = File(outDir, "medaille_${race.id}_${System.currentTimeMillis()}.png")
-                    outFile.outputStream().use { croppedBitmap.compress(Bitmap.CompressFormat.PNG, 95, it) }
-                    medalCropShape = confirmedShape; setMedalCropShape(context, race.id, confirmedShape)
-                    medalPhotoPath = outFile.absolutePath; medalRotationDeg = 0; setMedalRotationDeg(context, race.id, 0)
-                    onMedalRotationChanged?.invoke(0); showMedalCropEditor = false
-                    onSaveRace(buildUpdated(newMedal = outFile.absolutePath))
+        if (!bibPhotoPath.isNullOrBlank()) {
+            OutlinedButton(
+                onClick = {
+                    playClick()
+                    cropMode = CropAspectMode.FREE
+                    cropRotationDeg = 0
+                    cropScale = 1f
+                    cropOffset = Offset.Zero
+                    cropTarget = "bib"
+                },
+                modifier = Modifier.fillMaxWidth()
+            ) { Text("Cadrer le dossard") }
+        }
+
+        RacePhotoSelectorCard(
+            title = "Photo de la médaille",
+            photoPath = medalPhotoPath,
+            filePrefix = "medaille_${race.id}",
+            palette = palette,
+            titleFontFamily = titleFontFamily,
+            bodyFontFamily = bodyFontFamily,
+            onPhotoSelected = { path ->
+                medalPhotoPath = path
+                medalRotationDeg = 0
+                setMedalRotationDeg(context, race.id, 0)
+                onMedalRotationChanged?.invoke(0)
+                onSaveRace(buildUpdated(newMedal = path))
+                cropMode = if (medalCropShape == MedalCropShape.SQUARE) CropAspectMode.SQUARE else CropAspectMode.CIRCLE
+                cropRotationDeg = 0
+                cropScale = 1f
+                cropOffset = Offset.Zero
+                cropTarget = "medal"
+            },
+            onRemovePhoto = {
+                medalPhotoPath = null
+                medalRotationDeg = 0
+                if (cropTarget == "medal") cropTarget = null
+                setMedalRotationDeg(context, race.id, 0)
+                onMedalRotationChanged?.invoke(0)
+                onSaveRace(buildUpdated(newMedal = null))
+            },
+            extraRotationDeg = medalRotationDeg,
+            onRotatePhoto = {
+                val next = (medalRotationDeg + 90) % 360
+                medalRotationDeg = next
+                setMedalRotationDeg(context, race.id, next)
+                onMedalRotationChanged?.invoke(next)
+            }
+        )
+        if (!medalPhotoPath.isNullOrBlank()) {
+            OutlinedButton(
+                onClick = {
+                    playClick()
+                    cropMode = if (medalCropShape == MedalCropShape.SQUARE) CropAspectMode.SQUARE else CropAspectMode.CIRCLE
+                    cropRotationDeg = medalRotationDeg
+                    cropScale = 1f
+                    cropOffset = Offset.Zero
+                    cropTarget = "medal"
+                },
+                modifier = Modifier.fillMaxWidth()
+            ) { Text(if (cropTarget == "medal") "Fermer le cadrage" else "Cadrer la médaille") }
+        }
+
+        if (cropTarget != null && activeBitmap != null) {
+            StyledSurfaceCard(
+                modifier = Modifier.fillMaxWidth(),
+                border = BorderStroke(1.5.dp, Color(0xFFFBBF24)),
+                solidColor = palette.subCardBg,
+                gradient = palette.subCardGradient
+            ) {
+                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        FilterChip(selected = cropMode == CropAspectMode.CIRCLE, onClick = { cropMode = CropAspectMode.CIRCLE }, label = { Text("Rond") })
+                        FilterChip(selected = cropMode == CropAspectMode.SQUARE, onClick = { cropMode = CropAspectMode.SQUARE }, label = { Text("Carré") })
+                        FilterChip(selected = cropMode == CropAspectMode.FREE, onClick = { cropMode = CropAspectMode.FREE }, label = { Text("Libre") })
+                        TextButton(onClick = { cropRotationDeg = (cropRotationDeg + 90) % 360 }) { Text("↻ 90°") }
+                    }
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .aspectRatio(1f)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(Color(0xFF1A0A0C))
+                            .pointerInput(cropTarget, cropMode) {
+                                detectTransformGestures { _, pan, zoom, _ ->
+                                    cropScale = (cropScale * zoom).coerceIn(1f, 4f)
+                                    cropOffset += pan
+                                }
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Image(
+                            bitmap = activeBitmap.asImageBitmap(),
+                            contentDescription = "Cadrage",
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .graphicsLayer {
+                                    rotationZ = cropRotationDeg.toFloat()
+                                    scaleX = cropScale
+                                    scaleY = cropScale
+                                    translationX = cropOffset.x
+                                    translationY = cropOffset.y
+                                }
+                        )
+                        Canvas(modifier = Modifier.fillMaxSize().graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }) {
+                            val guideW = if (cropMode == CropAspectMode.FREE) size.width * 0.86f else size.minDimension * 0.86f
+                            val guideH = size.minDimension * 0.86f
+                            val left = (size.width - guideW) / 2f
+                            val top = (size.height - guideH) / 2f
+                            drawRect(Color(0xAA000000))
+                            when (cropMode) {
+                                CropAspectMode.CIRCLE -> {
+                                    val r = minOf(guideW, guideH) / 2f
+                                    drawCircle(Color.Transparent, r, center, blendMode = BlendMode.Clear)
+                                    drawCircle(Color(0xFFFBBF24), r, center, style = Stroke(3.dp.toPx()))
+                                }
+                                CropAspectMode.SQUARE, CropAspectMode.FREE -> {
+                                    drawRoundRect(Color.Transparent, Offset(left, top), Size(guideW, guideH), CornerRadius(12.dp.toPx()), blendMode = BlendMode.Clear)
+                                    drawRoundRect(Color(0xFFFBBF24), Offset(left, top), Size(guideW, guideH), CornerRadius(12.dp.toPx()), style = Stroke(3.dp.toPx()))
+                                }
+                            }
+                        }
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(String.format(Locale.FRANCE, "Zoom %.1fx", cropScale), modifier = Modifier.width(84.dp))
+                        Slider(value = cropScale, onValueChange = { cropScale = it }, valueRange = 1f..4f)
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = { cropTarget = null }, modifier = Modifier.weight(1f)) { Text("Annuler") }
+                        Button(
+                            onClick = {
+                                val cropped = renderCroppedBitmap(activeBitmap, cropMode, cropRotationDeg, cropScale, cropOffset)
+                                val outDir = File(context.filesDir, "medal_crops").apply { mkdirs() }
+                                val prefix = if (cropTarget == "bib") "dossard" else "medaille"
+                                val outFile = File(outDir, "${prefix}_${race.id}_${System.currentTimeMillis()}.png")
+                                outFile.outputStream().use { cropped.compress(Bitmap.CompressFormat.PNG, 95, it) }
+                                if (cropTarget == "bib") {
+                                    bibPhotoPath = outFile.absolutePath
+                                    onSaveRace(buildUpdated(newBib = outFile.absolutePath))
+                                } else {
+                                    val mappedShape = if (cropMode == CropAspectMode.SQUARE) MedalCropShape.SQUARE else MedalCropShape.CIRCLE
+                                    medalCropShape = mappedShape
+                                    setMedalCropShape(context, race.id, mappedShape)
+                                    medalPhotoPath = outFile.absolutePath
+                                    medalRotationDeg = 0
+                                    setMedalRotationDeg(context, race.id, 0)
+                                    onMedalRotationChanged?.invoke(0)
+                                    onSaveRace(buildUpdated(newMedal = outFile.absolutePath))
+                                }
+                                cropTarget = null
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) { Text("Valider le cadrage") }
+                    }
                 }
-            )
+            }
+        }
+
         }
     }
 }
