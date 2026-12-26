@@ -728,6 +728,130 @@ private fun loadAgendaAndWeatherCache(context: Context): CachedAgendaWeather = r
     }
 }
 
+private data class MicroTarget(
+    val name: String,
+    val unit: String,
+    val value: Float,
+    val minRec: Float,
+    val maxRec: Float
+)
+
+@Composable
+private fun MicronutritionPage(
+    palette: CockpitPalette,
+    titleFontFamily: FontFamily,
+    bodyFontFamily: FontFamily,
+    modifier: Modifier = Modifier
+) {
+    val minerals = remember {
+        listOf(
+            MicroTarget("Magnésium", "mg", 340f, 350f, 450f),
+            MicroTarget("Potassium", "mg", 3200f, 3500f, 4700f),
+            MicroTarget("Calcium", "mg", 780f, 800f, 1200f),
+            MicroTarget("Fer", "mg", 10.5f, 8f, 14f),
+            MicroTarget("Zinc", "mg", 11.2f, 9f, 14f),
+            MicroTarget("Sodium", "mg", 1850f, 1200f, 2300f)
+        )
+    }
+    val vitamins = remember {
+        listOf(
+            MicroTarget("Vitamine C", "mg", 95f, 90f, 200f),
+            MicroTarget("Vitamine D", "µg", 12f, 15f, 25f),
+            MicroTarget("Vitamine B12", "µg", 4.1f, 2.4f, 6f),
+            MicroTarget("Vitamine B9", "µg", 310f, 300f, 400f),
+            MicroTarget("Vitamine E", "mg", 14f, 12f, 20f)
+        )
+    }
+
+    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        MicroGroupCard("MINÉRAUX", minerals, palette.accentBlue, palette, titleFontFamily, bodyFontFamily)
+        MicroGroupCard("VITAMINES", vitamins, palette.accentGreen, palette, titleFontFamily, bodyFontFamily)
+    }
+}
+
+@Composable
+private fun MicroGroupCard(
+    title: String,
+    items: List<MicroTarget>,
+    accent: Color,
+    palette: CockpitPalette,
+    titleFontFamily: FontFamily,
+    bodyFontFamily: FontFamily
+) {
+    StyledSurfaceCard(
+        modifier = Modifier.fillMaxWidth(),
+        border = BorderStroke(1.5.dp, palette.borderColor),
+        solidColor = palette.cardBg,
+        gradient = palette.cardGradient
+    ) {
+        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            SectionBadgePill(title, accent, titleFontFamily)
+            items.forEach { item ->
+                val statusColor = when {
+                    item.value in item.minRec..item.maxRec -> Color(0xFF16A34A)
+                    item.value < item.minRec * 0.75f || item.value > item.maxRec * 1.25f -> Color(0xFFDC2626)
+                    else -> Color(0xFFF59E0B)
+                }
+                val statusLabel = when {
+                    item.value < item.minRec -> "Bas"
+                    item.value > item.maxRec -> "Haut"
+                    else -> "OK"
+                }
+                val ratio = (item.value / item.maxRec.coerceAtLeast(0.01f)).coerceIn(0f, 1f)
+
+                StyledSurfaceCard(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, palette.dividerColor),
+                    solidColor = palette.subCardBg,
+                    gradient = palette.subCardGradient
+                ) {
+                    Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(item.name, fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = palette.textPrimary)
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    "${item.value} / ${item.minRec.toInt()}–${item.maxRec.toInt()} ${item.unit}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontFamily = bodyFontFamily,
+                                    color = palette.textSecondary
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(50))
+                                        .background(statusColor)
+                                        .padding(horizontal = 8.dp, vertical = 2.dp)
+                                ) {
+                                    Text(statusLabel, fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Color.White, fontFamily = bodyFontFamily)
+                                }
+                            }
+                        }
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(8.dp)
+                                .clip(RoundedCornerShape(50))
+                                .background(palette.deepSubCardBg)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth(ratio)
+                                    .fillMaxHeight()
+                                    .clip(RoundedCornerShape(50))
+                                    .background(statusColor)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun AnnualVolumeStatsPage(
     year: Int,
@@ -1640,7 +1764,7 @@ enum class CockpitPage(val menuLabel: String) {
     MUSCU("Musculation"),
     YOGA("Yoga"),
     RANDO("Randonnée"),
-    RESERVE("À définir"),
+    RESERVE("Micronutrition"),
     PARAMETRES("Paramètres GitHub")
 }
 
@@ -1655,7 +1779,7 @@ private fun pageEmoji(page: CockpitPage): String = when (page) {
     CockpitPage.MUSCU -> "💪"
     CockpitPage.YOGA -> "🧘"
     CockpitPage.RANDO -> "🥾"
-    CockpitPage.RESERVE -> "🧩"
+    CockpitPage.RESERVE -> "🥗"
     CockpitPage.PARAMETRES -> "⚙️"
 }
 
@@ -1670,7 +1794,7 @@ private fun pageTitleText(page: CockpitPage): String = when (page) {
     CockpitPage.MUSCU -> "Musculation"
     CockpitPage.YOGA -> "Yoga"
     CockpitPage.RANDO -> "Randonnée"
-    CockpitPage.RESERVE -> "À définir"
+    CockpitPage.RESERVE -> "Micronutrition"
     CockpitPage.PARAMETRES -> "Paramètres GitHub"
 }
 
@@ -1963,7 +2087,7 @@ fun CockpitScreen(viewModel: CockpitViewModel, endpointUrl: String, autoRefreshM
                     currentPage == CockpitPage.JEUNE -> IntermittentFastingPage(palette, titleFontFamily, bodyFontFamily, playClick, { currentPage = CockpitPage.CALENDRIER_JEUNE }, Modifier.fillMaxWidth())
                     currentPage == CockpitPage.CALENDRIER_JEUNE -> FastingCalendarPage(fastingMonth, fastingMonthRecords, palette, titleFontFamily, bodyFontFamily, { fastingMonth = fastingMonth.minusMonths(1) }, { fastingMonth = fastingMonth.plusMonths(1) }, { day -> editingFastingDay = day; fastingHoursInput = fastingMonthRecords.firstOrNull { it.dayOfMonth == day }?.hours?.let { String.format(Locale.ROOT, "%.1f", it) } ?: "" }, { currentPage = CockpitPage.JEUNE }, Modifier.fillMaxWidth())
                     currentPage == CockpitPage.KM_ANNUELS -> AnnualVolumeStatsPage(currentYear, runMonthlyKm, bikeMonthlyKm, hikeMonthlyKm, palette, titleFontFamily, bodyFontFamily, { currentPage = CockpitPage.FETE_METEO }, activities.size, Modifier.fillMaxWidth())
-                    currentPage == CockpitPage.RESERVE -> StyledSurfaceCard(modifier = Modifier.fillMaxWidth(), border = BorderStroke(1.5.dp, palette.borderColor), solidColor = palette.subCardBg, gradient = palette.subCardGradient) { Text("Emplacement réservé", modifier = Modifier.padding(14.dp), fontFamily = bodyFontFamily, color = palette.textPrimary) }
+                    currentPage == CockpitPage.RESERVE -> MicronutritionPage(palette, titleFontFamily, bodyFontFamily, Modifier.fillMaxWidth())
                     state.isLoading && !hasAnyData -> Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { CircularProgressIndicator(color = Color(0xFFFBBF24)); Text("Récupération des données...", fontFamily = bodyFontFamily) }
                     !hasAnyData -> StyledSurfaceCard(modifier = Modifier.fillMaxWidth(), border = BorderStroke(1.5.dp, palette.borderColor), solidColor = palette.subCardBg, gradient = palette.subCardGradient) { Text("En attente de données", modifier = Modifier.padding(14.dp), fontFamily = bodyFontFamily, color = palette.textPrimary) }
                     else -> {
