@@ -1759,16 +1759,18 @@ fun CockpitScreen(viewModel: CockpitViewModel, endpointUrl: String, autoRefreshM
                 HorizontalDivider(color = Color(0xFF7F1D1D))
                 NavigationDrawerItem(icon = { Icon(Icons.Rounded.Star, null, tint = palette.textPrimary) }, label = { Text("Courses officielles (${officialActivities.size})", fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = palette.textPrimary) }, selected = false, onClick = { playClick(); coroutineScope.launch { drawerState.close() }; showOfficialRacePage = true }, shape = RoundedCornerShape(50), colors = NavigationDrawerItemDefaults.colors(unselectedContainerColor = palette.subCardBg))
                 val allPages = enumValues<CockpitPage>()
-                for (i in allPages.indices) {
-                    val page = allPages[i]
-                    val sel = currentPage == page
-                    val emoji = pageEmoji(page)
-                    NavigationDrawerItem(
-                        icon = { Text(emoji, fontSize = 18.sp) },
-                        label = { Text(page.menuLabel) },
-                        selected = sel,
-                        onClick = { ... }
-                    )
+                for (i in allPages.indices) {                   
+                val page = allPages[i]
+                val sel = currentPage == page
+                val emoji = pageEmoji(page)
+                val labelText = page.menuLabel
+                NavigationDrawerItem(
+                    icon = { Text(emoji, fontSize = 18.sp) },
+                    label = { Text(labelText) },
+                    selected = sel,
+                    onClick = { ... }
+                )
+
                 }
 
                 NavigationDrawerItem(icon = { Icon(Icons.Rounded.Info, null, tint = palette.accentAmber) }, label = { Text(if (isDarkMode) "Passer en mode Clair" else "Passer en mode Sombre", fontFamily = bodyFontFamily, color = palette.textPrimary) }, selected = false, onClick = { playClick(); val next = !isDarkMode; isDarkMode = next; prefs.edit().putBoolean("cockpit_dark_mode", next).apply(); coroutineScope.launch { drawerState.close() } }, shape = RoundedCornerShape(50), colors = NavigationDrawerItemDefaults.colors(unselectedContainerColor = palette.subCardBg))
