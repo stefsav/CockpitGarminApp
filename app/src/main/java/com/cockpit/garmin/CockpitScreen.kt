@@ -1492,11 +1492,21 @@ private fun orderedDisciplines(disciplines: List<DisciplineSummary>): List<Disci
     }
 }
 
-private enum class CockpitPage(val menuLabel: String) {
-    FETE_METEO("Fête, Objectif & Météo"), JEUNE("Jeûne intermittent"), CALENDRIER_JEUNE("Calendrier jeûnes"),
-    KM_ANNUELS("Km annuels (Run/Vélo/Rando)"), SANTE("Santé & Biométrie"), COURSE("Course à pied"), VELO("Vélo"),
-    MUSCU("Musculation"), YOGA("Yoga"), RANDO("Randonnée"), RESERVE("À définir"), PARAMETRES("Paramètres GitHub")
+private fun pageEmoji(page: CockpitPage): String = when (page) {
+    CockpitPage.FETE_METEO -> "🎉"
+    CockpitPage.JEUNE -> "⏳"
+    CockpitPage.CALENDRIER_JEUNE -> "📅"
+    CockpitPage.KM_ANNUELS -> "📊"
+    CockpitPage.SANTE -> "❤️"
+    CockpitPage.COURSE -> "🏃"
+    CockpitPage.VELO -> "🚴"
+    CockpitPage.MUSCU -> "💪"
+    CockpitPage.YOGA -> "🧘"
+    CockpitPage.RANDO -> "🥾"
+    CockpitPage.RESERVE -> "🧩"
+    CockpitPage.PARAMETRES -> "⚙️"
 }
+
 
 @Composable
 fun CockpitScreen(viewModel: CockpitViewModel, endpointUrl: String, autoRefreshMinutes: Long = 15L, githubTokenStore: GitHubTokenStore? = null, githubSecretsUpdater: GitHubSecretsUpdater? = null, modifier: Modifier = Modifier) {
@@ -1613,7 +1623,7 @@ fun CockpitScreen(viewModel: CockpitViewModel, endpointUrl: String, autoRefreshM
                 NavigationDrawerItem(icon = { Icon(Icons.Rounded.Star, null, tint = palette.textPrimary) }, label = { Text("Courses officielles (${officialActivities.size})", fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = palette.textPrimary) }, selected = false, onClick = { playClick(); coroutineScope.launch { drawerState.close() }; showOfficialRacePage = true }, shape = RoundedCornerShape(50), colors = NavigationDrawerItemDefaults.colors(unselectedContainerColor = palette.subCardBg))
                 CockpitPage.entries.forEach { page ->
                     val sel = currentPage == page
-                    NavigationDrawerItem(icon = { Icon(Icons.Rounded.DateRange, null, tint = if (sel) palette.pillSelectedText else palette.accentRed) }, label = { Text(page.menuLabel, fontFamily = bodyFontFamily, fontWeight = if (sel) FontWeight.ExtraBold else FontWeight.SemiBold, color = if (sel) palette.pillSelectedText else palette.textPrimary) }, selected = sel, onClick = { playClick(); currentPage = page; coroutineScope.launch { drawerState.close() } }, shape = RoundedCornerShape(50), colors = NavigationDrawerItemDefaults.colors(selectedContainerColor = palette.pillSelectedBg, unselectedContainerColor = palette.subCardBg))
+                    NavigationDrawerItem(icon = { Text(pageEmoji(page), fontSize = 18.sp) }, label = { Text(page.menuLabel, fontFamily = bodyFontFamily, fontWeight = if (sel) FontWeight.ExtraBold else FontWeight.SemiBold, color = if (sel) palette.pillSelectedText else palette.textPrimary) }, selected = sel, onClick = { playClick(); currentPage = page; coroutineScope.launch { drawerState.close() } }, shape = RoundedCornerShape(50), colors = NavigationDrawerItemDefaults.colors(selectedContainerColor = palette.pillSelectedBg, unselectedContainerColor = palette.subCardBg))
                 }
                 NavigationDrawerItem(icon = { Icon(Icons.Rounded.Info, null, tint = palette.accentAmber) }, label = { Text(if (isDarkMode) "Passer en mode Clair" else "Passer en mode Sombre", fontFamily = bodyFontFamily, color = palette.textPrimary) }, selected = false, onClick = { playClick(); val next = !isDarkMode; isDarkMode = next; prefs.edit().putBoolean("cockpit_dark_mode", next).apply(); coroutineScope.launch { drawerState.close() } }, shape = RoundedCornerShape(50), colors = NavigationDrawerItemDefaults.colors(unselectedContainerColor = palette.subCardBg))
                 NavigationDrawerItem(icon = { Icon(Icons.Rounded.Refresh, null, tint = palette.accentGreen) }, label = { Text(if (state.isLoading) "Actualisation en cours..." else "Actualiser maintenant", fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = palette.textPrimary) }, selected = false, onClick = { playClick(); if (!state.isLoading) { viewModel.refresh(endpointUrl); coroutineScope.launch { refreshWeekly(); refreshTraces(); drawerState.close() } } }, shape = RoundedCornerShape(50), colors = NavigationDrawerItemDefaults.colors(unselectedContainerColor = Color(0xFFFBBF24)))
