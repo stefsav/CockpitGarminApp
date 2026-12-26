@@ -318,7 +318,6 @@ private fun computeMonthlyDistancesByGroup(
     return (1..12).map { m -> MonthlyDistancePoint(m, totals[m - 1]) }
 }
 
-
 private fun loadManualFastingMonthHours(context: Context, yearMonth: YearMonth): Map<Int, Float> {
     val prefs = context.getSharedPreferences("cockpit_fasting_calendar", Context.MODE_PRIVATE)
     val prefix = String.format(Locale.ROOT, "%04d-%02d-", yearMonth.year, yearMonth.monthValue)
@@ -854,7 +853,7 @@ private fun FastingCalendarPage(
                 IconButton(onClick = onPreviousMonth) { Text("◀", color = palette.textPrimary) }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     LegendBadge(Color(0xFF16A34A), "≥18h ($greenCount)", bodyFontFamily, palette)
-                    LegendBadge(Color(0xFFF59E0B), "12–16h ($orangeCount)", bodyFontFamily, palette)
+                    LegendBadge(Color(0xFFF59E0B), "12–18h ($orangeCount)", bodyFontFamily, palette)
                     LegendBadge(Color(0xFFDC2626), "<12h ($redCount)", bodyFontFamily, palette)
                 }
                 IconButton(onClick = onNextMonth) { Text("▶", color = palette.textPrimary) }
@@ -872,26 +871,48 @@ private fun FastingCalendarPage(
                             val dayNum = row * 7 + col - firstDayOfWeek + 1
                             if (dayNum !in 1..daysInMonth) Spacer(modifier = Modifier.weight(1f).aspectRatio(1f))
                             else {
-                                                val hours = byDay[dayNum]?.hours
-                val totalMinutes = hours?.let { (it * 60.0).roundToInt().coerceAtLeast(0) }
-                val bg = when {
-                    totalMinutes == null -> Color(0xFFF3F3F6)
-                    totalMinutes >= 18 * 60 -> Color(0xFF16A34A) // Vert : >= 18h
-                    totalMinutes >= 12 * 60 -> Color(0xFFF59E0B) // Orange : 12h - 17h59
-                    else -> Color(0xFFDC2626)                    // Rouge : < 12h
-                }
-                val durationLabel = totalMinutes?.let { min ->
-                    val h = min / 60
-                    val m = min % 60
-                    if (m == 0) "${h}h" else "${h}h%02d".format(Locale.FRANCE, m)
-                }
-                Box(modifier = Modifier.weight(1f).aspectRatio(1f).clip(RoundedCornerShape(10.dp)).background(bg.copy(alpha = 0.92f))) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(dayNum.toString(), color = Color.White, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold)
-                        if (durationLabel != null) Text(durationLabel, color = Color.White, style = MaterialTheme.typography.labelSmall)
-                    }
-                }
-
+                                val hours = byDay[dayNum]?.hours
+                                val totalMinutes = hours?.let { (it * 60.0).roundToInt().coerceAtLeast(0) }
+                                val hasData = totalMinutes != null
+                                val bg = when {
+                                    totalMinutes == null -> Color(0xFFEAE2D3)
+                                    totalMinutes >= 18 * 60 -> Color(0xFF16A34A)
+                                    totalMinutes >= 12 * 60 -> Color(0xFFF59E0B)
+                                    else -> Color(0xFFDC2626)
+                                }
+                                val textColor = if (hasData) Color.White else palette.textPrimary
+                                val durationLabel = totalMinutes?.let { min ->
+                                    val h = min / 60
+                                    val m = min % 60
+                                    if (m == 0) "${h}h" else "${h}h%02d".format(Locale.FRANCE, m)
+                                }
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .aspectRatio(1f)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(bg)
+                                        .clickable { onSelectDay(dayNum) }
+                                ) {
+                                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                        Text(
+                                            dayNum.toString(),
+                                            color = textColor,
+                                            fontFamily = bodyFontFamily,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                        if (durationLabel != null) {
+                                            Text(
+                                                durationLabel,
+                                                color = Color.White,
+                                                fontFamily = bodyFontFamily,
+                                                style = MaterialTheme.typography.labelSmall
+                                            )
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -900,7 +921,6 @@ private fun FastingCalendarPage(
         }
     }
 }
-
 @Composable
 private fun LegendBadge(color: Color, label: String, bodyFontFamily: FontFamily, palette: CockpitPalette) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -961,7 +981,6 @@ private fun DrawScope.drawFastingDialFaceCanvas(center: Offset, dialRadius: Floa
             c.nativeCanvas.drawText("${h}h", tx, ty, labelPaint)
         }
     }
-
 
     drawIntoCanvas { c ->
         val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = inkColor.toArgb(); textSize = (dialRadius * 0.105f).coerceIn(17f, 30f); typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD); textAlign = Paint.Align.CENTER }
@@ -1039,7 +1058,6 @@ private fun FastingTachometerGauge(
         }
     }
 }
-
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -1428,7 +1446,6 @@ private enum class CockpitPage(val menuLabel: String) {
     KM_ANNUELS("Km annuels (Run/Vélo/Rando)"), SANTE("Santé & Biométrie"), COURSE("Course à pied"), VELO("Vélo"),
     MUSCU("Musculation"), YOGA("Yoga"), RANDO("Randonnée"), PARTAGE("Partage Story"), PARAMETRES("Paramètres GitHub")
 }
-
 @Composable
 fun CockpitScreen(viewModel: CockpitViewModel, endpointUrl: String, autoRefreshMinutes: Long = 15L, githubTokenStore: GitHubTokenStore? = null, githubSecretsUpdater: GitHubSecretsUpdater? = null, modifier: Modifier = Modifier) {
     val state by viewModel.uiState.collectAsState()
@@ -1533,8 +1550,7 @@ fun CockpitScreen(viewModel: CockpitViewModel, endpointUrl: String, autoRefreshM
 
     val density = LocalDensity.current; val swipeThresholdPx = remember(density) { with(density) { 56.dp.toPx() } }
     var hDrag by remember { mutableFloatStateOf(0f) }; var vDrag by remember { mutableFloatStateOf(0f) }; var triggered by remember { mutableStateOf(false) }
-    val Synccontext = androidx.compose.ui.platform.LocalContext.current
-    val syncPrefs = remember(context) { context.getSharedPreferences("cockpit_sync_prefs", android.content.Context.MODE_PRIVATE) }
+    val syncPrefs = remember(context) { context.getSharedPreferences("cockpit_sync_prefs", Context.MODE_PRIVATE) }
     var githubToken by remember { mutableStateOf(syncPrefs.getString("github_actions_token", "") ?: "") }
 
     ModalNavigationDrawer(drawerState = drawerState, gesturesEnabled = true, drawerContent = {
@@ -1550,32 +1566,51 @@ fun CockpitScreen(viewModel: CockpitViewModel, endpointUrl: String, autoRefreshM
                 NavigationDrawerItem(icon = { Icon(Icons.Rounded.Info, null, tint = palette.accentAmber) }, label = { Text(if (isDarkMode) "Passer en mode Clair" else "Passer en mode Sombre", fontFamily = bodyFontFamily, color = palette.textPrimary) }, selected = false, onClick = { playClick(); val next = !isDarkMode; isDarkMode = next; prefs.edit().putBoolean("cockpit_dark_mode", next).apply(); coroutineScope.launch { drawerState.close() } }, shape = RoundedCornerShape(50), colors = NavigationDrawerItemDefaults.colors(unselectedContainerColor = palette.subCardBg))
                 NavigationDrawerItem(icon = { Icon(Icons.Rounded.Refresh, null, tint = palette.accentGreen) }, label = { Text(if (state.isLoading) "Actualisation en cours..." else "Actualiser maintenant", fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = palette.textPrimary) }, selected = false, onClick = { playClick(); if (!state.isLoading) { viewModel.refresh(endpointUrl); coroutineScope.launch { refreshWeekly(); refreshTraces(); drawerState.close() } } }, shape = RoundedCornerShape(50), colors = NavigationDrawerItemDefaults.colors(unselectedContainerColor = Color(0xFFFBBF24)))
                 HorizontalDivider(color = Color(0xFF7F1D1D))
-var showTokenField by remember { mutableStateOf(false) }
+                var showTokenField by remember { mutableStateOf(false) }
 
-androidx.compose.material3.TextButton(
-    onClick = { showTokenField = !showTokenField }
-) {
-    Text(
-        text = if (githubToken.isBlank()) "Configurer le token Sync" else "Token Sync configuré ✓",
-        color = palette.textPrimary
-    )
-}
+                androidx.compose.material3.Surface(
+                    onClick = { showTokenField = !showTokenField },
+                    shape = RoundedCornerShape(50),
+                    color = Color(0xFFFFFBF2),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 4.dp, vertical = 2.dp)
+                ) {
+                    Text(
+                        text = if (githubToken.isBlank()) "Configurer le token Sync" else "Token Sync configuré ✓",
+                        fontFamily = bodyFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        color = Color(0xFF161616),
+                        modifier = Modifier.padding(horizontal = 18.dp, vertical = 12.dp)
+                    )
+                }
 
-if (showTokenField) {
-    androidx.compose.material3.OutlinedTextField(
-        value = githubToken,
-        onValueChange = {
-            githubToken = it.trim()
-            syncPrefs.edit().putString("github_actions_token", githubToken).apply()
-        },
-        label = { Text("Token GitHub (Actions)") },
-        singleLine = true,
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 4.dp)
-    )
-}
-
+                if (showTokenField) {
+                    OutlinedTextField(
+                        value = githubToken,
+                        onValueChange = {
+                            githubToken = it.trim()
+                            syncPrefs.edit().putString("github_actions_token", githubToken).apply()
+                        },
+                        singleLine = true,
+                        textStyle = MaterialTheme.typography.bodyMedium.copy(
+                            fontFamily = bodyFontFamily,
+                            color = Color(0xFF161616)
+                        ),
+                        label = {
+                            Text(
+                                "Token GitHub (Actions)",
+                                fontFamily = bodyFontFamily,
+                                color = Color(0xFF5C554B)
+                            )
+                        },
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(Color(0xFFFFFBF2), RoundedCornerShape(16.dp))
+                            .padding(horizontal = 4.dp, vertical = 4.dp)
+                    )
+                }
             }
         }
     }) {
@@ -1589,68 +1624,65 @@ if (showTokenField) {
                             SectionBadgePill(if (state.isLoading) "Synchronisation en cours..." else currentPage.menuLabel, if (state.isLoading) palette.accentAmber else palette.accentRed, bodyFontFamily)
                         }
 
-
-var isSyncing by remember { mutableStateOf(false) }
-var syncStatus by remember { mutableStateOf<String?>(null) }
-val scope = rememberCoroutineScope()
+                        var isSyncing by remember { mutableStateOf(false) }
+                        var syncStatus by remember { mutableStateOf<String?>(null) }
+                        val scope = rememberCoroutineScope()
 
                         val syncBg = when {
-    isSyncing -> Color(0xFFFFD97D)
-    syncStatus == "OK" -> Color(0xFF2E7D32)
-    syncStatus == "Erreur" -> Color(0xFFB71C1C)
-    else -> Color(0xFFFFBF24)
-}
-val syncFg = if (syncStatus == "OK" || syncStatus == "Erreur") Color.White else Color(0xFF1A1A1A)
+                            isSyncing -> Color(0xFFFFF097)
+                            syncStatus == "OK" -> Color(0xFF2E7D32)
+                            syncStatus == "Erreur" -> Color(0xFFB71C1C)
+                            else -> Color(0xFFFFBF24)
+                        }
+                        val syncFg = if (syncStatus == "OK" || syncStatus == "Erreur") Color.White else Color(0xFF1A1A1A)
 
-androidx.compose.material3.Surface( 
-    onClick = {
-        if (isSyncing) return@Surface
-        scope.launch {
-            isSyncing = true
-            syncStatus = "Envoi..."
-            val okGarmin = triggerGitHubWorkflow(
-                owner = "stefsav",
-                repo = "garmin-sync",
-                workflowFile = "sync.yml", // nom exact du fichier .yml
-                token = githubToken
-            )
-            val okCockpit = triggerGitHubWorkflow(
-                owner = "stefsav",
-                repo = "CockpitGarminApp",
-                workflowFile = "cockpit.yml", // ou retire cet appel si pas de workflow manuel ici
-                token = githubToken
-            )
-            syncStatus = when {
-                okGarmin && okCockpit -> "OK"
-                okGarmin || okCockpit -> "Partiel"
-                else -> "Erreur"
-            }
-            isSyncing = false
-        }
-    },
-    enabled = !isSyncing,
-    shape = RoundedCornerShape(50),
-    color = syncBg,
-    border = BorderStroke(1.dp, palette.borderColor.copy(alpha = 0.35f)),
-    modifier = Modifier.height(34.dp)
-) {
-    Box(
-        contentAlignment = Alignment.Center,
-        modifier = Modifier.padding(horizontal = 12.dp)
-    ) {
-        Text(
-    text = if (isSyncing) "..." else (syncStatus ?: "Sync"),
-    fontFamily = FontFamily.SansSerif, // ou ta police "bodyFontFamily" si elle est accessible ici
-    fontWeight = FontWeight.SemiBold,
-    fontSize = 13.sp,
-    color = syncFg,
-    maxLines = 1,
-    softWrap = false
-)
-
-    }
-}
-
+                        androidx.compose.material3.Surface(
+                            onClick = {
+                                if (isSyncing) return@Surface
+                                scope.launch {
+                                    isSyncing = true
+                                    syncStatus = "Envoi..."
+                                    val okGarmin = triggerGitHubWorkflow(
+                                        owner = "stefsav",
+                                        repo = "garmin-sync",
+                                        workflowFile = "sync.yml",
+                                        token = githubToken
+                                    )
+                                    val okCockpit = triggerGitHubWorkflow(
+                                        owner = "stefsav",
+                                        repo = "CockpitGarminApp",
+                                        workflowFile = "cockpit.yml",
+                                        token = githubToken
+                                    )
+                                    syncStatus = when {
+                                        okGarmin && okCockpit -> "OK"
+                                        okGarmin || okCockpit -> "Partiel"
+                                        else -> "Erreur"
+                                    }
+                                    isSyncing = false
+                                }
+                            },
+                            enabled = !isSyncing,
+                            shape = RoundedCornerShape(50),
+                            color = syncBg,
+                            border = BorderStroke(1.dp, palette.borderColor.copy(alpha = 0.35f)),
+                            modifier = Modifier.height(34.dp)
+                        ) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier.padding(horizontal = 12.dp)
+                            ) {
+                                Text(
+                                    text = if (isSyncing) "..." else (syncStatus ?: "Sync"),
+                                    fontFamily = bodyFontFamily,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 13.sp,
+                                    color = syncFg,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
+                        }
 
                         Box(modifier = Modifier.clip(RoundedCornerShape(50)).background(Color(0xFFFBBF24)).clickable { playClick(); coroutineScope.launch { drawerState.open() } }.padding(horizontal = 10.dp, vertical = 6.dp)) { Text("Menu", style = MaterialTheme.typography.labelSmall, fontFamily = titleFontFamily, fontWeight = FontWeight.ExtraBold, color = Color(0xFF141414)) }
                     }
@@ -1688,7 +1720,6 @@ androidx.compose.material3.Surface(
         }
     }
 }
-
 @OptIn(ExperimentalLayoutApi::class)
 @Composable private fun StoryShareCard(health: HealthSnapshot, activities: List<ActivityItem>, disciplines: List<DisciplineSummary>, dateLabel: String, palette: CockpitPalette, titleFontFamily: FontFamily, bodyFontFamily: FontFamily, playClick: () -> Unit, modifier: Modifier = Modifier) {
     val context = LocalContext.current; var selectedPeriod by rememberSaveable { mutableStateOf(StoryPeriod.JOUR) }; var shareStatus by remember { mutableStateOf<String?>(null) }
@@ -1868,6 +1899,7 @@ private fun isStrengthDiscipline(key: String, title: String): Boolean = "${key.l
         }
     }
 }
+
 suspend fun triggerGitHubWorkflow(
     owner: String,
     repo: String,
