@@ -1642,7 +1642,7 @@ enum class CockpitPage(val menuLabel: String) {
     RANDO("Randonnée"),
     RESERVE("À définir"),
     PARAMETRES("Paramètres GitHub")
-}
+
 
 private fun pageEmoji(page: CockpitPage): String = when (page) {
     CockpitPage.FETE_METEO -> "🎉"
