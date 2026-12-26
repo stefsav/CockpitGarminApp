@@ -1758,20 +1758,17 @@ fun CockpitScreen(viewModel: CockpitViewModel, endpointUrl: String, autoRefreshM
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) { HeaderAppAvatar(palette); Column { Text("Cockpit Garmin", style = MaterialTheme.typography.titleMedium, fontFamily = titleFontFamily, fontWeight = FontWeight.Bold, color = Color(0xFFFFFBF2)); Text("Navigation & affichage", style = MaterialTheme.typography.bodySmall, fontFamily = bodyFontFamily, color = Color(0xFFE7D8C1)) } }
                 HorizontalDivider(color = Color(0xFF7F1D1D))
                 NavigationDrawerItem(icon = { Icon(Icons.Rounded.Star, null, tint = palette.textPrimary) }, label = { Text("Courses officielles (${officialActivities.size})", fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = palette.textPrimary) }, selected = false, onClick = { playClick(); coroutineScope.launch { drawerState.close() }; showOfficialRacePage = true }, shape = RoundedCornerShape(50), colors = NavigationDrawerItemDefaults.colors(unselectedContainerColor = palette.subCardBg))
-                val allPages = enumValues<CockpitPage>()
-                for (i in allPages.indices) {                   
-                val page = allPages[i]
-                val sel = currentPage == page
-                val emoji = pageEmoji(page)
-                val labelText = page.menuLabel
-                NavigationDrawerItem(
-                    icon = { Text(emoji, fontSize = 18.sp) },
-                    label = { Text(labelText) },
-                    selected = sel,
-                    onClick = { ... }
+                    NavigationDrawerItem(
+                    icon = { Text("🌤️", fontSize = 18.sp) },
+                    label = { Text("Météo & Agenda") },
+                    selected = currentPage == CockpitPage.FETE_METEO,
+                    onClick = {
+                        playClick()
+                        currentPage = CockpitPage.FETE_METEO
+                        coroutineScope.launch { drawerState.close() }
+                    }
                 )
 
-                }
 
                 NavigationDrawerItem(icon = { Icon(Icons.Rounded.Info, null, tint = palette.accentAmber) }, label = { Text(if (isDarkMode) "Passer en mode Clair" else "Passer en mode Sombre", fontFamily = bodyFontFamily, color = palette.textPrimary) }, selected = false, onClick = { playClick(); val next = !isDarkMode; isDarkMode = next; prefs.edit().putBoolean("cockpit_dark_mode", next).apply(); coroutineScope.launch { drawerState.close() } }, shape = RoundedCornerShape(50), colors = NavigationDrawerItemDefaults.colors(unselectedContainerColor = palette.subCardBg))
                 NavigationDrawerItem(icon = { Icon(Icons.Rounded.Refresh, null, tint = palette.accentGreen) }, label = { Text(if (state.isLoading) "Actualisation en cours..." else "Actualiser maintenant", fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = palette.textPrimary) }, selected = false, onClick = { playClick(); if (!state.isLoading) { viewModel.refresh(endpointUrl); coroutineScope.launch { refreshWeekly(); refreshTraces(); drawerState.close() } } }, shape = RoundedCornerShape(50), colors = NavigationDrawerItemDefaults.colors(unselectedContainerColor = Color(0xFFFBBF24)))
