@@ -1558,27 +1558,31 @@ fun CockpitScreen(viewModel: CockpitViewModel, endpointUrl: String, autoRefreshM
                             Text("Cockpit suivie activités & biométrie", style = MaterialTheme.typography.titleMedium, fontFamily = titleFontFamily, fontWeight = FontWeight.Bold, color = Color(0xFFFFFBF2), maxLines = 1, overflow = TextOverflow.Ellipsis)
                             SectionBadgePill(if (state.isLoading) "Synchronisation en cours..." else currentPage.menuLabel, if (state.isLoading) palette.accentAmber else palette.accentRed, bodyFontFamily)
                         }
-                        var isSyncing by remember { mutableStateOf(false) }
-var syncStatus by remember { mutableStateOf<String?>(null) }
-val scope = rememberCoroutineScope()
-val githubToken = "" // Ton Fine-grained PAT (ou récupéré depuis BuildConfig / stockage local)
+                        val syncBg = when {
+    isSyncing -> Color(0xFFFFD97D)
+    syncStatus == "OK" -> Color(0xFF2E7D32)
+    syncStatus == "Erreur" -> Color(0xFFB71C1C)
+    else -> Color(0xFFFFBF24)
+}
+val syncFg = if (syncStatus == "OK" || syncStatus == "Erreur") Color.White else Color(0xFF1A1A1A)
+val githubToken = effectiveTokenStore.trim() // ou ton champ/stockage local
 
-Button(
-    enabled = !isSyncing,
+Surface(
     onClick = {
+        if (isSyncing) return@Surface
         scope.launch {
             isSyncing = true
             syncStatus = "Envoi..."
             val okGarmin = triggerGitHubWorkflow(
                 owner = "stefsav",
                 repo = "garmin-sync",
-                workflowFile = "sync.yml", // Remplace par le nom exact de ton fichier .yml
+                workflowFile = "sync.yml", // nom exact du fichier .yml
                 token = githubToken
             )
             val okCockpit = triggerGitHubWorkflow(
                 owner = "stefsav",
                 repo = "CockpitGarminApp",
-                workflowFile = "cockpit.yml", // Ou retire cet appel si tu n'as pas de workflow dispatch ici
+                workflowFile = "cockpit.yml", // ou retire cet appel si pas de workflow manuel ici
                 token = githubToken
             )
             syncStatus = when {
@@ -1588,10 +1592,27 @@ Button(
             }
             isSyncing = false
         }
-    }
+    },
+    enabled = !isSyncing,
+    shape = RoundedCornerShape(50),
+    color = syncBg,
+    border = BorderStroke(1.dp, palette.borderColor.copy(alpha = 0.35f)),
+    modifier = Modifier.height(34.dp)
 ) {
-    Text(if (isSyncing) "Sync..." else (syncStatus ?: "Sync"))
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier.padding(horizontal = 12.dp)
+    ) {
+        Text(
+            text = if (isSyncing) "..." else (syncStatus ?: "Sync"),
+            style = MaterialTheme.typography.labelMedium,
+            color = syncFg,
+            maxLines = 1,
+            softWrap = false
+        )
+    }
 }
+
 
                         Box(modifier = Modifier.clip(RoundedCornerShape(50)).background(Color(0xFFFBBF24)).clickable { playClick(); coroutineScope.launch { drawerState.open() } }.padding(horizontal = 10.dp, vertical = 6.dp)) { Text("Menu", style = MaterialTheme.typography.labelSmall, fontFamily = titleFontFamily, fontWeight = FontWeight.ExtraBold, color = Color(0xFF141414)) }
                     }
