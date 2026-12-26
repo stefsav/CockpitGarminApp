@@ -1572,10 +1572,7 @@ private fun orderedDisciplines(disciplines: List<DisciplineSummary>): List<Disci
                 }
             }
         }
-
-        }
-    }
-}
+   }
 
 @Composable private fun OfficialRacesPage(officialActivities: List<ActivityItem>, savedRaces: List<OfficialRace>, palette: CockpitPalette, titleFontFamily: FontFamily, bodyFontFamily: FontFamily, onBack: () -> Unit, onSaveRace: (OfficialRace) -> Unit, onReplaceAllRaces: (List<OfficialRace>) -> Unit, modifier: Modifier = Modifier) {
     val context = LocalContext.current; val playClick = rememberCustomClickSound("clic_cockpit")
