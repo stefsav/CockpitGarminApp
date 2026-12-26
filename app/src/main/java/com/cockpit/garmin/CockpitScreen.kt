@@ -1095,22 +1095,41 @@ private fun IntermittentFastingPage(palette: CockpitPalette, titleFontFamily: Fo
                 }
                 FastingTachometerGauge(elapsedH, fastingState.targetHours, fastingState.startEpochMs, elapsedMs, stage, palette, bodyFontFamily)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(
-    onClick = { ... },
-    shape = RoundedCornerShape(50),
-    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFBBF24), contentColor = Color(0xFF141414)),
-    modifier = Modifier.weight(1f)
-) {
-    Text("Démarrer", fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold)
-}
-Button(
-    onClick = { ... },
-    shape = RoundedCornerShape(50),
-    colors = ButtonDefaults.buttonColors(containerColor = palette.accentRed, contentColor = Color.White),
-    modifier = Modifier.weight(1f)
-) {
-    Text("Terminé", fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold)
-}
+                Button(
+                    onClick = {
+                        playClick()
+                        val now = System.currentTimeMillis()
+                        fastingState = fastingState.copy(isRunning = true, startEpochMs = now).also { saveFastingState(context, it) }
+                        FastingForegroundService.startFasting(context, now)
+                    },
+                    shape = RoundedCornerShape(50),
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFBBF24), contentColor = Color(0xFF141414)),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text("Démarrer", fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold)
+                }
+                Button(
+                    onClick = {
+                        playClick()
+                        val now = System.currentTimeMillis()
+                        val s = fastingState.startEpochMs ?: now
+                        val e = max(now, s)
+                        fastingState = fastingState.copy(
+                            isRunning = false,
+                            startEpochMs = s,
+                            lastEndEpochMs = e,
+                            history = (listOf(FastingSessionRecord(s, e)) + fastingState.history).take(15)
+                        ).also { saveFastingState(context, it) }
+                        FastingStorage(context).recordCompletedSession(s, e)
+                        FastingForegroundService.stopFasting(context)
+                    },
+                    shape = RoundedCornerShape(50),
+                    colors = ButtonDefaults.buttonColors(containerColor = palette.accentRed, contentColor = Color.White),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text("Terminé", fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold)
+                }
+
 
                 }
                 WeekFastingTable(weekCells, avgMs, palette, bodyFontFamily)
