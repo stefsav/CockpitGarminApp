@@ -1558,6 +1558,41 @@ fun CockpitScreen(viewModel: CockpitViewModel, endpointUrl: String, autoRefreshM
                             Text("Cockpit suivie activités & biométrie", style = MaterialTheme.typography.titleMedium, fontFamily = titleFontFamily, fontWeight = FontWeight.Bold, color = Color(0xFFFFFBF2), maxLines = 1, overflow = TextOverflow.Ellipsis)
                             SectionBadgePill(if (state.isLoading) "Synchronisation en cours..." else currentPage.menuLabel, if (state.isLoading) palette.accentAmber else palette.accentRed, bodyFontFamily)
                         }
+                        var isSyncing by remember { mutableStateOf(false) }
+var syncStatus by remember { mutableStateOf<String?>(null) }
+val scope = rememberCoroutineScope()
+val githubToken = "" // Ton Fine-grained PAT (ou récupéré depuis BuildConfig / stockage local)
+
+Button(
+    enabled = !isSyncing,
+    onClick = {
+        scope.launch {
+            isSyncing = true
+            syncStatus = "Envoi..."
+            val okGarmin = triggerGitHubWorkflow(
+                owner = "stefsav",
+                repo = "garmin-sync",
+                workflowFile = "sync.yml", // Remplace par le nom exact de ton fichier .yml
+                token = githubToken
+            )
+            val okCockpit = triggerGitHubWorkflow(
+                owner = "stefsav",
+                repo = "CockpitGarminApp",
+                workflowFile = "cockpit.yml", // Ou retire cet appel si tu n'as pas de workflow dispatch ici
+                token = githubToken
+            )
+            syncStatus = when {
+                okGarmin && okCockpit -> "OK"
+                okGarmin || okCockpit -> "Partiel"
+                else -> "Erreur"
+            }
+            isSyncing = false
+        }
+    }
+) {
+    Text(if (isSyncing) "Sync..." else (syncStatus ?: "Sync"))
+}
+
                         Box(modifier = Modifier.clip(RoundedCornerShape(50)).background(Color(0xFFFBBF24)).clickable { playClick(); coroutineScope.launch { drawerState.open() } }.padding(horizontal = 10.dp, vertical = 6.dp)) { Text("Menu", style = MaterialTheme.typography.labelSmall, fontFamily = titleFontFamily, fontWeight = FontWeight.ExtraBold, color = Color(0xFF141414)) }
                     }
                 }
