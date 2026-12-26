@@ -1600,12 +1600,29 @@ private fun orderedDisciplines(disciplines: List<DisciplineSummary>): List<Disci
                             val displayStats = editableRace.targetTime.ifBlank { fallbackTimeInfo }
                             if (displayStats.isNotBlank()) Text(displayStats, style = MaterialTheme.typography.labelMedium, fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = palette.accentBlue)
                         }
-                        Column(modifier = Modifier.weight(0.82f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            if (bibBmp != null) Image(bibBmp, "Dossard", contentScale = ContentScale.Fit, modifier = Modifier.fillMaxWidth().height(68.dp))
-                            if (medalBmp != null) Image(medalBmp, "Médaille", contentScale = ContentScale.Crop, modifier = Modifier.size(72.dp).clip(CircleShape))
-                        }
-                    }
-                }
+                        Column(
+    modifier = Modifier.weight(0.82f),
+    horizontalAlignment = Alignment.CenterHorizontally,
+    verticalArrangement = Arrangement.spacedBy(8.dp)
+) {
+    if (bibBmp != null) {
+        Image(
+            bibBmp,
+            "Dossard",
+            contentScale = ContentScale.Fit,
+            modifier = Modifier.fillMaxWidth().height(68.dp)
+        )
+    }
+    if (medalBmp != null) {
+        Image(
+            medalBmp,
+            "Médaille",
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.size(72.dp).clip(CircleShape)
+        )
+    }
+}
+
                 if (isExpanded) OfficialRaceDetailEditor(editableRace, palette, titleFontFamily, bodyFontFamily, onSaveRace, { rotationVersion += 1 })
             }
         }
