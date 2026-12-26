@@ -1491,6 +1491,20 @@ private fun orderedDisciplines(disciplines: List<DisciplineSummary>): List<Disci
         }
     }
 }
+private enum class CockpitPage(val menuLabel: String) {
+    FETE_METEO("Fête, Objectif & Météo"),
+    JEUNE("Jeûne intermittent"),
+    CALENDRIER_JEUNE("Calendrier jeûnes"),
+    KM_ANNUELS("Km annuels (Run/Vélo/Rando)"),
+    SANTE("Santé & Biométrie"),
+    COURSE("Course à pied"),
+    VELO("Vélo"),
+    MUSCU("Musculation"),
+    YOGA("Yoga"),
+    RANDO("Randonnée"),
+    RESERVE("À définir"),
+    PARAMETRES("Paramètres GitHub")
+}
 
 private fun pageEmoji(page: CockpitPage): String = when (page) {
     CockpitPage.FETE_METEO -> "🎉"
