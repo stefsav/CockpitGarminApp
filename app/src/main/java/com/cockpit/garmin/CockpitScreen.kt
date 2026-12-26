@@ -755,6 +755,7 @@ private fun MicronutritionPage(
     }
     val vitamins = remember {
         listOf(
+            MicroTarget("Vitamine A", "µg", 820f, 750f, 1500f),
             MicroTarget("Vitamine C", "mg", 95f, 90f, 200f),
             MicroTarget("Vitamine D", "µg", 12f, 15f, 25f),
             MicroTarget("Vitamine B12", "µg", 4.1f, 2.4f, 6f),
