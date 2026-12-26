@@ -1533,7 +1533,7 @@ fun CockpitScreen(viewModel: CockpitViewModel, endpointUrl: String, autoRefreshM
 
     val density = LocalDensity.current; val swipeThresholdPx = remember(density) { with(density) { 56.dp.toPx() } }
     var hDrag by remember { mutableFloatStateOf(0f) }; var vDrag by remember { mutableFloatStateOf(0f) }; var triggered by remember { mutableStateOf(false) }
-    val context = androidx.compose.ui.platform.LocalContext.current
+    val Synccontext = androidx.compose.ui.platform.LocalContext.current
     val syncPrefs = remember(context) { context.getSharedPreferences("cockpit_sync_prefs", android.content.Context.MODE_PRIVATE) }
     var githubToken by remember { mutableStateOf(syncPrefs.getString("github_actions_token", "") ?: "") }
 
