@@ -1495,7 +1495,7 @@ private fun orderedDisciplines(disciplines: List<DisciplineSummary>): List<Disci
 private enum class CockpitPage(val menuLabel: String) {
     FETE_METEO("Fête, Objectif & Météo"), JEUNE("Jeûne intermittent"), CALENDRIER_JEUNE("Calendrier jeûnes"),
     KM_ANNUELS("Km annuels (Run/Vélo/Rando)"), SANTE("Santé & Biométrie"), COURSE("Course à pied"), VELO("Vélo"),
-    MUSCU("Musculation"), YOGA("Yoga"), RANDO("Randonnée"), PARTAGE("Partage Story"), PARAMETRES("Paramètres GitHub")
+    MUSCU("Musculation"), YOGA("Yoga"), RANDO("Randonnée"), RESERVE("À définir"),, PARAMETRES("Paramètres GitHub")
 }
 @Composable
 fun CockpitScreen(viewModel: CockpitViewModel, endpointUrl: String, autoRefreshMinutes: Long = 15L, githubTokenStore: GitHubTokenStore? = null, githubSecretsUpdater: GitHubSecretsUpdater? = null, modifier: Modifier = Modifier) {
@@ -1771,46 +1771,20 @@ fun CockpitScreen(viewModel: CockpitViewModel, endpointUrl: String, autoRefreshM
         }
     }
 }
-@OptIn(ExperimentalLayoutApi::class)
-@Composable private fun StoryShareCard(health: HealthSnapshot, activities: List<ActivityItem>, disciplines: List<DisciplineSummary>, dateLabel: String, palette: CockpitPalette, titleFontFamily: FontFamily, bodyFontFamily: FontFamily, playClick: () -> Unit, modifier: Modifier = Modifier) {
-    val context = LocalContext.current; var selectedPeriod by rememberSaveable { mutableStateOf(StoryPeriod.JOUR) }; var shareStatus by remember { mutableStateOf<String?>(null) }
-    val fastingState = remember(context) { loadFastingState(context) }; var nowEpochMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(Unit) { while (true) { nowEpochMs = System.currentTimeMillis(); delay(15_000L) } }
-    val lines = remember(selectedPeriod, health, activities, disciplines, fastingState, nowEpochMs, palette) {
-        val today = Instant.ofEpochMilli(nowEpochMs).atZone(ZoneId.systemDefault()).toLocalDate()
-        buildList {
-            if (health.sleepHours.isNotBlank()) add(StoryHighlightLine("Sommeil", formatSleepHoursMinutes(health.sleepHours), palette.accentPurple))
-            val todayActs = activities.filter { isTodayDateLabel(it.date, today) }
-            if (todayActs.isNotEmpty()) add(StoryHighlightLine("Activités", "${todayActs.size} séance(s)", palette.accentRed))
-            val (diff, _) = computeCalorieTargetAndDiff(health, activities)
-            add(StoryHighlightLine("Écart calories", diff, palette.accentGreen))
-        }
-    }
-    StyledSurfaceCard(modifier = modifier.fillMaxWidth(), border = BorderStroke(1.5.dp, palette.borderColor), solidColor = palette.cardBg, gradient = palette.cardGradient) {
-        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            SectionBadgePill("PARTAGE STORY 9:16", palette.accentRed, titleFontFamily, Icons.Rounded.Share)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                StoryPeriod.entries.forEach { p -> Box(modifier = Modifier.clip(RoundedCornerShape(50)).background(if (p == selectedPeriod) Color(0xFFFBBF24) else palette.subCardBg).clickable { playClick(); selectedPeriod = p; shareStatus = null }.padding(horizontal = 12.dp, vertical = 6.dp)) { Text(p.label, color = palette.textPrimary, fontWeight = FontWeight.ExtraBold) } }
-            }
-            Button(onClick = {
-                playClick()
-                val bmp = Bitmap.createBitmap(1080, 1920, Bitmap.Config.ARGB_8888).apply {
-                    val c = android.graphics.Canvas(this); val tf = resolveNativeAppTypeface(context)
-                    c.drawColor(Color(0xFF1A0A0C).toArgb())
-                    val tp = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.White.toArgb(); textSize = 54f; typeface = Typeface.create(tf, Typeface.BOLD) }
-                    c.drawText(ellipsizeToMaxWidth("BILAN • ${selectedPeriod.label.uppercase(Locale.FRANCE)}", tp, 920f), 80f, 220f, tp)
-                    var y = 340f
-                    val lp = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color(0xFFFBBF24).toArgb(); textSize = 36f; typeface = tf }
-                    lines.forEach { c.drawText(ellipsizeToMaxWidth("${it.title}: ${it.value}", lp, 920f), 80f, y, lp); y += 84f }
-                }
-                val f = File(File(context.cacheDir, "stories").apply { mkdirs() }, "story_${selectedPeriod.name.lowercase()}.png")
-                val ok = runCatching { FileOutputStream(f).use { bmp.compress(Bitmap.CompressFormat.PNG, 95, it) }; val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", f); context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("image/png").putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), "Partager").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); true }.getOrDefault(false)
-                shareStatus = if (ok) "Story prête ✓" else "Erreur partage"
-            }, shape = RoundedCornerShape(50), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFBBF24), contentColor = Color(0xFF141414)), modifier = Modifier.fillMaxWidth()) { Text("Partager en Story (${selectedPeriod.label})", fontWeight = FontWeight.ExtraBold) }
-            if (!shareStatus.isNullOrBlank()) Text(shareStatus.orEmpty(), color = Color(0xFFFBBF24), style = MaterialTheme.typography.labelSmall)
-        }
-    }
+currentPage == CockpitPage.RESERVE -> StyledSurfaceCard(
+    modifier = Modifier.fillMaxWidth(),
+    border = BorderStroke(1.5.dp, palette.borderColor),
+    solidColor = palette.subCardBg,
+    gradient = palette.subCardGradient
+) {
+    Text(
+        "Emplacement réservé",
+        modifier = Modifier.padding(14.dp),
+        fontFamily = bodyFontFamily,
+        color = palette.textPrimary
+    )
 }
+
 
 @Composable private fun TopFeteVacancesObjectifRow(agenda: AgendaContext, dateDisplay: String, palette: CockpitPalette, titleFontFamily: FontFamily, bodyFontFamily: FontFamily, modifier: Modifier = Modifier) {
     val playClick = rememberCustomClickSound("clic_cockpit"); var goalIndex by rememberSaveable { mutableIntStateOf(0) }
