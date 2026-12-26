@@ -1558,6 +1558,14 @@ fun CockpitScreen(viewModel: CockpitViewModel, endpointUrl: String, autoRefreshM
                             Text("Cockpit suivie activités & biométrie", style = MaterialTheme.typography.titleMedium, fontFamily = titleFontFamily, fontWeight = FontWeight.Bold, color = Color(0xFFFFFBF2), maxLines = 1, overflow = TextOverflow.Ellipsis)
                             SectionBadgePill(if (state.isLoading) "Synchronisation en cours..." else currentPage.menuLabel, if (state.isLoading) palette.accentAmber else palette.accentRed, bodyFontFamily)
                         }
+                        val context = androidx.compose.ui.platform.LocalContext.current
+val syncPrefs = remember(context) {
+    context.getSharedPreferences("cockpit_sync_prefs", android.content.Context.MODE_PRIVATE)
+}
+var githubToken by remember {
+    mutableStateOf(syncPrefs.getString("github_actions_token", "") ?: "")
+}
+
                         var isSyncing by remember { mutableStateOf(false) }
 var syncStatus by remember { mutableStateOf<String?>(null) }
 val scope = rememberCoroutineScope()
@@ -1569,7 +1577,6 @@ val scope = rememberCoroutineScope()
     else -> Color(0xFFFFBF24)
 }
 val syncFg = if (syncStatus == "OK" || syncStatus == "Erreur") Color.White else Color(0xFF1A1A1A)
-val githubToken = "" 
 
 androidx.compose.material3.Surface( 
     onClick = {
@@ -1608,12 +1615,15 @@ androidx.compose.material3.Surface(
         modifier = Modifier.padding(horizontal = 12.dp)
     ) {
         Text(
-            text = if (isSyncing) "..." else (syncStatus ?: "Sync"),
-            style = MaterialTheme.typography.labelMedium,
-            color = syncFg,
-            maxLines = 1,
-            softWrap = false
-        )
+    text = if (isSyncing) "..." else (syncStatus ?: "Sync"),
+    fontFamily = FontFamily.SansSerif, // ou ta police "bodyFontFamily" si elle est accessible ici
+    fontWeight = FontWeight.SemiBold,
+    fontSize = 13.sp,
+    color = syncFg,
+    maxLines = 1,
+    softWrap = false
+)
+
     }
 }
 
