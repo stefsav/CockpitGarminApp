@@ -1569,9 +1569,9 @@ val scope = rememberCoroutineScope()
     else -> Color(0xFFFFBF24)
 }
 val syncFg = if (syncStatus == "OK" || syncStatus == "Erreur") Color.White else Color(0xFF1A1A1A)
-val githubToken = effectiveTokenStore.trim() // ou ton champ/stockage local
+val githubToken = "" 
 
-Surface(
+androidx.compose.material3.Surface( 
     onClick = {
         if (isSyncing) return@Surface
         scope.launch {
