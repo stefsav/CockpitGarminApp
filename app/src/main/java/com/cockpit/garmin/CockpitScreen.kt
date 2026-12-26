@@ -1558,6 +1558,10 @@ fun CockpitScreen(viewModel: CockpitViewModel, endpointUrl: String, autoRefreshM
                             Text("Cockpit suivie activités & biométrie", style = MaterialTheme.typography.titleMedium, fontFamily = titleFontFamily, fontWeight = FontWeight.Bold, color = Color(0xFFFFFBF2), maxLines = 1, overflow = TextOverflow.Ellipsis)
                             SectionBadgePill(if (state.isLoading) "Synchronisation en cours..." else currentPage.menuLabel, if (state.isLoading) palette.accentAmber else palette.accentRed, bodyFontFamily)
                         }
+                        var isSyncing by remember { mutableStateOf(false) }
+var syncStatus by remember { mutableStateOf<String?>(null) }
+val scope = rememberCoroutineScope()
+
                         val syncBg = when {
     isSyncing -> Color(0xFFFFD97D)
     syncStatus == "OK" -> Color(0xFF2E7D32)
