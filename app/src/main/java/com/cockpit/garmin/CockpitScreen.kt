@@ -1828,7 +1828,10 @@ fun CockpitScreen(viewModel: CockpitViewModel, endpointUrl: String, autoRefreshM
                         HeaderAppAvatar(palette, onClick = { playClick(); coroutineScope.launch { drawerState.open() } })
                         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text("Cockpit suivie activités & biométrie", style = MaterialTheme.typography.titleMedium, fontFamily = titleFontFamily, fontWeight = FontWeight.Bold, color = Color(0xFFFFFBF2), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            SectionBadgePill(if (state.isLoading) "Synchronisation en cours..." else currentPage.menuLabel, if (state.isLoading) palette.accentAmber else palette.accentRed, bodyFontFamily)
+                            val badgeLabel = if (state.isLoading) "Synchronisation en cours..." else currentPage.menuLabel
+                            val badgeColor = if (state.isLoading) palette.accentAmber else palette.accentRed
+                             SectionBadgePill(badgeLabel, badgeColor, bodyFontFamily)
+
                         }
 
                         var isSyncing by remember { mutableStateOf(false) }
