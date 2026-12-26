@@ -1673,7 +1673,7 @@ fun CockpitScreen(viewModel: CockpitViewModel, endpointUrl: String, autoRefreshM
     var fastingHoursInput by remember { mutableStateOf("") }
 
     fun navigatePageByOffset(delta: Int) {
-        val pages = CockpitPage.entries
+        val pages = enumValues<CockpitPage>()
         val idx = pages.indexOf(currentPage).coerceAtLeast(0)
         val next = (idx + delta).coerceIn(0, pages.lastIndex)
         if (next != idx) { playClick(); currentPage = pages[next] }
