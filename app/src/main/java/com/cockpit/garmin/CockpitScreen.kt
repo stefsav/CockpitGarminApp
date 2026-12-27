@@ -46,31 +46,39 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.DateRange
+import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DrawerValue
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.NavigationDrawerItem
@@ -141,7 +149,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
-import androidx.core.content.res.ResourcesCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import coil.compose.AsyncImage
@@ -161,6 +168,7 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.io.OutputStreamWriter
 import java.net.HttpURLConnection
 import java.net.URL
 import java.text.Normalizer
@@ -213,6 +221,34 @@ data class MicroRow(
     val notes: String? = null
 )
 
+data class RefMicroCatalogEntry(
+    val cle: String,
+    val nom: String,
+    val kcal100: Double = 0.0,
+    val carbs100: Double = 0.0,
+    val protein100: Double = 0.0,
+    val fat100: Double = 0.0
+)
+
+data class MealTemplateItemUi(
+    val cle: String,
+    val grammes: Double,
+    val repas: String = ""
+)
+
+data class MealTemplateUi(
+    val name: String,
+    val repas: String,
+    val items: List<MealTemplateItemUi>
+)
+
+data class MealDraftRowUi(
+    val cle: String,
+    val grammesText: String,
+    val repas: String,
+    val notes: String = ""
+)
+
 private data class OpenFoodFactsLookupResult(
     val found: Boolean,
     val suggestedKey: String = "",
@@ -222,6 +258,15 @@ private data class OpenFoodFactsLookupResult(
     val macroValues100g: Map<String, String> = emptyMap(),
     val error: String = ""
 )
+
+private fun JSONObject.optDoubleFlexible(vararg keys: String): Double {
+    for (k in keys) {
+        if (!has(k) || isNull(k)) continue
+        val parsed = opt(k)?.toString()?.replace(',', '.')?.trim()?.toDoubleOrNull()
+        if (parsed != null) return parsed
+    }
+    return 0.0
+}
 
 private fun parseMicroRow(obj: JSONObject): MicroRow {
     fun numOrNull(key: String): Double? {
@@ -252,6 +297,73 @@ private fun parseMicroRow(obj: JSONObject): MicroRow {
     )
 }
 
+private fun parseRefMicroCatalog(root: JSONObject?): Map<String, RefMicroCatalogEntry> {
+    val arr = root?.optJSONArray("refMicro") ?: root?.optJSONArray("Ref_Micro") ?: return emptyMap()
+    val map = mutableMapOf<String, RefMicroCatalogEntry>()
+    for (i in 0 until arr.length()) {
+        val obj = arr.optJSONObject(i) ?: continue
+        val cle = obj.optString("Cle", obj.optString("cle")).trim().lowercase(Locale.FRANCE)
+        if (cle.isEmpty()) continue
+        val nom = obj.optString("Nom", obj.optString("nom", cle)).trim().ifBlank { cle }
+        map[cle] = RefMicroCatalogEntry(
+            cle = cle,
+            nom = nom,
+            kcal100 = obj.optDoubleFlexible("Kcal_100g", "kcal_100g", "Kcal", "kcal"),
+            carbs100 = obj.optDoubleFlexible("Glucides_100g", "glucides_100g", "Glucides", "glucides"),
+            protein100 = obj.optDoubleFlexible("Proteines_100g", "proteines_100g", "Proteines", "proteines"),
+            fat100 = obj.optDoubleFlexible("Lipides_100g", "lipides_100g", "Lipides", "lipides")
+        )
+    }
+    return map
+}
+
+private fun parseRepasTypesFromRoot(root: JSONObject?): List<MealTemplateUi> {
+    val arr = root?.optJSONArray("repasTypes") ?: root?.optJSONArray("RepasTypes") ?: return emptyList()
+    val out = mutableListOf<MealTemplateUi>()
+    for (i in 0 until arr.length()) {
+        val obj = arr.optJSONObject(i) ?: continue
+        val name = obj.optString("name", obj.optString("Repas_Type")).trim()
+        if (name.isEmpty()) continue
+        val repas = obj.optString("repas", obj.optString("Repas")).trim()
+        val itemsArr = obj.optJSONArray("items")
+        val items = mutableListOf<MealTemplateItemUi>()
+        if (itemsArr != null) {
+            for (j in 0 until itemsArr.length()) {
+                val it = itemsArr.optJSONObject(j) ?: continue
+                val cle = it.optString("cle", it.optString("Cle")).trim().lowercase(Locale.FRANCE)
+                val g = it.optDoubleFlexible("grammes", "Grammes")
+                if (cle.isNotEmpty() && g > 0.0) items.add(MealTemplateItemUi(cle, g, repas))
+            }
+        }
+        out.add(MealTemplateUi(name, repas, items))
+    }
+    return out
+}
+
+private fun parseRepasLogForDate(root: JSONObject?, dateIso: String): Map<String, List<MealDraftRowUi>> {
+    val arr = root?.optJSONArray("repasLog") ?: root?.optJSONArray("Repas_Log") ?: return emptyMap()
+    val grouped = mutableMapOf<String, MutableList<MealDraftRowUi>>()
+    for (i in 0 until arr.length()) {
+        val obj = arr.optJSONObject(i) ?: continue
+        val d = obj.optString("Date", obj.optString("date")).take(10).trim()
+        if (d != dateIso) continue
+        val repas = obj.optString("Repas", obj.optString("repas", "Déjeuner")).trim().ifBlank { "Déjeuner" }
+        val cle = obj.optString("Cle", obj.optString("cle")).trim().lowercase(Locale.FRANCE)
+        if (cle.isEmpty()) continue
+        val g = obj.optDoubleFlexible("Grammes", "grammes")
+        val notes = obj.optString("Notes", obj.optString("notes")).trim()
+        grouped.getOrPut(repas) { mutableListOf() }.add(
+            MealDraftRowUi(
+                cle = cle,
+                grammesText = if (g % 1.0 == 0.0) g.toInt().toString() else g.toString(),
+                repas = repas,
+                notes = notes
+            )
+        )
+    }
+    return grouped
+}
+
 private fun slugifyKey(raw: String): String =
     Normalizer.normalize(raw.lowercase(Locale.FRANCE), Normalizer.Form.NFD)
         .replace("\\p{Mn}+".toRegex(), "")
@@ -275,11 +387,7 @@ private suspend fun fetchProductFromOpenFoodFacts(barcode: String): OpenFoodFact
                 setRequestProperty("User-Agent", "CockpitGarminApp/1.0 (Android)")
             }
             val code = conn.responseCode
-            val body = if (code in 200..299) {
-                conn.inputStream.bufferedReader().use { it.readText() }
-            } else {
-                ""
-            }
+            val body = if (code in 200..299) conn.inputStream.bufferedReader().use { it.readText() } else ""
             conn.disconnect()
             if (code !in 200..299 || body.isBlank()) {
                 return@withContext OpenFoodFactsLookupResult(found = false, error = "HTTP $code")
@@ -289,9 +397,7 @@ private suspend fun fetchProductFromOpenFoodFacts(barcode: String): OpenFoodFact
                 return@withContext OpenFoodFactsLookupResult(found = false, error = "Produit introuvable")
             }
             val product = root.optJSONObject("product") ?: JSONObject()
-            val name = product.optString("product_name_fr")
-                .ifBlank { product.optString("product_name") }
-                .trim()
+            val name = product.optString("product_name_fr").ifBlank { product.optString("product_name") }.trim()
             val brands = product.optString("brands").trim()
             val nutriments = product.optJSONObject("nutriments") ?: JSONObject()
 
@@ -340,81 +446,66 @@ private suspend fun fetchProductFromOpenFoodFacts(barcode: String): OpenFoodFact
         }
     }
 
-private enum class FastingCalendarStatus {
-    GREEN_18PLUS,
-    ORANGE_12_TO_16,
-    RED_UNDER_12,
-    NONE
-}
-
-private fun classifyFastingCalendarHours(hours: Float?): FastingCalendarStatus {
-    if (hours == null || hours <= 0f) return FastingCalendarStatus.NONE
-    return when {
-        hours >= 18f -> FastingCalendarStatus.GREEN_18PLUS
-        hours >= 12f -> FastingCalendarStatus.ORANGE_12_TO_16
-        else -> FastingCalendarStatus.RED_UNDER_12
+private suspend fun postActionJson(endpointUrl: String, payload: JSONObject): Pair<Boolean, String> =
+    withContext(Dispatchers.IO) {
+        if (endpointUrl.isBlank()) return@withContext false to "URL /exec manquante"
+        try {
+            val conn = (URL(endpointUrl).openConnection() as HttpURLConnection).apply {
+                requestMethod = "POST"
+                instanceFollowRedirects = true
+                connectTimeout = 10_000
+                readTimeout = 15_000
+                setRequestProperty("Content-Type", "text/plain; charset=UTF-8")
+                doOutput = true
+                OutputStreamWriter(outputStream, Charsets.UTF_8).use { it.write(payload.toString()) }
+            }
+            val code = conn.responseCode
+            val respText = runCatching {
+                (if (code in 200..299) conn.inputStream else conn.errorStream)?.bufferedReader()?.use { it.readText() }.orEmpty()
+            }.getOrDefault("")
+            conn.disconnect()
+            if (code !in 200..299) return@withContext false to "HTTP $code"
+            val parsed = runCatching { JSONObject(respText) }.getOrNull()
+            if (parsed != null && parsed.optBoolean("ok", false)) {
+                true to "Enregistré (${parsed.optInt("count", 1)} ligne(s))"
+            } else {
+                false to (parsed?.optString("error")?.ifBlank { null } ?: "Réponse invalide : $respText")
+            }
+        } catch (e: Exception) {
+            false to (e.message ?: "Erreur réseau")
+        }
     }
+
+private enum class FastingCalendarStatus { GREEN_18PLUS, ORANGE_12_TO_16, RED_UNDER_12, NONE }
+private fun classifyFastingCalendarHours(hours: Float?): FastingCalendarStatus = when {
+    hours == null || hours <= 0f -> FastingCalendarStatus.NONE
+    hours >= 18f -> FastingCalendarStatus.GREEN_18PLUS
+    hours >= 12f -> FastingCalendarStatus.ORANGE_12_TO_16
+    else -> FastingCalendarStatus.RED_UNDER_12
 }
-
-private fun parseNumberFrench(raw: String): Double? =
-    raw.replace(",", ".").replace("[^0-9.-]".toRegex(), "").toDoubleOrNull()
-
+private fun parseNumberFrench(raw: String): Double? = raw.replace(",", ".").replace("[^0-9.-]".toRegex(), "").toDoubleOrNull()
 private fun parseFlexibleLocalDate(raw: String): LocalDate? {
     if (raw.isBlank()) return null
     val prefix = raw.substringBefore("•").trim().take(10)
     val formatters = listOf(
-        DateTimeFormatter.ISO_LOCAL_DATE,
-        DateTimeFormatter.ofPattern("yyyy.MM.dd"),
-        DateTimeFormatter.ofPattern("dd.MM.yyyy"),
-        DateTimeFormatter.ofPattern("d.M.yyyy"),
-        DateTimeFormatter.ofPattern("dd/MM/yyyy"),
-        DateTimeFormatter.ofPattern("d/M/yyyy"),
-        DateTimeFormatter.ofPattern("dd-MM-yyyy"),
-        DateTimeFormatter.ofPattern("d-M-yyyy")
+        DateTimeFormatter.ISO_LOCAL_DATE, DateTimeFormatter.ofPattern("yyyy.MM.dd"),
+        DateTimeFormatter.ofPattern("dd.MM.yyyy"), DateTimeFormatter.ofPattern("d.M.yyyy"),
+        DateTimeFormatter.ofPattern("dd/MM/yyyy"), DateTimeFormatter.ofPattern("d/M/yyyy"),
+        DateTimeFormatter.ofPattern("dd-MM-yyyy"), DateTimeFormatter.ofPattern("d-M-yyyy")
     )
-    for (formatter in formatters) {
-        try {
-            return LocalDate.parse(prefix, formatter)
-        } catch (_: DateTimeParseException) {
-        }
-    }
+    for (f in formatters) try { return LocalDate.parse(prefix, f) } catch (_: DateTimeParseException) {}
     return null
 }
-
 private fun parseFlexibleDateWithFrenchMonths(raw: String, fallbackYear: Int): LocalDate? {
     parseFlexibleLocalDate(raw)?.let { return it }
-    val clean = Normalizer.normalize(raw.lowercase(Locale.FRANCE), Normalizer.Form.NFD)
-        .replace("\\p{Mn}+".toRegex(), "")
-        .replace(".", " ")
-        .trim()
-    val monthMap = mapOf(
-        "janv" to 1, "janvier" to 1,
-        "fevr" to 2, "fevrier" to 2,
-        "mars" to 3,
-        "avr" to 4, "avril" to 4,
-        "mai" to 5,
-        "juin" to 6,
-        "juil" to 7, "juillet" to 7,
-        "aout" to 8,
-        "sept" to 9, "septembre" to 9,
-        "oct" to 10, "octobre" to 10,
-        "nov" to 11, "novembre" to 11,
-        "dec" to 12, "decembre" to 12
-    )
+    val clean = Normalizer.normalize(raw.lowercase(Locale.FRANCE), Normalizer.Form.NFD).replace("\\p{Mn}+".toRegex(), "").replace(".", " ").trim()
+    val monthMap = mapOf("janv" to 1, "janvier" to 1, "fevr" to 2, "fevrier" to 2, "mars" to 3, "avr" to 4, "avril" to 4, "mai" to 5, "juin" to 6, "juil" to 7, "juillet" to 7, "aout" to 8, "sept" to 9, "septembre" to 9, "oct" to 10, "octobre" to 10, "nov" to 11, "novembre" to 11, "dec" to 12, "decembre" to 12)
     Regex("(\\d{1,2})\\s+([a-z]+)(?:\\s+(\\d{4}))?").find(clean)?.let { m ->
-        val d = m.groupValues[1].toIntOrNull()
-        val mo = monthMap[m.groupValues[2]]
-        val y = m.groupValues[3].toIntOrNull() ?: fallbackYear
+        val d = m.groupValues[1].toIntOrNull(); val mo = monthMap[m.groupValues[2]]; val y = m.groupValues[3].toIntOrNull() ?: fallbackYear
         if (d != null && mo != null) return runCatching { LocalDate.of(y, mo, d) }.getOrNull()
-    }
-    Regex("^(\\d{1,2})/(\\d{1,2})$").find(clean.substringBefore("•").trim())?.let { m ->
-        val d = m.groupValues[1].toIntOrNull()
-        val mo = m.groupValues[2].toIntOrNull()
-        if (d != null && mo != null) return runCatching { LocalDate.of(fallbackYear, mo, d) }.getOrNull()
     }
     return null
 }
-
 private fun disciplineGroupKey(key: String, title: String): String? {
     val norm = "${key.lowercase(Locale.FRANCE)} ${title.lowercase(Locale.FRANCE)}"
     return when {
@@ -424,23 +515,15 @@ private fun disciplineGroupKey(key: String, title: String): String? {
         else -> null
     }
 }
-
-private fun computeMonthlyDistancesByGroup(
-    activities: List<ActivityItem>,
-    disciplines: List<DisciplineSummary>,
-    group: String,
-    year: Int
-): List<MonthlyDistancePoint> {
+private fun computeMonthlyDistancesByGroup(activities: List<ActivityItem>, disciplines: List<DisciplineSummary>, group: String, year: Int): List<MonthlyDistancePoint> {
     val totals = FloatArray(12) { 0f }
     var matchedCount = 0
     for (act in activities) {
-        val detectedGroup = disciplineGroupKey(act.eventType, act.title)
-            ?: disciplineGroupKey("", act.title)
+        val detectedGroup = disciplineGroupKey(act.eventType, act.title) ?: disciplineGroupKey("", act.title)
         if (detectedGroup != group) continue
         val date = parseFlexibleDateWithFrenchMonths(act.date, year) ?: continue
         if (date.year != year) continue
-        val km = (parseNumberFrench(act.distanceKm) ?: 0.0).toFloat().coerceAtLeast(0f)
-        totals[date.monthValue - 1] += km
+        totals[date.monthValue - 1] += (parseNumberFrench(act.distanceKm) ?: 0.0).toFloat().coerceAtLeast(0f)
         matchedCount++
     }
     val activitiesSum = totals.sum()
@@ -448,7 +531,6 @@ private fun computeMonthlyDistancesByGroup(
     val yearTotalFromDisc = disc?.yearTotal?.primaryValue?.let { parseNumberFrench(it)?.toFloat() } ?: 0f
     val currentMonthFromDisc = disc?.monthTotal?.primaryValue?.let { parseNumberFrench(it)?.toFloat() } ?: 0f
     val currentMonthIdx = LocalDate.now().monthValue - 1
-
     if (matchedCount == 0 || (yearTotalFromDisc > activitiesSum * 1.25f && yearTotalFromDisc > 0f)) {
         val targetTotal = if (yearTotalFromDisc > 0f) yearTotalFromDisc else activitiesSum
         val remaining = (targetTotal - currentMonthFromDisc).coerceAtLeast(0f)
@@ -458,27 +540,20 @@ private fun computeMonthlyDistancesByGroup(
             val priorSum = priorMonths.sumOf { totals[it].toDouble() }.toFloat().coerceAtLeast(0.001f)
             val ratio = remaining / priorSum
             for (m in priorMonths) totals[m] *= ratio
-        } else if (remaining > 0f) {
-            totals[currentMonthIdx] = targetTotal
-        }
+        } else if (remaining > 0f) totals[currentMonthIdx] = targetTotal
     }
     return (1..12).map { m -> MonthlyDistancePoint(m, totals[m - 1]) }
 }
-
 private fun loadManualFastingMonthHours(context: Context, yearMonth: YearMonth): Map<Int, Float> {
     val prefs = context.getSharedPreferences("cockpit_fasting_calendar", Context.MODE_PRIVATE)
     val prefix = String.format(Locale.ROOT, "%04d-%02d-", yearMonth.year, yearMonth.monthValue)
     return buildMap {
         for (day in 1..yearMonth.lengthOfMonth()) {
             val key = prefix + String.format(Locale.ROOT, "%02d", day)
-            if (prefs.contains(key)) {
-                val h = prefs.getFloat(key, -1f)
-                if (h >= 0f) put(day, h)
-            }
+            if (prefs.contains(key)) { val h = prefs.getFloat(key, -1f); if (h >= 0f) put(day, h) }
         }
     }
 }
-
 private fun saveManualFastingDayHours(context: Context, yearMonth: YearMonth, day: Int, hours: Float?) {
     val key = String.format(Locale.ROOT, "%04d-%02d-%02d", yearMonth.year, yearMonth.monthValue, day)
     val editor = context.getSharedPreferences("cockpit_fasting_calendar", Context.MODE_PRIVATE).edit()
@@ -487,105 +562,48 @@ private fun saveManualFastingDayHours(context: Context, yearMonth: YearMonth, da
 }
 
 private enum class MedalCropShape { CIRCLE, SQUARE }
-
 private fun getMedalRotationDeg(context: Context, raceId: String): Int =
-    if (raceId.isBlank()) 0
-    else ((context.getSharedPreferences("cockpit_medal_rotations", Context.MODE_PRIVATE).getInt("rot_$raceId", 0) % 360) + 360) % 360
-
+    if (raceId.isBlank()) 0 else ((context.getSharedPreferences("cockpit_medal_rotations", Context.MODE_PRIVATE).getInt("rot_$raceId", 0) % 360) + 360) % 360
 private fun setMedalRotationDeg(context: Context, raceId: String, deg: Int) {
     if (raceId.isBlank()) return
-    context.getSharedPreferences("cockpit_medal_rotations", Context.MODE_PRIVATE)
-        .edit()
-        .putInt("rot_$raceId", ((deg % 360) + 360) % 360)
-        .apply()
+    context.getSharedPreferences("cockpit_medal_rotations", Context.MODE_PRIVATE).edit().putInt("rot_$raceId", ((deg % 360) + 360) % 360).apply()
 }
-
 private fun getMedalCropShape(context: Context, raceId: String): MedalCropShape =
-    if (raceId.isBlank()) MedalCropShape.CIRCLE
-    else when (context.getSharedPreferences("cockpit_medal_rotations", Context.MODE_PRIVATE).getString("crop_shape_$raceId", MedalCropShape.CIRCLE.name)) {
-        MedalCropShape.SQUARE.name -> MedalCropShape.SQUARE
-        else -> MedalCropShape.CIRCLE
+    if (raceId.isBlank()) MedalCropShape.CIRCLE else when (context.getSharedPreferences("cockpit_medal_rotations", Context.MODE_PRIVATE).getString("crop_shape_$raceId", MedalCropShape.CIRCLE.name)) {
+        MedalCropShape.SQUARE.name -> MedalCropShape.SQUARE else -> MedalCropShape.CIRCLE
     }
-
 private fun setMedalCropShape(context: Context, raceId: String, shape: MedalCropShape) {
     if (raceId.isBlank()) return
-    context.getSharedPreferences("cockpit_medal_rotations", Context.MODE_PRIVATE)
-        .edit()
-        .putString("crop_shape_$raceId", shape.name)
-        .apply()
+    context.getSharedPreferences("cockpit_medal_rotations", Context.MODE_PRIVATE).edit().putString("crop_shape_$raceId", shape.name).apply()
 }
-
 private enum class CropAspectMode { CIRCLE, SQUARE, FREE }
-
-private fun renderCroppedBitmap(
-    source: Bitmap,
-    mode: CropAspectMode,
-    rotationDeg: Int,
-    scale: Float,
-    panOffset: Offset,
-    outSize: Int = 768
-): Bitmap {
+private fun renderCroppedBitmap(source: Bitmap, mode: CropAspectMode, rotationDeg: Int, scale: Float, panOffset: Offset, outSize: Int = 768): Bitmap {
     val normRot = ((rotationDeg % 360) + 360) % 360
-    val rotated = if (normRot == 0) source
-    else Bitmap.createBitmap(
-        source, 0, 0, source.width, source.height,
-        Matrix().apply { postRotate(normRot.toFloat()) }, true
-    )
-
+    val rotated = if (normRot == 0) source else Bitmap.createBitmap(source, 0, 0, source.width, source.height, Matrix().apply { postRotate(normRot.toFloat()) }, true)
     val outW = if (mode == CropAspectMode.FREE) (outSize * 1.35f).toInt() else outSize
     val outH = outSize
     val output = Bitmap.createBitmap(outW, outH, Bitmap.Config.ARGB_8888)
     val canvas = android.graphics.Canvas(output)
-
-    val cx = outW / 2f
-    val cy = outH / 2f
-    val guideW = outW * 0.86f
-    val guideH = outH * 0.86f
-
+    val cx = outW / 2f; val cy = outH / 2f; val guideW = outW * 0.86f; val guideH = outH * 0.86f
     canvas.save()
     val clipPath = android.graphics.Path()
     when (mode) {
-        CropAspectMode.CIRCLE -> clipPath.addOval(
-            cx - minOf(guideW, guideH) / 2f,
-            cy - minOf(guideW, guideH) / 2f,
-            cx + minOf(guideW, guideH) / 2f,
-            cy + minOf(guideW, guideH) / 2f,
-            android.graphics.Path.Direction.CW
-        )
-        CropAspectMode.SQUARE -> {
-            val s = minOf(guideW, guideH)
-            val r = outSize * 0.05f
-            clipPath.addRoundRect(cx - s / 2f, cy - s / 2f, cx + s / 2f, cy + s / 2f, r, r, android.graphics.Path.Direction.CW)
-        }
-        CropAspectMode.FREE -> {
-            val r = outSize * 0.04f
-            clipPath.addRoundRect(cx - guideW / 2f, cy - guideH / 2f, cx + guideW / 2f, cy + guideH / 2f, r, r, android.graphics.Path.Direction.CW)
-        }
+        CropAspectMode.CIRCLE -> clipPath.addOval(cx - minOf(guideW, guideH) / 2f, cy - minOf(guideW, guideH) / 2f, cx + minOf(guideW, guideH) / 2f, cy + minOf(guideW, guideH) / 2f, android.graphics.Path.Direction.CW)
+        CropAspectMode.SQUARE -> { val s = minOf(guideW, guideH); val r = outSize * 0.05f; clipPath.addRoundRect(cx - s / 2f, cy - s / 2f, cx + s / 2f, cy + s / 2f, r, r, android.graphics.Path.Direction.CW) }
+        CropAspectMode.FREE -> { val r = outSize * 0.04f; clipPath.addRoundRect(cx - guideW / 2f, cy - guideH / 2f, cx + guideW / 2f, cy + guideH / 2f, r, r, android.graphics.Path.Direction.CW) }
     }
     canvas.clipPath(clipPath)
-
     val fitScale = minOf(outW.toFloat() / rotated.width, outH.toFloat() / rotated.height)
-    val drawW = rotated.width * fitScale * scale
-    val drawH = rotated.height * fitScale * scale
+    val drawW = rotated.width * fitScale * scale; val drawH = rotated.height * fitScale * scale
     val factor = outW.toFloat() / 360f
-    val dx = panOffset.x * factor
-    val dy = panOffset.y * factor
-
-    canvas.drawBitmap(
-        rotated,
-        null,
-        android.graphics.RectF(cx - drawW / 2f + dx, cy - drawH / 2f + dy, cx + drawW / 2f + dx, cy + drawH / 2f + dy),
-        Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
-    )
+    canvas.drawBitmap(rotated, null, android.graphics.RectF(cx - drawW / 2f + panOffset.x * factor, cy - drawH / 2f + panOffset.y * factor, cx + drawW / 2f + panOffset.x * factor, cy + drawH / 2f + panOffset.y * factor), Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG))
     canvas.restore()
     if (rotated !== source) rotated.recycle()
     return output
 }
 
-@Composable
-private fun rememberCustomClickSound(rawResName: String = "clic_cockpit"): () -> Unit {
-    val context = LocalContext.current
-    val view = LocalView.current
+@Composable private fun rememberCustomClickSound(rawResName: String = "clic_cockpit"): () -> Unit {
+    val context = LocalContext.current; val view = LocalView.current
     val soundState = remember(context, rawResName) {
         val resId = context.resources.getIdentifier(rawResName, "raw", context.packageName)
         if (resId == 0) null else {
@@ -593,16 +611,10 @@ private fun rememberCustomClickSound(rawResName: String = "clic_cockpit"): () ->
             val pool = SoundPool.Builder().setMaxStreams(4).setAudioAttributes(attrs).build()
             var loaded = false; var pendingPlay = false; var soundId = 0
             pool.setOnLoadCompleteListener { loadedPool, sampleId, status ->
-                if (status == 0 && sampleId == soundId) {
-                    loaded = true
-                    if (pendingPlay) { pendingPlay = false; loadedPool.play(soundId, 1f, 1f, 1, 0, 1f) }
-                }
+                if (status == 0 && sampleId == soundId) { loaded = true; if (pendingPlay) { pendingPlay = false; loadedPool.play(soundId, 1f, 1f, 1, 0, 1f) } }
             }
             soundId = pool.load(context, resId, 1)
-            Triple(pool, soundId) {
-                if (loaded && soundId != 0) { pendingPlay = false; pool.play(soundId, 1f, 1f, 1, 0, 1f) }
-                else if (soundId != 0) pendingPlay = true
-            }
+            Triple(pool, soundId) { if (loaded && soundId != 0) { pendingPlay = false; pool.play(soundId, 1f, 1f, 1, 0, 1f) } else if (soundId != 0) pendingPlay = true }
         }
     }
     DisposableEffect(soundState) { onDispose { soundState?.first?.release() } }
@@ -612,31 +624,17 @@ private fun rememberCustomClickSound(rawResName: String = "clic_cockpit"): () ->
 private data class FastingStageInfo(val startHours: Double, val endHours: Double, val title: String, val subtitle: String, val detail: String, val accentColor: Color, val panelTint: Color)
 private data class FastingSessionRecord(val startEpochMs: Long, val endEpochMs: Long)
 private data class FastingPersistedState(val isRunning: Boolean, val startEpochMs: Long?, val lastEndEpochMs: Long?, val targetHours: Int, val history: List<FastingSessionRecord>)
-
-private val FASTING_STAGES: List<FastingStageInfo> = listOf(
-    FastingStageInfo(0.0, 12.0, "0–12H • DIGESTION", "Absorption des nutriments & baisse de l'insuline", "Fin de digestion du dernier repas.", Color(0xFF1D4ED8), Color(0xFFE8F1FE)),
-    FastingStageInfo(12.0, 16.0, "12–16H • BRÛLAGE DES GRAISSES", "Oxydation lipidique (16:8)", "Lipolyse active.", Color(0xFF047857), Color(0xFFE5F7EE)),
-    FastingStageInfo(16.0, 18.0, "16–18H • AUTOPHAGIE", "Réparation cellulaire", "Renouvellement progressif.", Color(0xFFB45309), Color(0xFFFEF3DC)),
-    FastingStageInfo(18.0, 999.0, "18H+ • CÉTOSE", "Corps cétoniques soutenus", "Adaptation métabolique.", Color(0xFF6D28D9), Color(0xFFF1E9FE))
+private val FASTING_STAGES = listOf(
+    FastingStageInfo(0.0, 12.0, "0–12H • DIGESTION", "Absorption", "Fin de digestion.", Color(0xFF1D4ED8), Color(0xFFE8F1FE)),
+    FastingStageInfo(12.0, 16.0, "12–16H • BRÛLAGE", "Oxydation lipidique", "Lipolyse active.", Color(0xFF047857), Color(0xFFE5F7EE)),
+    FastingStageInfo(16.0, 18.0, "16–18H • AUTOPHAGIE", "Réparation", "Renouvellement.", Color(0xFFB45309), Color(0xFFFEF3DC)),
+    FastingStageInfo(18.0, 999.0, "18H+ • CÉTOSE", "Cétones", "Adaptation.", Color(0xFF6D28D9), Color(0xFFF1E9FE))
 )
-
-private fun formatEpochDateTimeFr(epochMs: Long?): String =
-    if (epochMs == null || epochMs <= 0L) "—" else LocalDateTime.ofInstant(Instant.ofEpochMilli(epochMs), ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("EEE dd/MM • HH:mm", Locale.FRANCE))
-
-private fun formatEpochHourMinute(epochMs: Long?): String =
-    if (epochMs == null || epochMs <= 0L) "--:--" else LocalDateTime.ofInstant(Instant.ofEpochMilli(epochMs), ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("HH:mm", Locale.FRANCE))
-
-private fun formatEpochShortDayDate(epochMs: Long?): String =
-    if (epochMs == null || epochMs <= 0L) "" else LocalDateTime.ofInstant(Instant.ofEpochMilli(epochMs), ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("EEE dd/MM", Locale.FRANCE))
-
-private fun computePlannedEndEpochMs(startEpochMs: Long?, targetHours: Int): Long? =
-    if (startEpochMs == null || startEpochMs <= 0L) null else startEpochMs + targetHours.coerceIn(1, 72) * 3_600_000L
-
-private fun formatDurationHoursMinutes(durationMs: Long): String {
-    val totalMin = max(0L, durationMs) / 60_000L
-    return String.format(Locale.FRANCE, "%dh%02d", totalMin / 60L, totalMin % 60L)
-}
-
+private fun formatEpochDateTimeFr(epochMs: Long?): String = if (epochMs == null || epochMs <= 0L) "—" else LocalDateTime.ofInstant(Instant.ofEpochMilli(epochMs), ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("EEE dd/MM • HH:mm", Locale.FRANCE))
+private fun formatEpochHourMinute(epochMs: Long?): String = if (epochMs == null || epochMs <= 0L) "--:--" else LocalDateTime.ofInstant(Instant.ofEpochMilli(epochMs), ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("HH:mm", Locale.FRANCE))
+private fun formatEpochShortDayDate(epochMs: Long?): String = if (epochMs == null || epochMs <= 0L) "" else LocalDateTime.ofInstant(Instant.ofEpochMilli(epochMs), ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("EEE dd/MM", Locale.FRANCE))
+private fun computePlannedEndEpochMs(startEpochMs: Long?, targetHours: Int): Long? = if (startEpochMs == null || startEpochMs <= 0L) null else startEpochMs + targetHours.coerceIn(1, 72) * 3_600_000L
+private fun formatDurationHoursMinutes(durationMs: Long): String { val totalMin = max(0L, durationMs) / 60_000L; return String.format(Locale.FRANCE, "%dh%02d", totalMin / 60L, totalMin % 60L) }
 private fun loadFastingState(context: Context): FastingPersistedState = runCatching {
     val prefs = context.getSharedPreferences("cockpit_fasting_prefs", Context.MODE_PRIVATE)
     val isRunning = prefs.getBoolean("is_running", false)
@@ -644,75 +642,33 @@ private fun loadFastingState(context: Context): FastingPersistedState = runCatch
     val endRaw = prefs.getLong("last_end_epoch_ms", -1L).takeIf { it > 0L }
     val targetHours = prefs.getInt("target_hours", 16).coerceIn(12, 96)
     val arr = JSONArray(prefs.getString("history_json", "[]") ?: "[]")
-    val hist = buildList {
-        for (i in 0 until arr.length()) {
-            val o = arr.optJSONObject(i) ?: continue
-            val s = o.optLong("start", -1L); val e = o.optLong("end", -1L)
-            if (s > 0L && e >= s) add(FastingSessionRecord(s, e))
-        }
-    }
+    val hist = buildList { for (i in 0 until arr.length()) { val o = arr.optJSONObject(i) ?: continue; val s = o.optLong("start", -1L); val e = o.optLong("end", -1L); if (s > 0L && e >= s) add(FastingSessionRecord(s, e)) } }
     FastingPersistedState(isRunning, startRaw, endRaw, targetHours, hist)
 }.getOrDefault(FastingPersistedState(false, null, null, 16, emptyList()))
-
 private fun saveFastingState(context: Context, state: FastingPersistedState) = runCatching {
-    val arr = JSONArray().apply {
-        state.history.take(15).forEach { put(JSONObject().put("start", it.startEpochMs).put("end", it.endEpochMs)) }
-    }
-    context.getSharedPreferences("cockpit_fasting_prefs", Context.MODE_PRIVATE).edit()
-        .putBoolean("is_running", state.isRunning)
-        .putLong("start_epoch_ms", state.startEpochMs ?: -1L)
-        .putLong("last_end_epoch_ms", state.lastEndEpochMs ?: -1L)
-        .putInt("target_hours", state.targetHours)
-        .putString("history_json", arr.toString())
-        .apply()
+    val arr = JSONArray().apply { state.history.take(15).forEach { put(JSONObject().put("start", it.startEpochMs).put("end", it.endEpochMs)) } }
+    context.getSharedPreferences("cockpit_fasting_prefs", Context.MODE_PRIVATE).edit().putBoolean("is_running", state.isRunning).putLong("start_epoch_ms", state.startEpochMs ?: -1L).putLong("last_end_epoch_ms", state.lastEndEpochMs ?: -1L).putInt("target_hours", state.targetHours).putString("history_json", arr.toString()).apply()
 }
-
 private fun syncFastingStateToWidgetStorage(context: Context, state: FastingPersistedState) {
-    val storage = FastingStorage(context)
-    val startMs = state.startEpochMs ?: 0L
-    if (state.isRunning && startMs > 0L && (!storage.isActive || storage.startEpochMs != startMs)) {
-        storage.reset(); storage.startEpochMs = startMs; storage.isActive = true
-    } else if (!state.isRunning && storage.isActive) {
-        val endMs = state.lastEndEpochMs ?: 0L
-        if (storage.startEpochMs > 0L && endMs >= storage.startEpochMs) storage.recordCompletedSession(storage.startEpochMs, endMs)
-        storage.reset()
-    }
+    val storage = FastingStorage(context); val startMs = state.startEpochMs ?: 0L
+    if (state.isRunning && startMs > 0L && (!storage.isActive || storage.startEpochMs != startMs)) { storage.reset(); storage.startEpochMs = startMs; storage.isActive = true }
+    else if (!state.isRunning && storage.isActive) { val endMs = state.lastEndEpochMs ?: 0L; if (storage.startEpochMs > 0L && endMs >= storage.startEpochMs) storage.recordCompletedSession(storage.startEpochMs, endMs); storage.reset() }
     FastingWidgetProvider.updateAllWidgets(context)
 }
-
 private fun computeFastingMonthRecords(context: Context, state: FastingPersistedState, yearMonth: YearMonth): List<FastingDayRecord> {
-    val zone = ZoneId.systemDefault()
-    val manual = loadManualFastingMonthHours(context, yearMonth)
-    val computedMax = mutableMapOf<Int, Float>()
-    fun addSession(startMs: Long, endMs: Long) {
-        if (endMs <= startMs) return
-        val dt = Instant.ofEpochMilli(startMs).atZone(zone).toLocalDate()
-        if (YearMonth.from(dt) == yearMonth) {
-            val h = ((endMs - startMs) / 3_600_000.0).toFloat()
-            computedMax[dt.dayOfMonth] = max(computedMax[dt.dayOfMonth] ?: 0f, h)
-        }
-    }
+    val zone = ZoneId.systemDefault(); val manual = loadManualFastingMonthHours(context, yearMonth); val computedMax = mutableMapOf<Int, Float>()
+    fun addSession(startMs: Long, endMs: Long) { if (endMs <= startMs) return; val dt = Instant.ofEpochMilli(startMs).atZone(zone).toLocalDate(); if (YearMonth.from(dt) == yearMonth) { val h = ((endMs - startMs) / 3_600_000.0).toFloat(); computedMax[dt.dayOfMonth] = max(computedMax[dt.dayOfMonth] ?: 0f, h) } }
     for (rec in state.history) addSession(rec.startEpochMs, rec.endEpochMs)
-    if (state.isRunning && state.startEpochMs != null && state.startEpochMs > 0L) {
-        addSession(state.startEpochMs, max(System.currentTimeMillis(), state.startEpochMs))
-    }
+    if (state.isRunning && state.startEpochMs != null && state.startEpochMs > 0L) addSession(state.startEpochMs, max(System.currentTimeMillis(), state.startEpochMs))
     return (1..yearMonth.lengthOfMonth()).map { day -> FastingDayRecord(day, manual[day] ?: computedMax[day]) }
 }
-
 private data class WeekDayFastingCell(val shortLetter: String, val durationMs: Long)
-
 private fun computeAlignedWeekDayCells(state: FastingPersistedState, nowEpochMs: Long, weekOffset: Int = 0): List<WeekDayFastingCell> {
-    val zone = ZoneId.systemDefault()
-    val weekStart = Instant.ofEpochMilli(nowEpochMs).atZone(zone).toLocalDate().with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)).plusWeeks(weekOffset.toLong())
-    val letters = listOf("L", "M", "M", "J", "V", "S", "D")
-    val totals = LongArray(7)
-    for (rec in state.history) {
-        val idx = ChronoUnit.DAYS.between(weekStart, Instant.ofEpochMilli(rec.startEpochMs).atZone(zone).toLocalDate()).toInt()
-        if (idx in 0..6) totals[idx] += max(0L, rec.endEpochMs - rec.startEpochMs)
-    }
+    val zone = ZoneId.systemDefault(); val weekStart = Instant.ofEpochMilli(nowEpochMs).atZone(zone).toLocalDate().with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)).plusWeeks(weekOffset.toLong())
+    val letters = listOf("L", "M", "M", "J", "V", "S", "D"); val totals = LongArray(7)
+    for (rec in state.history) { val idx = ChronoUnit.DAYS.between(weekStart, Instant.ofEpochMilli(rec.startEpochMs).atZone(zone).toLocalDate()).toInt(); if (idx in 0..6) totals[idx] += max(0L, rec.endEpochMs - rec.startEpochMs) }
     return letters.mapIndexed { idx, l -> WeekDayFastingCell(l, totals[idx]) }
 }
-
 private fun computeTodayFastingSummary(state: FastingPersistedState, nowEpochMs: Long): String {
     val s = state.startEpochMs
     if (state.isRunning && s != null && s > 0L) return "${formatDurationHoursMinutes(max(0L, nowEpochMs - s))} (en cours)"
@@ -738,7 +694,6 @@ private data class CockpitPalette(
     val textPrimary: Color, val textSecondary: Color, val textMuted: Color,
     val accentBlue: Color, val accentGreen: Color, val accentPurple: Color, val accentAmber: Color, val accentRed: Color
 )
-
 private fun cockpitPalette(isDark: Boolean): CockpitPalette = if (isDark) {
     CockpitPalette(true, Color(0xFF1A0A0C), Brush.linearGradient(listOf(Color(0xFF240B0E), Color(0xFF180C10))), Color(0xFF2B1115), Brush.linearGradient(listOf(Color(0xFF331318), Color(0xFF261217))), Color(0xFFF6EFE0), null, Color(0xFFEDE2CC), null, Color(0xFF3B191E), Color(0xFFFBBF24), Color(0xFF141414), Color(0xFF6B2D35), Color(0xFFD6C8AE), Color(0xFF161616), Color(0xFF2C2C2C), Color(0xFF5C554B), Color(0xFF0369A1), Color(0xFF15803D), Color(0xFF7E22CE), Color(0xFFB45309), Color(0xFFB91C1C))
 } else {
@@ -752,19 +707,12 @@ private fun computeMasterCategoryForRaceDate(raceDateRaw: String, birthDate: Loc
     val code = when { seasonAge < 35 -> "SEN"; seasonAge >= 90 -> "M11"; else -> "M${(seasonAge - 35) / 5}" }
     return "$code$genderCode"
 }
-
 private fun formatCategoryAndRankLabel(raceDateRaw: String, categoryRank: String?): String {
-    val category = computeMasterCategoryForRaceDate(raceDateRaw)
-    val cleanRank = categoryRank?.trim().orEmpty()
+    val category = computeMasterCategoryForRaceDate(raceDateRaw); val cleanRank = categoryRank?.trim().orEmpty()
     return if (cleanRank.isNotEmpty()) "Cat . $category : $cleanRank" else "Cat . $category"
 }
-
-private fun isOfficialRaceActivity(item: ActivityItem): Boolean =
-    Normalizer.normalize(item.eventType.lowercase(Locale.FRANCE).trim(), Normalizer.Form.NFD).replace("\\p{Mn}+".toRegex(), "") == "course"
-
-private fun buildOfficialRaceKey(item: ActivityItem): String =
-    "race_${item.date.trim().lowercase(Locale.FRANCE)}_${item.title.trim().lowercase(Locale.FRANCE)}".hashCode().toString()
-
+private fun isOfficialRaceActivity(item: ActivityItem): Boolean = Normalizer.normalize(item.eventType.lowercase(Locale.FRANCE).trim(), Normalizer.Form.NFD).replace("\\p{Mn}+".toRegex(), "") == "course"
+private fun buildOfficialRaceKey(item: ActivityItem): String = "race_${item.date.trim().lowercase(Locale.FRANCE)}_${item.title.trim().lowercase(Locale.FRANCE)}".hashCode().toString()
 private fun mergeGarminOfficialRaces(existingRaces: List<OfficialRace>, garminRaces: List<ActivityItem>): List<OfficialRace> {
     val byId = existingRaces.associateBy { it.id }.toMutableMap()
     val byTitleDate = existingRaces.associateBy { "${it.name.trim().lowercase(Locale.FRANCE)}|${it.dateLabel.trim().lowercase(Locale.FRANCE)}" }.toMutableMap()
@@ -784,7 +732,6 @@ private fun mergeGarminOfficialRaces(existingRaces: List<OfficialRace>, garminRa
     }
     return byId.values.toList()
 }
-
 private fun computeMoonPhaseForDate(date: LocalDate = LocalDate.now()): MoonPhaseInfo {
     val cyclePos = ((((date.toEpochDay() + 2440587.5 + 0.5 - 2451550.26) % 29.53058867) + 29.53058867) % 29.53058867)
     val illumination = (((1.0 - cos(2.0 * Math.PI * (cyclePos / 29.53058867))) / 2.0) * 100.0).roundToInt().coerceIn(0, 100)
@@ -815,39 +762,17 @@ private fun saveAgendaAndWeatherCache(context: Context, agenda: AgendaContext, w
     if (weatherRight.city.isNotBlank() || weatherRight.slots.isNotEmpty()) existing.put("weatherRight", enc(weatherRight))
     agendaWeatherCacheFile(context).writeText(existing.toString())
 }
-
 private fun loadAgendaAndWeatherCache(context: Context): CachedAgendaWeather = runCatching {
     val f = agendaWeatherCacheFile(context)
     if (!f.exists()) return@runCatching CachedAgendaWeather(AgendaContext(), WeatherLocationBlock(), WeatherLocationBlock())
-    val root = JSONObject(f.readText())
-    val ag = root.optJSONObject("agenda")
-    val goals = buildList {
-        ag?.optJSONArray("goals")?.let { arr ->
-            for (i in 0 until arr.length()) {
-                arr.optJSONObject(i)?.let { g ->
-                    add(RaceGoal(g.optString("title"), g.optString("countdown"), g.optString("dateTime"), g.optString("location"), g.optString("description")))
-                }
-            }
-        }
-    }
+    val root = JSONObject(f.readText()); val ag = root.optJSONObject("agenda")
+    val goals = buildList { ag?.optJSONArray("goals")?.let { arr -> for (i in 0 until arr.length()) arr.optJSONObject(i)?.let { g -> add(RaceGoal(g.optString("title"), g.optString("countdown"), g.optString("dateTime"), g.optString("location"), g.optString("description"))) } } }
     fun dec(o: JSONObject?): WeatherLocationBlock {
         if (o == null) return WeatherLocationBlock()
-        val slots = buildList {
-            o.optJSONArray("slots")?.let { arr ->
-                for (i in 0 until arr.length()) {
-                    arr.optJSONObject(i)?.let { s ->
-                        add(WeatherSlot(s.optString("hour"), s.optString("condition"), s.optString("tempC"), s.optString("rainPct")))
-                    }
-                }
-            }
-        }
-        return WeatherLocationBlock(city = o.optString("city"), slots = slots)
+        val slots = buildList { o.optJSONArray("slots")?.let { arr -> for (i in 0 until arr.length()) arr.optJSONObject(i)?.let { s -> add(WeatherSlot(s.optString("hour"), s.optString("condition"), s.optString("tempC"), s.optString("rainPct"))) } }
+        return WeatherLocationBlock(o.optString("city"), slots)
     }
-    CachedAgendaWeather(
-        AgendaContext(ag?.optString("dateLabel").orEmpty(), ag?.optString("nameDay").orEmpty(), ag?.optString("schoolHolidays").orEmpty(), goals),
-        dec(root.optJSONObject("weatherLeft")),
-        dec(root.optJSONObject("weatherRight"))
-    )
+    CachedAgendaWeather(AgendaContext(ag?.optString("dateLabel").orEmpty(), ag?.optString("nameDay").orEmpty(), ag?.optString("schoolHolidays").orEmpty(), goals), dec(root.optJSONObject("weatherLeft")), dec(root.optJSONObject("weatherRight")))
 }.getOrDefault(CachedAgendaWeather(AgendaContext(), WeatherLocationBlock(), WeatherLocationBlock()))
 
 @Composable private fun StyledSurfaceCard(modifier: Modifier = Modifier, shape: Shape = RoundedCornerShape(16.dp), border: BorderStroke? = null, solidColor: Color, gradient: Brush?, content: @Composable () -> Unit) {
@@ -855,20 +780,17 @@ private fun loadAgendaAndWeatherCache(context: Context): CachedAgendaWeather = r
         if (gradient != null) Box(modifier = Modifier.fillMaxSize().background(gradient)) { content() } else content()
     }
 }
-
 @Composable private fun SectionBadgePill(text: String, accentColor: Color, bodyFontFamily: FontFamily, icon: ImageVector? = null, modifier: Modifier = Modifier) {
     Box(modifier = modifier.clip(RoundedCornerShape(50)).background(Color(0xFFFBBF24)).padding(horizontal = 10.dp, vertical = 4.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-            if (icon != null) Icon(icon, contentDescription = null, tint = Color(0xFF141414), modifier = Modifier.size(13.dp))
+            if (icon != null) Icon(icon, null, tint = Color(0xFF141414), modifier = Modifier.size(13.dp))
             Text(text, style = MaterialTheme.typography.labelSmall, fontFamily = bodyFontFamily, fontWeight = FontWeight.ExtraBold, color = Color(0xFF141414), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
         }
     }
 }
 
 private data class MicroTarget(val name: String, val unit: String, val value: Float, val minRec: Float, val maxRec: Float)
-
-@Composable
-private fun MicronutritionPage(palette: CockpitPalette, titleFontFamily: FontFamily, bodyFontFamily: FontFamily, modifier: Modifier = Modifier, microRow: MicroRow? = null) {
+@Composable private fun MicronutritionPage(palette: CockpitPalette, titleFontFamily: FontFamily, bodyFontFamily: FontFamily, modifier: Modifier = Modifier, microRow: MicroRow? = null) {
     val minerals = remember(microRow) {
         listOf(
             MicroTarget("Magnésium", "mg", microRow?.mgMg?.toFloat() ?: 0f, 350f, 450f),
@@ -894,23 +816,13 @@ private fun MicronutritionPage(palette: CockpitPalette, titleFontFamily: FontFam
         MicroGroupCard("VITAMINES", vitamins, palette.accentGreen, palette, titleFontFamily, bodyFontFamily)
     }
 }
-
-@Composable
-private fun MicroGroupCard(title: String, items: List<MicroTarget>, accent: Color, palette: CockpitPalette, titleFontFamily: FontFamily, bodyFontFamily: FontFamily) {
+@Composable private fun MicroGroupCard(title: String, items: List<MicroTarget>, accent: Color, palette: CockpitPalette, titleFontFamily: FontFamily, bodyFontFamily: FontFamily) {
     StyledSurfaceCard(modifier = Modifier.fillMaxWidth(), border = BorderStroke(1.5.dp, palette.borderColor), solidColor = palette.cardBg, gradient = palette.cardGradient) {
         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             SectionBadgePill(title, accent, titleFontFamily)
             items.forEach { item ->
-                val statusColor = when {
-                    item.value in item.minRec..item.maxRec -> Color(0xFF16A34A)
-                    item.value < item.minRec * 0.75f || item.value > item.maxRec * 1.25f -> Color(0xFFDC2626)
-                    else -> Color(0xFFF59E0B)
-                }
-                val statusLabel = when {
-                    item.value < item.minRec -> "Bas"
-                    item.value > item.maxRec -> "Haut"
-                    else -> "OK"
-                }
+                val statusColor = when { item.value in item.minRec..item.maxRec -> Color(0xFF16A34A); item.value < item.minRec * 0.75f || item.value > item.maxRec * 1.25f -> Color(0xFFDC2626); else -> Color(0xFFF59E0B) }
+                val statusLabel = when { item.value < item.minRec -> "Bas"; item.value > item.maxRec -> "Haut"; else -> "OK" }
                 val ratio = (item.value / item.maxRec.coerceAtLeast(0.01f)).coerceIn(0f, 1f)
                 StyledSurfaceCard(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp), border = BorderStroke(1.dp, palette.dividerColor), solidColor = palette.subCardBg, gradient = palette.subCardGradient) {
                     Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -918,376 +830,458 @@ private fun MicroGroupCard(title: String, items: List<MicroTarget>, accent: Colo
                             Text(item.name, fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = palette.textPrimary)
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Text("${item.value} / ${item.minRec.toInt()}–${item.maxRec.toInt()} ${item.unit}", style = MaterialTheme.typography.labelSmall, fontFamily = bodyFontFamily, color = palette.textSecondary)
-                                Box(modifier = Modifier.clip(RoundedCornerShape(50)).background(statusColor).padding(horizontal = 8.dp, vertical = 2.dp)) {
-                                    Text(statusLabel, fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Color.White, fontFamily = bodyFontFamily)
-                                }
+                                Box(modifier = Modifier.clip(RoundedCornerShape(50)).background(statusColor).padding(horizontal = 8.dp, vertical = 2.dp)) { Text(statusLabel, fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Color.White, fontFamily = bodyFontFamily) }
                             }
                         }
-                        Box(modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(50)).background(palette.deepSubCardBg)) {
-                            Box(modifier = Modifier.fillMaxWidth(ratio).fillMaxHeight().clip(RoundedCornerShape(50)).background(statusColor))
+                        Box(modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(50)).background(palette.deepSubCardBg)) { Box(modifier = Modifier.fillMaxWidth(ratio).fillMaxHeight().clip(RoundedCornerShape(50)).background(statusColor)) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun MealsCockpitPage(
+    endpointUrl: String,
+    weightKg: Double,
+    activeBurnedKcal: Int,
+    refMicro: Map<String, RefMicroCatalogEntry>,
+    templates: List<MealTemplateUi>,
+    initialLoggedByMeal: Map<String, List<MealDraftRowUi>>,
+    palette: CockpitPalette,
+    titleFontFamily: FontFamily,
+    bodyFontFamily: FontFamily,
+    playClick: () -> Unit,
+    onSaved: () -> Unit
+) {
+    val scope = rememberCoroutineScope()
+    val todayIso = remember { LocalDate.now().toString() }
+    var goalMode by rememberSaveable { mutableStateOf("Maintien") }
+    val goalDeltaKcal = when (goalMode) {
+        "Sèche" -> -250
+        "Prise" -> 250
+        else -> 0
+    }
+    val baseTargetKcal = max(1400, GARMIN_BASE_CALORIES_KCAL + goalDeltaKcal)
+    val totalBudgetKcal = max(1400, baseTargetKcal + max(0, activeBurnedKcal))
+
+    var loggedByMeal by remember(initialLoggedByMeal, todayIso) { mutableStateOf(initialLoggedByMeal) }
+    var waterMl by rememberSaveable { mutableIntStateOf(0) }
+    var statusMessage by remember { mutableStateOf<String?>(null) }
+    var isSaving by remember { mutableStateOf(false) }
+
+    fun mealTotals(rows: List<MealDraftRowUi>): QuadMacros {
+        var kcal = 0.0; var carbs = 0.0; var prot = 0.0; var fat = 0.0
+        rows.forEach { r ->
+            val g = r.grammesText.replace(",", ".").toDoubleOrNull() ?: 0.0
+            val e = refMicro[r.cle.trim().lowercase(Locale.FRANCE)] ?: return@forEach
+            val ratio = g / 100.0
+            kcal += e.kcal100 * ratio; carbs += e.carbs100 * ratio; prot += e.protein100 * ratio; fat += e.fat100 * ratio
+        }
+        return QuadMacros(kcal, carbs, prot, fat)
+    }
+
+    val allRows = loggedByMeal.values.flatten()
+    val dayTotals = mealTotals(allRows)
+    val eatenKcal = dayTotals.kcal.roundToInt()
+    val remainingKcal = totalBudgetKcal - eatenKcal
+    val progress = if (totalBudgetKcal <= 0) 0f else (eatenKcal.toFloat() / totalBudgetKcal.toFloat()).coerceIn(0f, 1.25f)
+
+    val protTargetG = max(80.0, weightKg * 2.0)
+    val fatTargetG = max(45.0, weightKg * 1.0)
+    val carbsTargetG = max(50.0, (totalBudgetKcal - protTargetG * 4.0 - fatTargetG * 9.0) / 4.0)
+
+    val meals = listOf("Petit-déjeuner", "Déjeuner", "Dîner", "En-cas")
+    val mealShares = mapOf("Petit-déjeuner" to 0.25f, "Déjeuner" to 0.35f, "Dîner" to 0.30f, "En-cas" to 0.10f)
+
+    var showEditor by remember { mutableStateOf(false) }
+    var activeMeal by remember { mutableStateOf("Petit-déjeuner") }
+    var templateNameInput by remember { mutableStateOf("") }
+    var draftRows by remember { mutableStateOf<List<MealDraftRowUi>>(emptyList()) }
+    var searchFilter by remember { mutableStateOf("") }
+
+    fun openEditor(meal: String, forceEmpty: Boolean = false) {
+        activeMeal = meal
+        draftRows = if (forceEmpty) listOf(MealDraftRowUi("", "100", meal))
+        else loggedByMeal[meal].orEmpty().ifEmpty { listOf(MealDraftRowUi("", "100", meal)) }
+        templateNameInput = ""
+        searchFilter = ""
+        showEditor = true
+    }
+
+    Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        // Sélecteur objectif
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+            listOf("Sèche", "Maintien", "Prise").forEach { mode ->
+                FilterChip(
+                    selected = goalMode == mode,
+                    onClick = { playClick(); goalMode = mode },
+                    label = { Text(mode, fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold) }
+                )
+            }
+        }
+
+        statusMessage?.let { msg ->
+            StyledSurfaceCard(modifier = Modifier.fillMaxWidth(), border = BorderStroke(1.dp, Color(0xFFFBBF24)), solidColor = palette.subCardBg, gradient = palette.subCardGradient) {
+                Text(msg, fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = palette.textPrimary, modifier = Modifier.padding(12.dp))
+            }
+        }
+
+        // Carte Résumé (jauge + macros)
+        StyledSurfaceCard(modifier = Modifier.fillMaxWidth(), border = BorderStroke(1.5.dp, palette.borderColor), solidColor = palette.cardBg, gradient = palette.cardGradient) {
+            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    SectionBadgePill("RÉSUMÉ • $todayIso", palette.accentGreen, titleFontFamily)
+                    Text("Base $baseTargetKcal + Act. $activeBurnedKcal", style = MaterialTheme.typography.labelSmall, fontFamily = bodyFontFamily, color = Color(0xFFFFFBF2))
+                }
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text("$eatenKcal", style = MaterialTheme.typography.headlineSmall, fontFamily = titleFontFamily, fontWeight = FontWeight.Bold, color = Color(0xFFFFFBF2))
+                        Text("Mangées", style = MaterialTheme.typography.labelSmall, fontFamily = bodyFontFamily, color = Color(0xFFE7D8C1))
+                    }
+                    Box(contentAlignment = Alignment.Center, modifier = Modifier.size(116.dp)) {
+                        val ringColor = if (remainingKcal >= 0) Color(0xFF10B981) else Color(0xFFEF4444)
+                        Canvas(modifier = Modifier.fillMaxSize()) {
+                            val stroke = Stroke(width = 11.dp.toPx(), cap = StrokeCap.Round)
+                            drawArc(Color.White.copy(alpha = 0.2f), 135f, 270f, false, style = stroke)
+                            drawArc(ringColor, 135f, 270f * progress.coerceIn(0f, 1f), false, style = stroke)
+                        }
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text("$remainingKcal", style = MaterialTheme.typography.titleLarge, fontFamily = titleFontFamily, fontWeight = FontWeight.Bold, color = Color(0xFFFFFBF2))
+                            Text("Restantes", style = MaterialTheme.typography.labelSmall, fontFamily = bodyFontFamily, color = Color(0xFFE7D8C1))
+                        }
+                    }
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text("$activeBurnedKcal", style = MaterialTheme.typography.headlineSmall, fontFamily = titleFontFamily, fontWeight = FontWeight.Bold, color = Color(0xFFFBBF24))
+                        Text("Brûlées", style = MaterialTheme.typography.labelSmall, fontFamily = bodyFontFamily, color = Color(0xFFE7D8C1))
+                    }
+                }
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    CockpitMacroBar("Glucides", dayTotals.carbs, carbsTargetG, Color(0xFF38BDF8), bodyFontFamily, Modifier.weight(1f))
+                    CockpitMacroBar("Protéines", dayTotals.protein, protTargetG, Color(0xFF34D399), bodyFontFamily, Modifier.weight(1f))
+                    CockpitMacroBar("Lipides", dayTotals.fat, fatTargetG, Color(0xFFFBBF24), bodyFontFamily, Modifier.weight(1f))
+                }
+            }
+        }
+
+        // Section Alimentation
+        StyledSurfaceCard(modifier = Modifier.fillMaxWidth(), border = BorderStroke(1.5.dp, palette.borderColor), solidColor = palette.cardBg, gradient = palette.cardGradient) {
+            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                SectionBadgePill("ALIMENTATION", palette.accentAmber, titleFontFamily)
+                meals.forEach { meal ->
+                    val rows = loggedByMeal[meal].orEmpty()
+                    val t = mealTotals(rows)
+                    val mealTarget = (totalBudgetKcal * (mealShares[meal] ?: 0.25f)).roundToInt()
+                    val preview = rows.mapNotNull { r ->
+                        val cle = r.cle.trim().lowercase(Locale.FRANCE)
+                        if (cle.isEmpty()) return@mapNotNull null
+                        val nom = refMicro[cle]?.nom ?: cle
+                        "$nom (${r.grammesText}g)"
+                    }.joinToString(", ")
+
+                    StyledSurfaceCard(
+                        modifier = Modifier.fillMaxWidth().clickable { playClick(); openEditor(meal, false) },
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.dp, palette.dividerColor),
+                        solidColor = palette.subCardBg,
+                        gradient = palette.subCardGradient
+                    ) {
+                        Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text("$meal  →", fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = palette.textPrimary)
+                                Text("${t.kcal.roundToInt()} / $mealTarget kcal", style = MaterialTheme.typography.bodySmall, fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = palette.accentGreen)
+                                if (preview.isNotBlank()) Text(preview, style = MaterialTheme.typography.labelSmall, fontFamily = bodyFontFamily, color = palette.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                            Surface(
+                                shape = CircleShape,
+                                color = Color(0xFFFBBF24),
+                                modifier = Modifier.size(38.dp).clickable { playClick(); openEditor(meal, true) }
+                            ) {
+                                Box(contentAlignment = Alignment.Center) { Icon(Icons.Rounded.Add, contentDescription = "Ajouter", tint = Color(0xFF141414)) }
+                            }
                         }
                     }
                 }
             }
         }
+
+        // Hydratation rapide
+        StyledSurfaceCard(modifier = Modifier.fillMaxWidth(), border = BorderStroke(1.5.dp, palette.borderColor), solidColor = palette.subCardBg, gradient = palette.subCardGradient) {
+            Row(modifier = Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Column {
+                    Text("Suivi de l'eau", fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = palette.textPrimary)
+                    Text("$waterMl / 2500 ml", style = MaterialTheme.typography.bodySmall, fontFamily = bodyFontFamily, color = palette.accentBlue)
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = { playClick(); waterMl += 250 }, shape = RoundedCornerShape(50), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFBBF24), contentColor = Color(0xFF141414))) { Text("+250") }
+                    Button(onClick = { playClick(); waterMl += 500 }, shape = RoundedCornerShape(50), colors = ButtonDefaults.buttonColors(containerColor = palette.accentBlue, contentColor = Color.White)) { Text("+500") }
+                }
+            }
+        }
+    }
+
+    if (showEditor) {
+        val draftTotals = mealTotals(draftRows)
+        val filteredRef = remember(searchFilter, refMicro) {
+            val q = searchFilter.trim().lowercase(Locale.FRANCE)
+            refMicro.values.filter { q.isEmpty() || it.cle.contains(q) || it.nom.lowercase(Locale.FRANCE).contains(q) }.take(8)
+        }
+        ModalBottomSheet(onDismissRequest = { if (!isSaving) showEditor = false }, containerColor = palette.subCardBg) {
+            Column(modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("$activeMeal • $todayIso", style = MaterialTheme.typography.titleMedium, fontFamily = titleFontFamily, fontWeight = FontWeight.Bold, color = palette.textPrimary)
+                    Text("${draftTotals.kcal.roundToInt()} kcal", style = MaterialTheme.typography.labelLarge, fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = palette.accentGreen)
+                }
+
+                if (templates.isNotEmpty()) {
+                    Text("Favoris (Repas_Types)", style = MaterialTheme.typography.labelLarge, fontFamily = bodyFontFamily, color = palette.textPrimary)
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(templates) { tpl ->
+                            FilterChip(
+                                selected = templateNameInput.equals(tpl.name, ignoreCase = true),
+                                onClick = {
+                                    templateNameInput = tpl.name
+                                    draftRows = tpl.items.map { item ->
+                                        MealDraftRowUi(item.cle, if (item.grammes % 1.0 == 0.0) item.grammes.toInt().toString() else item.grammes.toString(), activeMeal)
+                                    }
+                                },
+                                label = { Text(tpl.name, fontFamily = bodyFontFamily) }
+                            )
+                        }
+                    }
+                }
+
+                OutlinedTextField(
+                    value = searchFilter,
+                    onValueChange = { searchFilter = it },
+                    singleLine = true,
+                    label = { Text("Rechercher dans Ref_Micro") },
+                    modifier = Modifier.fillMaxWidth()
+                )
+                if (searchFilter.isNotBlank() && filteredRef.isNotEmpty()) {
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        items(filteredRef) { entry ->
+                            AssistChip(
+                                onClick = { draftRows = draftRows + MealDraftRowUi(entry.cle, "100", activeMeal); searchFilter = "" },
+                                label = { Text("${entry.nom} (${entry.cle})") }
+                            )
+                        }
+                    }
+                }
+
+                draftRows.forEachIndexed { idx, row ->
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                            OutlinedTextField(row.cle, { v -> draftRows = draftRows.toMutableList().also { it[idx] = row.copy(cle = v) } }, singleLine = true, label = { Text("Clé") }, modifier = Modifier.weight(1.35f))
+                            OutlinedTextField(row.grammesText, { v -> draftRows = draftRows.toMutableList().also { it[idx] = row.copy(grammesText = v) } }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), label = { Text("g") }, modifier = Modifier.weight(0.75f))
+                            IconButton(onClick = { draftRows = draftRows.toMutableList().also { it.removeAt(idx) } }) { Icon(Icons.Rounded.Delete, contentDescription = "Supprimer", tint = palette.accentRed) }
+                        }
+                        OutlinedTextField(row.notes, { v -> draftRows = draftRows.toMutableList().also { it[idx] = row.copy(notes = v) } }, singleLine = true, label = { Text("Note (optionnel)") }, modifier = Modifier.fillMaxWidth())
+                    }
+                }
+
+                OutlinedButton(onClick = { draftRows = draftRows + MealDraftRowUi("", "50", activeMeal) }, modifier = Modifier.fillMaxWidth()) {
+                    Text("+ Ajouter un ingrédient", fontFamily = bodyFontFamily, color = palette.textPrimary)
+                }
+                OutlinedTextField(templateNameInput, { templateNameInput = it }, singleLine = true, label = { Text("Nom favori (ex. Bol Porridge)") }, modifier = Modifier.fillMaxWidth())
+
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    OutlinedButton(
+                        enabled = !isSaving,
+                        onClick = {
+                            val name = templateNameInput.trim().ifBlank { activeMeal }
+                            val itemsArr = JSONArray().apply {
+                                draftRows.forEach { r ->
+                                    val c = r.cle.trim().lowercase(Locale.FRANCE)
+                                    val g = r.grammesText.replace(",", ".").toDoubleOrNull() ?: 0.0
+                                    if (c.isNotEmpty() && g > 0.0) put(JSONObject().put("Repas", activeMeal).put("Cle", c).put("Grammes", g))
+                                }
+                            }
+                            val payload = JSONObject()
+                                .put("action", "meal_template_save")
+                                .put("templateName", name)
+                                .put("meal", activeMeal)
+                                .put("replaceExisting", true)
+                                .put("items", itemsArr)
+                            isSaving = true
+                            scope.launch {
+                                val (ok, msg) = postActionJson(endpointUrl, payload)
+                                isSaving = false
+                                statusMessage = if (ok) "Favori « $name » mis à jour" else "Erreur : $msg"
+                                showEditor = false
+                                if (ok) onSaved()
+                            }
+                        },
+                        modifier = Modifier.weight(1f)
+                    ) { Text("MAJ favori", fontFamily = bodyFontFamily, color = palette.textPrimary) }
+
+                    Button(
+                        enabled = !isSaving,
+                        onClick = {
+                            val rowsToLog = draftRows.map { it.copy(repas = activeMeal) }
+                            val itemsArr = JSONArray().apply {
+                                rowsToLog.forEach { r ->
+                                    val c = r.cle.trim().lowercase(Locale.FRANCE)
+                                    val g = r.grammesText.replace(",", ".").toDoubleOrNull() ?: 0.0
+                                    if (c.isNotEmpty() && g > 0.0) put(JSONObject().put("Date", todayIso).put("Repas", activeMeal).put("Cle", c).put("Grammes", g).put("Notes", r.notes.trim()))
+                                }
+                            }
+                            val payload = JSONObject().put("action", "meal_log_upsert").put("items", itemsArr)
+                            isSaving = true
+                            scope.launch {
+                                val (ok, msg) = postActionJson(endpointUrl, payload)
+                                isSaving = false
+                                if (ok) {
+                                    loggedByMeal = loggedByMeal.toMutableMap().apply { put(activeMeal, rowsToLog) }
+                                    statusMessage = "Journal mis à jour ($msg)"
+                                    onSaved()
+                                } else statusMessage = "Erreur : $msg"
+                                showEditor = false
+                            }
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFBBF24), contentColor = Color(0xFF141414)),
+                        modifier = Modifier.weight(1f)
+                    ) { Text(if (isSaving) "Envoi..." else "Valider journal", fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold) }
+                }
+                Spacer(Modifier.height(16.dp))
+            }
+        }
+    }
+}
+
+private data class QuadMacros(val kcal: Double, val carbs: Double, val protein: Double, val fat: Double)
+
+@Composable
+private fun CockpitMacroBar(label: String, current: Double, target: Double, color: Color, bodyFontFamily: FontFamily, modifier: Modifier = Modifier) {
+    val ratio = if (target <= 0.0) 0f else (current / target).toFloat().coerceIn(0f, 1f)
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(label, style = MaterialTheme.typography.labelSmall, fontFamily = bodyFontFamily, color = Color(0xFFE7D8C1))
+        LinearProgressIndicator(progress = { ratio }, color = color, trackColor = Color.White.copy(alpha = 0.2f), modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(50)))
+        Text("${current.roundToInt()} / ${target.roundToInt()} g", style = MaterialTheme.typography.labelSmall, fontFamily = bodyFontFamily, color = Color(0xFFFFFBF2))
     }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun RefMicroEditorCard(
-    endpointUrl: String,
-    palette: CockpitPalette,
-    titleFontFamily: FontFamily,
-    bodyFontFamily: FontFamily,
-    onSaved: () -> Unit = {}
-) {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-
-    var barcodeInput by remember { mutableStateOf("") }
-    var isLookingUp by remember { mutableStateOf(false) }
-    var cle by remember { mutableStateOf("") }
-    var nom by remember { mutableStateOf("") }
-    var notes by remember { mutableStateOf("") }
-
-    val macroFields = remember {
-        listOf(
-            "Kcal_100g" to "Kcal (/100g)",
-            "Glucides_100g" to "Glucides (g)",
-            "Proteines_100g" to "Protéines (g)",
-            "Lipides_100g" to "Lipides (g)"
-        )
-    }
-
+private fun RefMicroEditorCard(endpointUrl: String, palette: CockpitPalette, titleFontFamily: FontFamily, bodyFontFamily: FontFamily, onSaved: () -> Unit = {}) {
+    val context = LocalContext.current; val scope = rememberCoroutineScope()
+    var barcodeInput by remember { mutableStateOf("") }; var isLookingUp by remember { mutableStateOf(false) }
+    var cle by remember { mutableStateOf("") }; var nom by remember { mutableStateOf("") }; var notes by remember { mutableStateOf("") }
+    val macroFields = remember { listOf("Kcal_100g" to "Kcal (/100g)", "Glucides_100g" to "Glucides (g)", "Proteines_100g" to "Protéines (g)", "Lipides_100g" to "Lipides (g)") }
     val fields = remember {
-        listOf(
-            "Mg_mg" to "Magnésium (mg)", "K_mg" to "Potassium (mg)",
-            "Ca_mg" to "Calcium (mg)", "Fe_mg" to "Fer (mg)",
-            "Zn_mg" to "Zinc (mg)", "Na_mg" to "Sodium (mg)",
-            "VitA_ug" to "Vitamine A (µg)", "VitC_mg" to "Vitamine C (mg)",
-            "VitD_ug" to "Vitamine D (µg)", "VitB12_ug" to "Vitamine B12 (µg)",
-            "VitB9_ug" to "Vitamine B9 (µg)", "VitE_mg" to "Vitamine E (mg)"
-        )
+        listOf("Mg_mg" to "Magnésium (mg)", "K_mg" to "Potassium (mg)", "Ca_mg" to "Calcium (mg)", "Fe_mg" to "Fer (mg)", "Zn_mg" to "Zinc (mg)", "Na_mg" to "Sodium (mg)",
+            "VitA_ug" to "Vitamine A (µg)", "VitC_mg" to "Vitamine C (mg)", "VitD_ug" to "Vitamine D (µg)", "VitB12_ug" to "Vitamine B12 (µg)", "VitB9_ug" to "Vitamine B9 (µg)", "VitE_mg" to "Vitamine E (mg)")
     }
-
     var macroValues by remember { mutableStateOf(macroFields.associate { it.first to "" }) }
     var values by remember { mutableStateOf(fields.associate { it.first to "" }) }
-    var isSaving by remember { mutableStateOf(false) }
-    var feedback by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
+    var isSaving by remember { mutableStateOf(false) }; var feedback by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
 
     fun lookupBarcode(rawCode: String, fromScan: Boolean) {
         val clean = rawCode.filter { it.isDigit() }
-        if (clean.length < 8) {
-            feedback = false to "Code-barres invalide"
-            return
-        }
+        if (clean.length < 8) { feedback = false to "Code-barres invalide"; return }
         scope.launch {
-            isLookingUp = true
-            feedback = null
+            isLookingUp = true; feedback = null
             val res = fetchProductFromOpenFoodFacts(clean)
             isLookingUp = false
             if (res.found) {
-                if (cle.isBlank()) cle = res.suggestedKey
-                nom = res.productName
-                notes = res.notes
-                val mergedMacros = macroValues.toMutableMap()
-                res.macroValues100g.forEach { (k, v) -> if (v.isNotBlank()) mergedMacros[k] = v }
-                macroValues = mergedMacros
-                val merged = values.toMutableMap()
-                res.microValues100g.forEach { (k, v) -> if (v.isNotBlank()) merged[k] = v }
-                values = merged
-                feedback = true to if (fromScan) {
-                    "Scanné & pré-rempli (modifiable avant envoi)"
-                } else {
-                    "Pré-rempli (modifiable avant envoi)"
-                }
-            } else {
-                feedback = false to "Scan : ${res.error}"
-            }
+                if (cle.isBlank()) cle = res.suggestedKey; nom = res.productName; notes = res.notes
+                val mm = macroValues.toMutableMap(); res.macroValues100g.forEach { (k, v) -> if (v.isNotBlank()) mm[k] = v }; macroValues = mm
+                val vm = values.toMutableMap(); res.microValues100g.forEach { (k, v) -> if (v.isNotBlank()) vm[k] = v }; values = vm
+                feedback = true to if (fromScan) "Scanné & pré-rempli" else "Pré-rempli"
+            } else feedback = false to "Scan : ${res.error}"
         }
     }
 
-    StyledSurfaceCard(
-        modifier = Modifier.fillMaxWidth(),
-        border = BorderStroke(1.5.dp, Color(0xFFFBBF24)),
-        solidColor = palette.subCardBg,
-        gradient = palette.subCardGradient
-    ) {
+    StyledSurfaceCard(modifier = Modifier.fillMaxWidth(), border = BorderStroke(1.5.dp, Color(0xFFFBBF24)), solidColor = palette.subCardBg, gradient = palette.subCardGradient) {
         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             SectionBadgePill("AJOUTER / MAINTENIR REF_MICRO (100G/ML)", palette.accentAmber, titleFontFamily)
-
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                OutlinedTextField(
-                    value = barcodeInput,
-                    onValueChange = { barcodeInput = it.filter { ch -> ch.isDigit() } },
-                    singleLine = true,
-                    textStyle = MaterialTheme.typography.bodyMedium.copy(
-                        fontFamily = bodyFontFamily,
-                        color = palette.textPrimary
-                    ),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    label = {
-                        Text(
-                            "Code-barres EAN",
-                            fontFamily = bodyFontFamily,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    },
-                    modifier = Modifier.weight(1f)
-                )
-                Button(
-                    enabled = !isLookingUp,
-                    onClick = {
-                        val options = GmsBarcodeScannerOptions.Builder()
-                            .setBarcodeFormats(
-                                Barcode.FORMAT_EAN_13,
-                                Barcode.FORMAT_EAN_8,
-                                Barcode.FORMAT_UPC_A
-                            )
-                            .build()
-                        val scanner = GmsBarcodeScanning.getClient(context, options)
-                        scanner.startScan()
-                            .addOnSuccessListener { barcode ->
-                                val raw = barcode.rawValue?.filter { it.isDigit() }.orEmpty()
-                                if (raw.isNotBlank()) {
-                                    barcodeInput = raw
-                                    lookupBarcode(raw, fromScan = true)
-                                }
-                            }
-                            .addOnFailureListener { e ->
-                                feedback = false to (e.message ?: "Scan annulé")
-                            }
-                    },
-                    shape = RoundedCornerShape(50),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = Color(0xFF141414),
-                        contentColor = Color(0xFFFBBF24)
-                    )
-                ) {
-                    Text("Scanner", fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold)
-                }
-                Button(
-                    enabled = !isLookingUp && barcodeInput.length >= 8,
-                    onClick = { lookupBarcode(barcodeInput, fromScan = false) },
-                    shape = RoundedCornerShape(50),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = palette.accentBlue,
-                        contentColor = Color.White
-                    )
-                ) {
-                    Text(
-                        if (isLookingUp) "..." else "Chercher",
-                        fontFamily = bodyFontFamily,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                OutlinedTextField(barcodeInput, { barcodeInput = it.filter { ch -> ch.isDigit() } }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), label = { Text("Code-barres EAN", maxLines = 1, overflow = TextOverflow.Ellipsis) }, modifier = Modifier.weight(1f))
+                Button(enabled = !isLookingUp, onClick = {
+                    val options = GmsBarcodeScannerOptions.Builder().setBarcodeFormats(Barcode.FORMAT_EAN_13, Barcode.FORMAT_EAN_8, Barcode.FORMAT_UPC_A).build()
+                    GmsBarcodeScanning.getClient(context, options).startScan()
+                        .addOnSuccessListener { b -> val raw = b.rawValue?.filter { it.isDigit() }.orEmpty(); if (raw.isNotBlank()) { barcodeInput = raw; lookupBarcode(raw, true) } }
+                        .addOnFailureListener { e -> feedback = false to (e.message ?: "Scan annulé") }
+                }, shape = RoundedCornerShape(50), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF141414), contentColor = Color(0xFFFBBF24))) { Text("Scanner", fontWeight = FontWeight.Bold) }
+                Button(enabled = !isLookingUp && barcodeInput.length >= 8, onClick = { lookupBarcode(barcodeInput, false) }, shape = RoundedCornerShape(50), colors = ButtonDefaults.buttonColors(containerColor = palette.accentBlue, contentColor = Color.White)) { Text(if (isLookingUp) "..." else "Chercher", fontWeight = FontWeight.Bold) }
             }
-
-            OutlinedTextField(
-                value = cle,
-                onValueChange = { cle = it },
-                singleLine = true,
-                textStyle = MaterialTheme.typography.bodyMedium.copy(
-                    fontFamily = bodyFontFamily,
-                    color = palette.textPrimary
-                ),
-                label = { Text("Clé Yazio (ex. germe de ble)", fontFamily = bodyFontFamily) },
-                modifier = Modifier.fillMaxWidth()
-            )
-            OutlinedTextField(
-                value = nom,
-                onValueChange = { nom = it },
-                singleLine = true,
-                textStyle = MaterialTheme.typography.bodyMedium.copy(
-                    fontFamily = bodyFontFamily,
-                    color = palette.textPrimary
-                ),
-                label = { Text("Nom affiché", fontFamily = bodyFontFamily) },
-                modifier = Modifier.fillMaxWidth()
-            )
+            OutlinedTextField(cle, { cle = it }, singleLine = true, label = { Text("Clé (ex. germe de ble)") }, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(nom, { nom = it }, singleLine = true, label = { Text("Nom affiché") }, modifier = Modifier.fillMaxWidth())
             macroFields.chunked(2).forEach { pair ->
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                    pair.forEach { (key, label) ->
-                        OutlinedTextField(
-                            value = macroValues[key].orEmpty(),
-                            onValueChange = { v -> macroValues = macroValues + (key to v) },
-                            singleLine = true,
-                            textStyle = MaterialTheme.typography.bodyMedium.copy(
-                                fontFamily = bodyFontFamily,
-                                color = palette.textPrimary
-                            ),
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                            label = {
-                                Text(
-                                    label,
-                                    fontFamily = bodyFontFamily,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            },
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
+                    pair.forEach { (k, l) -> OutlinedTextField(macroValues[k].orEmpty(), { v -> macroValues = macroValues + (k to v) }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), label = { Text(l, maxLines = 1, overflow = TextOverflow.Ellipsis) }, modifier = Modifier.weight(1f)) }
                 }
             }
             fields.chunked(2).forEach { pair ->
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                    pair.forEach { (key, label) ->
-                        OutlinedTextField(
-                            value = values[key].orEmpty(),
-                            onValueChange = { v -> values = values + (key to v) },
-                            singleLine = true,
-                            textStyle = MaterialTheme.typography.bodyMedium.copy(
-                                fontFamily = bodyFontFamily,
-                                color = palette.textPrimary
-                            ),
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                            label = {
-                                Text(
-                                    label,
-                                    fontFamily = bodyFontFamily,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            },
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
+                    pair.forEach { (k, l) -> OutlinedTextField(values[k].orEmpty(), { v -> values = values + (k to v) }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), label = { Text(l, maxLines = 1, overflow = TextOverflow.Ellipsis) }, modifier = Modifier.weight(1f)) }
                 }
             }
-            OutlinedTextField(
-                value = notes,
-                onValueChange = { notes = it },
-                singleLine = true,
-                textStyle = MaterialTheme.typography.bodyMedium.copy(
-                    fontFamily = bodyFontFamily,
-                    color = palette.textPrimary
-                ),
-                label = { Text("Notes (source / étiquette)", fontFamily = bodyFontFamily) },
-                modifier = Modifier.fillMaxWidth()
-            )
-            Button(
-                enabled = !isSaving && cle.isNotBlank(),
-                onClick = {
-                    scope.launch {
-                        isSaving = true; feedback = null
-                        val payloadMap = mutableMapOf<String, Any?>(
-                            "Cle" to cle.trim().lowercase(Locale.FRANCE),
-                            "Nom" to nom.trim(),
-                            "Notes" to notes.trim()
-                        )
-                        macroFields.forEach { (key, _) ->
-                            payloadMap[key] = macroValues[key]?.trim()?.replace(',', '.')?.toDoubleOrNull() ?: 0.0
-                        }
-                        fields.forEach { (key, _) ->
-                            payloadMap[key] = values[key]?.trim()?.replace(',', '.')?.toDoubleOrNull() ?: 0.0
-                        }
-                        val res = upsertRefMicroToAppsScript(endpointUrl, payloadMap)
-                        feedback = res; isSaving = false
-                        if (res.first) {
-                            barcodeInput = ""; cle = ""; nom = ""; notes = ""
-                            macroValues = macroValues.mapValues { "" }
-                            values = values.mapValues { "" }
-                            onSaved()
-                        }
-                    }
-                },
-                shape = RoundedCornerShape(50),
-                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFBBF24), contentColor = Color(0xFF141414)),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text(if (isSaving) "Envoi..." else "Enregistrer dans Ref_Micro", fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold)
+            OutlinedTextField(notes, { notes = it }, singleLine = true, label = { Text("Notes") }, modifier = Modifier.fillMaxWidth())
+            Button(enabled = !isSaving && cle.isNotBlank(), onClick = {
+                scope.launch {
+                    isSaving = true; feedback = null
+                    val payloadMap = mutableMapOf<String, Any?>("Cle" to cle.trim().lowercase(Locale.FRANCE), "Nom" to nom.trim(), "Notes" to notes.trim())
+                    macroFields.forEach { (k, _) -> payloadMap[k] = macroValues[k]?.trim()?.replace(',', '.')?.toDoubleOrNull() ?: 0.0 }
+                    fields.forEach { (k, _) -> payloadMap[k] = values[k]?.trim()?.replace(',', '.')?.toDoubleOrNull() ?: 0.0 }
+                    val res = upsertRefMicroToAppsScript(endpointUrl, payloadMap)
+                    feedback = res; isSaving = false
+                    if (res.first) { barcodeInput = ""; cle = ""; nom = ""; notes = ""; macroValues = macroValues.mapValues { "" }; values = values.mapValues { "" }; onSaved() }
+                }
+            }, shape = RoundedCornerShape(50), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFBBF24), contentColor = Color(0xFF141414)), modifier = Modifier.fillMaxWidth()) {
+                Text(if (isSaving) "Envoi..." else "Enregistrer dans Ref_Micro", fontWeight = FontWeight.Bold)
             }
-            feedback?.let { (ok, msg) ->
-                Text(
-                    msg,
-                    style = MaterialTheme.typography.bodySmall,
-                    fontFamily = bodyFontFamily,
-                    fontWeight = FontWeight.Bold,
-                    color = if (ok) palette.accentGreen else palette.accentRed
-                )
-            }
+            feedback?.let { (ok, msg) -> Text(msg, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold, color = if (ok) palette.accentGreen else palette.accentRed) }
         }
     }
 }
 
-@Composable
-private fun AnnualVolumeStatsPage(year: Int, runMonthlyKm: List<MonthlyDistancePoint>, bikeMonthlyKm: List<MonthlyDistancePoint>, hikeMonthlyKm: List<MonthlyDistancePoint>, palette: CockpitPalette, titleFontFamily: FontFamily, bodyFontFamily: FontFamily, onBack: () -> Unit, activitiesCount: Int = 0, modifier: Modifier = Modifier) {
+@Composable private fun AnnualVolumeStatsPage(year: Int, runMonthlyKm: List<MonthlyDistancePoint>, bikeMonthlyKm: List<MonthlyDistancePoint>, hikeMonthlyKm: List<MonthlyDistancePoint>, palette: CockpitPalette, titleFontFamily: FontFamily, bodyFontFamily: FontFamily, onBack: () -> Unit, activitiesCount: Int = 0, modifier: Modifier = Modifier) {
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text("Kilomètres annuels $year", style = MaterialTheme.typography.titleLarge, fontFamily = titleFontFamily, color = if (palette.isDark) Color(0xFFFFFBF2) else palette.textPrimary)
-                Text("Activités chargées : $activitiesCount", style = MaterialTheme.typography.labelSmall, fontFamily = bodyFontFamily, color = Color(0xFFFBBF24))
-            }
-            TextButton(onClick = onBack) { Text("Retour", color = Color(0xFFFBBF24), fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold) }
+            Column { Text("Kilomètres annuels $year", style = MaterialTheme.typography.titleLarge, fontFamily = titleFontFamily, color = if (palette.isDark) Color(0xFFFFFBF2) else palette.textPrimary); Text("Activités chargées : $activitiesCount", style = MaterialTheme.typography.labelSmall, fontFamily = bodyFontFamily, color = Color(0xFFFBBF24)) }
+            TextButton(onClick = onBack) { Text("Retour", color = Color(0xFFFBBF24), fontWeight = FontWeight.Bold) }
         }
         MonthlyBarChartCard("Run (km)", Color(0xFF2563EB), runMonthlyKm, palette, bodyFontFamily)
         MonthlyBarChartCard("Vélo (km)", Color(0xFF059669), bikeMonthlyKm, palette, bodyFontFamily)
         MonthlyBarChartCard("Randonnée (km)", Color(0xFFD97706), hikeMonthlyKm, palette, bodyFontFamily)
     }
 }
-
-@Composable
-private fun MonthlyBarChartCard(title: String, accentColor: Color, data: List<MonthlyDistancePoint>, palette: CockpitPalette, bodyFontFamily: FontFamily) {
+@Composable private fun MonthlyBarChartCard(title: String, accentColor: Color, data: List<MonthlyDistancePoint>, palette: CockpitPalette, bodyFontFamily: FontFamily) {
     val labels = listOf("J", "F", "M", "A", "M", "J", "J", "A", "S", "O", "N", "D")
     val values = remember(data) { (1..12).map { m -> data.firstOrNull { it.monthIndex == m }?.km?.coerceAtLeast(0f) ?: 0f } }
-    val total = remember(values) { values.sum() }
-    val maxVal = remember(values) { (values.maxOrNull() ?: 1f).coerceAtLeast(1f) }
+    val total = remember(values) { values.sum() }; val maxVal = remember(values) { (values.maxOrNull() ?: 1f).coerceAtLeast(1f) }
     StyledSurfaceCard(modifier = Modifier.fillMaxWidth(), border = BorderStroke(1.5.dp, palette.borderColor), solidColor = palette.subCardBg, gradient = palette.subCardGradient) {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text(title, style = MaterialTheme.typography.titleMedium, fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = palette.textPrimary)
-                Text(String.format(Locale.FRANCE, "%.1f km", total), style = MaterialTheme.typography.titleSmall, fontFamily = bodyFontFamily, fontWeight = FontWeight.ExtraBold, color = accentColor)
-            }
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text(title, style = MaterialTheme.typography.titleMedium, fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = palette.textPrimary); Text(String.format(Locale.FRANCE, "%.1f km", total), style = MaterialTheme.typography.titleSmall, fontFamily = bodyFontFamily, fontWeight = FontWeight.ExtraBold, color = accentColor) }
             Canvas(modifier = Modifier.fillMaxWidth().height(150.dp)) {
                 val slotW = size.width / 12f; val barW = slotW * 0.58f; val bottomPad = 14.dp.toPx(); val chartH = (size.height - bottomPad).coerceAtLeast(1f)
                 drawLine(Color.Gray.copy(alpha = 0.35f), Offset(0f, chartH), Offset(size.width, chartH), 1.dp.toPx())
-                values.forEachIndexed { i, km ->
-                    val h = chartH * (km / maxVal).coerceIn(0f, 1f)
-                    val left = i * slotW + (slotW - barW) / 2f
-                    drawRoundRect(accentColor, Offset(left, chartH - h), Size(barW, h.coerceAtLeast(if (km > 0f) 4.dp.toPx() else 0f)), CornerRadius(6.dp.toPx(), 6.dp.toPx()))
-                }
+                values.forEachIndexed { i, km -> val h = chartH * (km / maxVal).coerceIn(0f, 1f); drawRoundRect(accentColor, Offset(i * slotW + (slotW - barW) / 2f, chartH - h), Size(barW, h.coerceAtLeast(if (km > 0f) 4.dp.toPx() else 0f)), CornerRadius(6.dp.toPx(), 6.dp.toPx())) }
             }
-            Row(modifier = Modifier.fillMaxWidth()) {
-                labels.forEach { l -> Text(l, modifier = Modifier.weight(1f), textAlign = TextAlign.Center, style = MaterialTheme.typography.labelSmall, fontFamily = bodyFontFamily, color = palette.textMuted) }
-            }
+            Row(modifier = Modifier.fillMaxWidth()) { labels.forEach { l -> Text(l, modifier = Modifier.weight(1f), textAlign = TextAlign.Center, style = MaterialTheme.typography.labelSmall, fontFamily = bodyFontFamily, color = palette.textMuted) } }
         }
     }
 }
 
-@Composable
-private fun FastingCalendarPage(yearMonth: YearMonth, records: List<FastingDayRecord>, palette: CockpitPalette, titleFontFamily: FontFamily, bodyFontFamily: FontFamily, onPreviousMonth: () -> Unit, onNextMonth: () -> Unit, onSelectDay: (Int) -> Unit, onBack: () -> Unit, modifier: Modifier = Modifier) {
-    val firstDayOfWeek = remember(yearMonth) { (yearMonth.atDay(1).dayOfWeek.value - 1) % 7 }
-    val daysInMonth = remember(yearMonth) { yearMonth.lengthOfMonth() }
-    val byDay = remember(records) { records.associateBy { it.dayOfMonth } }
-    val greenCount = records.count { classifyFastingCalendarHours(it.hours) == FastingCalendarStatus.GREEN_18PLUS }
-    val orangeCount = records.count { classifyFastingCalendarHours(it.hours) == FastingCalendarStatus.ORANGE_12_TO_16 }
-    val redCount = records.count { classifyFastingCalendarHours(it.hours) == FastingCalendarStatus.RED_UNDER_12 }
+@Composable private fun FastingCalendarPage(yearMonth: YearMonth, records: List<FastingDayRecord>, palette: CockpitPalette, titleFontFamily: FontFamily, bodyFontFamily: FontFamily, onPreviousMonth: () -> Unit, onNextMonth: () -> Unit, onSelectDay: (Int) -> Unit, onBack: () -> Unit, modifier: Modifier = Modifier) {
+    val firstDayOfWeek = remember(yearMonth) { (yearMonth.atDay(1).dayOfWeek.value - 1) % 7 }; val daysInMonth = remember(yearMonth) { yearMonth.lengthOfMonth() }; val byDay = remember(records) { records.associateBy { it.dayOfMonth } }
+    val greenCount = records.count { classifyFastingCalendarHours(it.hours) == FastingCalendarStatus.GREEN_18PLUS }; val orangeCount = records.count { classifyFastingCalendarHours(it.hours) == FastingCalendarStatus.ORANGE_12_TO_16 }; val redCount = records.count { classifyFastingCalendarHours(it.hours) == FastingCalendarStatus.RED_UNDER_12 }
     StyledSurfaceCard(modifier = modifier.fillMaxWidth(), border = BorderStroke(1.5.dp, palette.borderColor), solidColor = palette.subCardBg, gradient = palette.subCardGradient) {
         Column(modifier = Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 val monthLabel = yearMonth.month.getDisplayName(TextStyle.FULL, Locale.FRANCE).replaceFirstChar { it.uppercase() }
                 Text("Jeûnes • $monthLabel ${yearMonth.year}", style = MaterialTheme.typography.titleMedium, fontFamily = titleFontFamily, fontWeight = FontWeight.Bold, color = palette.textPrimary)
-                TextButton(onClick = onBack) { Text("Retour", color = palette.accentRed, fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold) }
+                TextButton(onClick = onBack) { Text("Retour", color = palette.accentRed, fontWeight = FontWeight.Bold) }
             }
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onPreviousMonth) { Text("◀", color = palette.textPrimary) }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    LegendBadge(Color(0xFF16A34A), "≥18h ($greenCount)", bodyFontFamily, palette)
-                    LegendBadge(Color(0xFFF59E0B), "12–18h ($orangeCount)", bodyFontFamily, palette)
-                    LegendBadge(Color(0xFFDC2626), "<12h ($redCount)", bodyFontFamily, palette)
-                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { LegendBadge(Color(0xFF16A34A), "≥18h ($greenCount)", bodyFontFamily, palette); LegendBadge(Color(0xFFF59E0B), "12–18h ($orangeCount)", bodyFontFamily, palette); LegendBadge(Color(0xFFDC2626), "<12h ($redCount)", bodyFontFamily, palette) }
                 IconButton(onClick = onNextMonth) { Text("▶", color = palette.textPrimary) }
             }
-            Row(modifier = Modifier.fillMaxWidth()) {
-                listOf("Lun", "Mar", "Mer", "Jeu", "Ven", "Sam", "Dim").forEach { d -> Text(d, modifier = Modifier.weight(1f), textAlign = TextAlign.Center, style = MaterialTheme.typography.labelSmall, fontFamily = bodyFontFamily, color = palette.textMuted) }
-            }
+            Row(modifier = Modifier.fillMaxWidth()) { listOf("Lun", "Mar", "Mer", "Jeu", "Ven", "Sam", "Dim").forEach { d -> Text(d, modifier = Modifier.weight(1f), textAlign = TextAlign.Center, style = MaterialTheme.typography.labelSmall, fontFamily = bodyFontFamily, color = palette.textMuted) } }
             val rows = (firstDayOfWeek + daysInMonth + 6) / 7
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 for (row in 0 until rows) {
@@ -1296,21 +1290,11 @@ private fun FastingCalendarPage(yearMonth: YearMonth, records: List<FastingDayRe
                             val dayNum = row * 7 + col - firstDayOfWeek + 1
                             if (dayNum !in 1..daysInMonth) Spacer(modifier = Modifier.weight(1f).aspectRatio(1f))
                             else {
-                                val hours = byDay[dayNum]?.hours
-                                val totalMinutes = hours?.let { (it * 60.0).roundToInt().coerceAtLeast(0) }
-                                val hasData = totalMinutes != null
-                                val bg = when {
-                                    totalMinutes == null -> Color(0xFFEAE2D3)
-                                    totalMinutes >= 18 * 60 -> Color(0xFF16A34A)
-                                    totalMinutes >= 12 * 60 -> Color(0xFFF59E0B)
-                                    else -> Color(0xFFDC2626)
-                                }
+                                val hours = byDay[dayNum]?.hours; val totalMinutes = hours?.let { (it * 60.0).roundToInt().coerceAtLeast(0) }; val hasData = totalMinutes != null
+                                val bg = when { totalMinutes == null -> Color(0xFFEAE2D3); totalMinutes >= 18 * 60 -> Color(0xFF16A34A); totalMinutes >= 12 * 60 -> Color(0xFFF59E0B); else -> Color(0xFFDC2626) }
                                 val durationLabel = totalMinutes?.let { min -> val h = min / 60; val m = min % 60; if (m == 0) "${h}h" else "${h}h%02d".format(Locale.FRANCE, m) }
                                 Box(contentAlignment = Alignment.Center, modifier = Modifier.weight(1f).aspectRatio(1f).clip(RoundedCornerShape(10.dp)).background(bg).clickable { onSelectDay(dayNum) }) {
-                                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                        Text(dayNum.toString(), color = if (hasData) Color.White else palette.textPrimary, fontFamily = bodyFontFamily, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold)
-                                        if (durationLabel != null) Text(durationLabel, color = Color.White, fontFamily = bodyFontFamily, style = MaterialTheme.typography.labelSmall)
-                                    }
+                                    Column(horizontalAlignment = Alignment.CenterHorizontally) { Text(dayNum.toString(), color = if (hasData) Color.White else palette.textPrimary, fontFamily = bodyFontFamily, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold); if (durationLabel != null) Text(durationLabel, color = Color.White, fontFamily = bodyFontFamily, style = MaterialTheme.typography.labelSmall) }
                                 }
                             }
                         }
@@ -1320,129 +1304,76 @@ private fun FastingCalendarPage(yearMonth: YearMonth, records: List<FastingDayRe
         }
     }
 }
-
-@Composable private fun LegendBadge(color: Color, label: String, bodyFontFamily: FontFamily, palette: CockpitPalette) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        Box(modifier = Modifier.size(9.dp).clip(CircleShape).background(color))
-        Text(label, style = MaterialTheme.typography.labelSmall, fontFamily = bodyFontFamily, color = palette.textPrimary)
-    }
-}
+@Composable private fun LegendBadge(color: Color, label: String, bodyFontFamily: FontFamily, palette: CockpitPalette) { Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) { Box(modifier = Modifier.size(9.dp).clip(CircleShape).background(color)); Text(label, style = MaterialTheme.typography.labelSmall, fontFamily = bodyFontFamily, color = palette.textPrimary) } }
 
 private fun DrawScope.drawFastingDialFaceCanvas(center: Offset, dialRadius: Float, zeroHourAngleDeg: Float, totalSweepDeg: Float, maxScaleHours: Double, plannedEndTimeText: String, plannedEndDateText: String, targetHoursLabel: String) {
     val inkColor = Color(0xFF1E140E); val creamLight = Color(0xFFFAF2E1); val creamWarm = Color(0xFFF0E2C4); val goldBorder = Color(0xFFD99B16)
-    drawCircle(Color.Black.copy(alpha = 0.14f), dialRadius, center + Offset(0f, 3.dp.toPx()))
-    drawCircle(Brush.radialGradient(listOf(creamLight, creamWarm), center, dialRadius), dialRadius, center)
-    drawCircle(goldBorder, dialRadius * 0.95f, center, style = Stroke(3.dp.toPx()))
-    drawCircle(inkColor, dialRadius, center, style = Stroke(2.dp.toPx()))
+    drawCircle(Color.Black.copy(alpha = 0.14f), dialRadius, center + Offset(0f, 3.dp.toPx())); drawCircle(Brush.radialGradient(listOf(creamLight, creamWarm), center, dialRadius), dialRadius, center); drawCircle(goldBorder, dialRadius * 0.95f, center, style = Stroke(3.dp.toPx())); drawCircle(inkColor, dialRadius, center, style = Stroke(2.dp.toPx()))
     val bandOuterR = dialRadius * 0.72f; val bandInnerR = dialRadius * 0.42f; val bandMidR = (bandOuterR + bandInnerR) * 0.5f; val bandStrokeW = bandOuterR - bandInnerR
     val bandTopLeft = Offset(center.x - bandMidR, center.y - bandMidR); val bandSize = Size(bandMidR * 2f, bandMidR * 2f)
     listOf(Triple(0.0, 12.0, Color(0xFF3B82F6)), Triple(12.0, 16.0, Color(0xFF10B981)), Triple(16.0, 18.0, Color(0xFFF59E0B)), Triple(18.0, 24.0, Color(0xFF8B5CF6)), Triple(24.0, maxScaleHours, Color(0xFFDC2626))).forEach { (s, e, col) ->
         val sf = (s / maxScaleHours).toFloat().coerceIn(0f, 1f); val ef = (e / maxScaleHours).toFloat().coerceIn(0f, 1f)
         drawArc(col.copy(alpha = 0.85f), (zeroHourAngleDeg - 90f) + sf * totalSweepDeg, ((ef - sf) * totalSweepDeg).coerceAtLeast(0f), false, bandTopLeft, bandSize, style = Stroke(bandStrokeW, cap = StrokeCap.Butt))
     }
-    val tickStep = if (maxScaleHours > 48.0) 12 else if (maxScaleHours > 24.0) 6 else 3
-    val maxHourInt = maxScaleHours.toInt().coerceAtLeast(1)
+    val tickStep = if (maxScaleHours > 48.0) 12 else if (maxScaleHours > 24.0) 6 else 3; val maxHourInt = maxScaleHours.toInt().coerceAtLeast(1)
     for (h in 0..maxHourInt) {
-        val fraction = (h.toDouble() / maxScaleHours).toFloat().coerceIn(0f, 1f)
-        val rad = Math.toRadians(((zeroHourAngleDeg - 90f) + fraction * totalSweepDeg).toDouble())
-        val cosA = cos(rad).toFloat(); val sinA = sin(rad).toFloat()
-        val isMajor = h % tickStep == 0 || h == maxHourInt
-        val rStart = if (isMajor) dialRadius * 0.78f else dialRadius * 0.83f
-        drawLine(inkColor.copy(alpha = if (isMajor) 0.85f else 0.4f), Offset(center.x + cosA * rStart, center.y + sinA * rStart), Offset(center.x + cosA * dialRadius * 0.89f, center.y + sinA * dialRadius * 0.89f), if (isMajor) 2.2.dp.toPx() else 1.1.dp.toPx(), StrokeCap.Round)
+        val fraction = (h.toDouble() / maxScaleHours).toFloat().coerceIn(0f, 1f); val rad = Math.toRadians(((zeroHourAngleDeg - 90f) + fraction * totalSweepDeg).toDouble()); val cosA = cos(rad).toFloat(); val sinA = sin(rad).toFloat(); val isMajor = h % tickStep == 0 || h == maxHourInt
+        drawLine(inkColor.copy(alpha = if (isMajor) 0.85f else 0.4f), Offset(center.x + cosA * (if (isMajor) dialRadius * 0.78f else dialRadius * 0.83f), center.y + sinA * (if (isMajor) dialRadius * 0.78f else dialRadius * 0.83f)), Offset(center.x + cosA * dialRadius * 0.89f, center.y + sinA * dialRadius * 0.89f), if (isMajor) 2.2.dp.toPx() else 1.1.dp.toPx(), StrokeCap.Round)
     }
     drawIntoCanvas { c ->
         val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = inkColor.toArgb(); textSize = (dialRadius * 0.085f).coerceIn(13f, 22f); typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD); textAlign = Paint.Align.CENTER }
-        for (h in 0..maxHourInt step tickStep) {
-            val frac = (h.toDouble() / maxScaleHours).toFloat().coerceIn(0f, 1f)
-            val rad = Math.toRadians(((zeroHourAngleDeg - 90f) + frac * totalSweepDeg).toDouble())
-            c.nativeCanvas.drawText("${h}h", center.x + cos(rad).toFloat() * dialRadius * 1.14f, center.y + sin(rad).toFloat() * dialRadius * 1.14f + labelPaint.textSize * 0.35f, labelPaint)
-        }
+        for (h in 0..maxHourInt step tickStep) { val frac = (h.toDouble() / maxScaleHours).toFloat().coerceIn(0f, 1f); val rad = Math.toRadians(((zeroHourAngleDeg - 90f) + frac * totalSweepDeg).toDouble()); c.nativeCanvas.drawText("${h}h", center.x + cos(rad).toFloat() * dialRadius * 1.14f, center.y + sin(rad).toFloat() * dialRadius * 1.14f + labelPaint.textSize * 0.35f, labelPaint) }
         val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = inkColor.toArgb(); textSize = (dialRadius * 0.105f).coerceIn(17f, 30f); typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD); textAlign = Paint.Align.CENTER }
         c.nativeCanvas.drawText("FIN ($targetHoursLabel) • $plannedEndTimeText", center.x, center.y + dialRadius * 0.58f, p)
         if (plannedEndDateText.isNotBlank()) c.nativeCanvas.drawText(plannedEndDateText, center.x, center.y + dialRadius * 0.72f, p)
     }
 }
-
-private fun DrawScope.drawCompassFastingNeedle(center: Offset, radius: Float, angleDegrees: Float) {
-    rotate(angleDegrees, center) { drawLine(Color(0xFFB91C1C), center, Offset(center.x, center.y - radius * 0.75f), 6.dp.toPx(), StrokeCap.Round) }
-    drawCircle(Color(0xFFFBBF24), 10.dp.toPx(), center)
-}
-
-@Composable
-private fun FastingTachometerGauge(elapsedHours: Double, targetHours: Int, startEpochMs: Long?, elapsedMs: Long, currentStage: FastingStageInfo, palette: CockpitPalette, bodyFontFamily: FontFamily) {
-    val maxScaleHours = if (targetHours > 24 || elapsedHours > 24.0) max(24.0, targetHours.toDouble()) else 24.0
-    val angle = 225f + ((elapsedHours.coerceIn(0.0, maxScaleHours) / maxScaleHours).toFloat() * 270f)
-    val endMs = remember(startEpochMs, targetHours) { computePlannedEndEpochMs(startEpochMs, targetHours) }
-    val remainingMs = max(0L, targetHours * 3_600_000L - elapsedMs)
-    val pct = ((elapsedHours / targetHours.coerceAtLeast(1)) * 100.0).roundToInt().coerceIn(0, 999)
+private fun DrawScope.drawCompassFastingNeedle(center: Offset, radius: Float, angleDegrees: Float) { rotate(angleDegrees, center) { drawLine(Color(0xFFB91C1C), center, Offset(center.x, center.y - radius * 0.75f), 6.dp.toPx(), StrokeCap.Round) }; drawCircle(Color(0xFFFBBF24), 10.dp.toPx(), center) }
+@Composable private fun FastingTachometerGauge(elapsedHours: Double, targetHours: Int, startEpochMs: Long?, elapsedMs: Long, currentStage: FastingStageInfo, palette: CockpitPalette, bodyFontFamily: FontFamily) {
+    val maxScaleHours = if (targetHours > 24 || elapsedHours > 24.0) max(24.0, targetHours.toDouble()) else 24.0; val angle = 225f + ((elapsedHours.coerceIn(0.0, maxScaleHours) / maxScaleHours).toFloat() * 270f)
+    val endMs = remember(startEpochMs, targetHours) { computePlannedEndEpochMs(startEpochMs, targetHours) }; val remainingMs = max(0L, targetHours * 3_600_000L - elapsedMs); val pct = ((elapsedHours / targetHours.coerceAtLeast(1)) * 100.0).roundToInt().coerceIn(0, 999)
     StyledSurfaceCard(modifier = Modifier.fillMaxWidth(), border = BorderStroke(1.5.dp, palette.borderColor), solidColor = palette.subCardBg, gradient = palette.subCardGradient) {
         Column(modifier = Modifier.padding(12.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Box(modifier = Modifier.fillMaxWidth().height(230.dp)) {
-                Canvas(modifier = Modifier.fillMaxSize()) {
-                    val r = min(size.width, size.height) * 0.45f
-                    drawFastingDialFaceCanvas(center, r, 225f, 270f, maxScaleHours, endMs?.let(::formatEpochHourMinute) ?: "--:--", endMs?.let(::formatEpochShortDayDate).orEmpty(), "${targetHours}h")
-                    drawCompassFastingNeedle(center, r, angle)
-                }
-            }
+            Box(modifier = Modifier.fillMaxWidth().height(230.dp)) { Canvas(modifier = Modifier.fillMaxSize()) { val r = min(size.width, size.height) * 0.45f; drawFastingDialFaceCanvas(center, r, 225f, 270f, maxScaleHours, endMs?.let(::formatEpochHourMinute) ?: "--:--", endMs?.let(::formatEpochShortDayDate).orEmpty(), "${targetHours}h"); drawCompassFastingNeedle(center, r, angle) } }
             Text("${formatDurationHoursMinutes(elapsedMs)} / ${targetHours}h ($pct%) • Reste ${formatDurationHoursMinutes(remainingMs)}", style = MaterialTheme.typography.bodyMedium, fontFamily = bodyFontFamily, fontWeight = FontWeight.ExtraBold, color = palette.textPrimary)
             Text("Début : ${startEpochMs?.let(::formatEpochDateTimeFr) ?: "—"}  •  Fin : ${endMs?.let(::formatEpochDateTimeFr) ?: "—"}", style = MaterialTheme.typography.labelSmall, fontFamily = bodyFontFamily, color = palette.textSecondary)
             if (elapsedMs > 0L) Text("${currentStage.title} — ${currentStage.subtitle}", style = MaterialTheme.typography.bodySmall, fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = currentStage.accentColor)
         }
     }
 }
-
 @OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun IntermittentFastingPage(palette: CockpitPalette, titleFontFamily: FontFamily, bodyFontFamily: FontFamily, playClick: () -> Unit, onOpenCalendar: () -> Unit, modifier: Modifier = Modifier) {
-    val context = LocalContext.current
-    var fastingState by remember(context) { mutableStateOf(loadFastingState(context)) }
-    var nowEpochMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+@Composable private fun IntermittentFastingPage(palette: CockpitPalette, titleFontFamily: FontFamily, bodyFontFamily: FontFamily, playClick: () -> Unit, onOpenCalendar: () -> Unit, modifier: Modifier = Modifier) {
+    val context = LocalContext.current; var fastingState by remember(context) { mutableStateOf(loadFastingState(context)) }; var nowEpochMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(context, fastingState.isRunning, fastingState.startEpochMs, fastingState.lastEndEpochMs) { syncFastingStateToWidgetStorage(context, fastingState) }
     LaunchedEffect(fastingState.isRunning) { while (true) { nowEpochMs = System.currentTimeMillis(); delay(if (fastingState.isRunning) 1_000L else 15_000L) } }
     val startMs = fastingState.startEpochMs; val endMs = fastingState.lastEndEpochMs
     val elapsedMs = when { fastingState.isRunning && startMs != null -> max(0L, nowEpochMs - startMs); startMs != null && endMs != null -> max(0L, endMs - startMs); else -> 0L }
-    val elapsedH = elapsedMs / 3_600_000.0
-    val stage = FASTING_STAGES.lastOrNull { elapsedH >= it.startHours } ?: FASTING_STAGES.first()
-    val weekCells = remember(fastingState, nowEpochMs) { computeAlignedWeekDayCells(fastingState, nowEpochMs) }
-    val weekTotalMs = weekCells.sumOf { it.durationMs }
-    val avgMs = weekCells.filter { it.durationMs > 0L }.let { if (it.isEmpty()) 0L else weekTotalMs / it.size }
+    val elapsedH = elapsedMs / 3_600_000.0; val stage = FASTING_STAGES.lastOrNull { elapsedH >= it.startHours } ?: FASTING_STAGES.first()
+    val weekCells = remember(fastingState, nowEpochMs) { computeAlignedWeekDayCells(fastingState, nowEpochMs) }; val weekTotalMs = weekCells.sumOf { it.durationMs }; val avgMs = weekCells.filter { it.durationMs > 0L }.let { if (it.isEmpty()) 0L else weekTotalMs / it.size }
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         StyledSurfaceCard(modifier = Modifier.fillMaxWidth(), border = BorderStroke(1.5.dp, palette.borderColor), solidColor = palette.cardBg, gradient = palette.cardGradient) {
             Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     SectionBadgePill("SUIVI JEÛNE INTERMITTENT", palette.accentGreen, titleFontFamily, Icons.Rounded.Favorite)
-                    Box(modifier = Modifier.clip(RoundedCornerShape(50)).background(Color(0xFFFBBF24)).clickable { playClick(); onOpenCalendar() }.padding(horizontal = 10.dp, vertical = 4.dp)) {
-                        Text("Calendrier", style = MaterialTheme.typography.labelSmall, fontFamily = bodyFontFamily, fontWeight = FontWeight.ExtraBold, color = Color(0xFF141414))
-                    }
+                    Box(modifier = Modifier.clip(RoundedCornerShape(50)).background(Color(0xFFFBBF24)).clickable { playClick(); onOpenCalendar() }.padding(horizontal = 10.dp, vertical = 4.dp)) { Text("Calendrier", style = MaterialTheme.typography.labelSmall, fontFamily = bodyFontFamily, fontWeight = FontWeight.ExtraBold, color = Color(0xFF141414)) }
                 }
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf(14, 16, 18, 20, 24, 48, 72).forEach { h ->
-                        Box(modifier = Modifier.clip(RoundedCornerShape(50)).background(if (fastingState.targetHours == h) Color(0xFFFBBF24) else palette.subCardBg).clickable { playClick(); fastingState = fastingState.copy(targetHours = h).also { saveFastingState(context, it) } }.padding(horizontal = 12.dp, vertical = 6.dp)) {
-                            Text("${h}h", style = MaterialTheme.typography.labelSmall, fontFamily = bodyFontFamily, fontWeight = FontWeight.ExtraBold, color = palette.textPrimary)
-                        }
-                    }
+                    listOf(14, 16, 18, 20, 24, 48, 72).forEach { h -> Box(modifier = Modifier.clip(RoundedCornerShape(50)).background(if (fastingState.targetHours == h) Color(0xFFFBBF24) else palette.subCardBg).clickable { playClick(); fastingState = fastingState.copy(targetHours = h).also { saveFastingState(context, it) } }.padding(horizontal = 12.dp, vertical = 6.dp)) { Text("${h}h", style = MaterialTheme.typography.labelSmall, fontFamily = bodyFontFamily, fontWeight = FontWeight.ExtraBold, color = palette.textPrimary) } }
                 }
                 FastingTachometerGauge(elapsedH, fastingState.targetHours, fastingState.startEpochMs, elapsedMs, stage, palette, bodyFontFamily)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = { playClick(); val now = System.currentTimeMillis(); fastingState = fastingState.copy(isRunning = true, startEpochMs = now).also { saveFastingState(context, it) }; FastingForegroundService.startFasting(context, now) }, shape = RoundedCornerShape(50), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFBBF24), contentColor = Color(0xFF141414)), modifier = Modifier.weight(1f)) { Text("Démarrer", fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold) }
-                    Button(onClick = { playClick(); val now = System.currentTimeMillis(); val s = fastingState.startEpochMs ?: now; val e = max(now, s); fastingState = fastingState.copy(isRunning = false, startEpochMs = s, lastEndEpochMs = e, history = (listOf(FastingSessionRecord(s, e)) + fastingState.history).take(15)).also { saveFastingState(context, it) }; FastingStorage(context).recordCompletedSession(s, e); FastingForegroundService.stopFasting(context) }, shape = RoundedCornerShape(50), colors = ButtonDefaults.buttonColors(containerColor = palette.accentRed, contentColor = Color.White), modifier = Modifier.weight(1f)) { Text("Terminé", fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold) }
+                    Button(onClick = { playClick(); val now = System.currentTimeMillis(); fastingState = fastingState.copy(isRunning = true, startEpochMs = now).also { saveFastingState(context, it) }; FastingForegroundService.startFasting(context, now) }, shape = RoundedCornerShape(50), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFBBF24), contentColor = Color(0xFF141414)), modifier = Modifier.weight(1f)) { Text("Démarrer", fontWeight = FontWeight.Bold) }
+                    Button(onClick = { playClick(); val now = System.currentTimeMillis(); val s = fastingState.startEpochMs ?: now; val e = max(now, s); fastingState = fastingState.copy(isRunning = false, startEpochMs = s, lastEndEpochMs = e, history = (listOf(FastingSessionRecord(s, e)) + fastingState.history).take(15)).also { saveFastingState(context, it) }; FastingStorage(context).recordCompletedSession(s, e); FastingForegroundService.stopFasting(context) }, shape = RoundedCornerShape(50), colors = ButtonDefaults.buttonColors(containerColor = palette.accentRed, contentColor = Color.White), modifier = Modifier.weight(1f)) { Text("Terminé", fontWeight = FontWeight.Bold) }
                 }
                 WeekFastingTable(weekCells, avgMs, palette, bodyFontFamily)
             }
         }
     }
 }
-
 @Composable private fun WeekFastingTable(cells: List<WeekDayFastingCell>, avgMs: Long, palette: CockpitPalette, bodyFontFamily: FontFamily) {
     Column(modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(palette.deepSubCardBg).padding(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-            cells.forEach { Box(contentAlignment = Alignment.Center, modifier = Modifier.weight(1f).background(Color(0xFFFBBF24), RoundedCornerShape(6.dp)).padding(vertical = 4.dp)) { Text(it.shortLetter, fontFamily = bodyFontFamily, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, color = Color(0xFF141414)) } }
-            Box(contentAlignment = Alignment.Center, modifier = Modifier.weight(1f).background(palette.accentRed, RoundedCornerShape(6.dp)).padding(vertical = 4.dp)) { Text("MOY", fontFamily = bodyFontFamily, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, color = Color.White) }
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-            cells.forEach { Box(contentAlignment = Alignment.Center, modifier = Modifier.weight(1f).padding(vertical = 4.dp)) { Text(if (it.durationMs > 0L) formatDurationHoursMinutes(it.durationMs) else "-", fontFamily = bodyFontFamily, fontSize = 9.sp, color = palette.textPrimary) } }
-            Box(contentAlignment = Alignment.Center, modifier = Modifier.weight(1f).padding(vertical = 4.dp)) { Text(if (avgMs > 0L) formatDurationHoursMinutes(avgMs) else "-", fontFamily = bodyFontFamily, fontSize = 9.sp, color = palette.accentGreen) }
-        }
+        Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) { cells.forEach { Box(contentAlignment = Alignment.Center, modifier = Modifier.weight(1f).background(Color(0xFFFBBF24), RoundedCornerShape(6.dp)).padding(vertical = 4.dp)) { Text(it.shortLetter, fontFamily = bodyFontFamily, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, color = Color(0xFF141414)) } }; Box(contentAlignment = Alignment.Center, modifier = Modifier.weight(1f).background(palette.accentRed, RoundedCornerShape(6.dp)).padding(vertical = 4.dp)) { Text("MOY", fontFamily = bodyFontFamily, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, color = Color.White) } }
+        Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) { cells.forEach { Box(contentAlignment = Alignment.Center, modifier = Modifier.weight(1f).padding(vertical = 4.dp)) { Text(if (it.durationMs > 0L) formatDurationHoursMinutes(it.durationMs) else "-", fontFamily = bodyFontFamily, fontSize = 9.sp, color = palette.textPrimary) } }; Box(contentAlignment = Alignment.Center, modifier = Modifier.weight(1f).padding(vertical = 4.dp)) { Text(if (avgMs > 0L) formatDurationHoursMinutes(avgMs) else "-", fontFamily = bodyFontFamily, fontSize = 9.sp, color = palette.accentGreen) } }
     }
 }
 
@@ -1465,18 +1396,12 @@ private suspend fun fetchGarminTracesFromGitHub(context: Context): Map<String, D
 private fun lonToWorldX(lon: Double, zoom: Int): Double = ((lon + 180.0) / 360.0) * 2.0.pow(zoom) * 256.0
 private fun latToWorldY(lat: Double, zoom: Int): Double { val r = Math.toRadians(lat.coerceIn(-85.05112878, 85.05112878)); return ((1.0 - ln(tan(r) + (1.0 / cos(r))) / Math.PI) / 2.0) * 2.0.pow(zoom) * 256.0 }
 private suspend fun fetchMapOverlayForTrace(points: List<TracePoint>, viewWidthPx: Float = 900f, viewHeightPx: Float = 520f): MapOverlayBundle? = withContext(Dispatchers.IO) { if (points.size < 2) return@withContext null; val minLat = points.minOf { it.lat }; val maxLat = points.maxOf { it.lat }; val minLon = points.minOf { it.lon }; val maxLon = points.maxOf { it.lon }; var chosenZoom = 14; for (z in 16 downTo 10) if (max(lonToWorldX(maxLon, z) - lonToWorldX(minLon, z), 64.0) <= 420.0 && max(latToWorldY(minLat, z) - latToWorldY(maxLat, z), 64.0) <= 280.0) { chosenZoom = z; break }; val centerX = (lonToWorldX(minLon, chosenZoom) + lonToWorldX(maxLon, chosenZoom)) * 0.5; val centerY = (latToWorldY(maxLat, chosenZoom) + latToWorldY(minLat, chosenZoom)) * 0.5; val fitScale = min((max(viewWidthPx, 200f) * 0.80) / max(lonToWorldX(maxLon, chosenZoom) - lonToWorldX(minLon, chosenZoom), 32.0), (max(viewHeightPx, 160f) * 0.80) / max(latToWorldY(minLat, chosenZoom) - latToWorldY(maxLat, chosenZoom), 32.0)).coerceAtLeast(0.05); val visibleWorldW = max(viewWidthPx, 200f) / fitScale; val visibleWorldH = max(viewHeightPx, 160f) / fitScale; val originX = centerX - visibleWorldW * 0.5; val originY = centerY - visibleWorldH * 0.5; val maxTileIdx = (2.0.pow(chosenZoom).toInt() - 1).coerceAtLeast(0); val txStart = ((originX / 256.0).toInt() - 1).coerceIn(0, maxTileIdx); val txEnd = (((originX + visibleWorldW) / 256.0).toInt() + 1).coerceIn(0, maxTileIdx); val tyStart = ((originY / 256.0).toInt() - 1).coerceIn(0, maxTileIdx); val tyEnd = (((originY + visibleWorldH) / 256.0).toInt() + 1).coerceIn(0, maxTileIdx); if ((txEnd - txStart + 1) * (tyEnd - tyStart + 1) > 25) return@withContext null; val tiles = buildList { for (ty in tyStart..tyEnd) for (tx in txStart..txEnd) runCatching { val conn = (URL("https://tile.openstreetmap.org/$chosenZoom/$tx/$ty.png").openConnection() as HttpURLConnection).apply { requestMethod = "GET"; connectTimeout = 6000; readTimeout = 8000; setRequestProperty("User-Agent", "CockpitGarminApp/1.0 (Android)") }; val bytes = conn.inputStream.use { it.readBytes() }; conn.disconnect(); BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.let { add(LoadedMapTile(tx, ty, it.asImageBitmap())) } } }; MapOverlayBundle(chosenZoom, originX, originY, visibleWorldW, visibleWorldH, tiles) }
-
 @Composable private fun TraceMapCard(trace: DisciplineTraceData, routeColor: Color, palette: CockpitPalette, bodyFontFamily: FontFamily, mapHeight: Dp = 215.dp, modifier: Modifier = Modifier) {
-    val sig = remember(trace) { "${trace.activityId}|${trace.startTimeLocal}|${trace.points.size}" }
-    var mapBundle by remember(sig) { mutableStateOf<MapOverlayBundle?>(null) }
-    var boxSizePx by remember { mutableStateOf(IntSize(900, 520)) }
+    val sig = remember(trace) { "${trace.activityId}|${trace.startTimeLocal}|${trace.points.size}" }; var mapBundle by remember(sig) { mutableStateOf<MapOverlayBundle?>(null) }; var boxSizePx by remember { mutableStateOf(IntSize(900, 520)) }
     LaunchedEffect(sig) { mapBundle = fetchMapOverlayForTrace(trace.points, boxSizePx.width.toFloat(), boxSizePx.height.toFloat()) }
     StyledSurfaceCard(modifier = modifier.fillMaxWidth(), border = BorderStroke(1.5.dp, palette.borderColor), solidColor = palette.deepSubCardBg, gradient = palette.deepSubCardGradient) {
         Column(modifier = Modifier.fillMaxSize().padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Text(trace.name.ifBlank { "Trace du parcours" }, style = MaterialTheme.typography.labelSmall, fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = palette.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                Box(modifier = Modifier.clip(RoundedCornerShape(50)).background(Color(0xFFFBBF24)).padding(horizontal = 8.dp, vertical = 2.dp)) { Text("${trace.points.size} pts", style = MaterialTheme.typography.labelSmall, fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = Color(0xFF141414)) }
-            }
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) { Text(trace.name.ifBlank { "Trace du parcours" }, style = MaterialTheme.typography.labelSmall, fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = palette.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f)); Box(modifier = Modifier.clip(RoundedCornerShape(50)).background(Color(0xFFFBBF24)).padding(horizontal = 8.dp, vertical = 2.dp)) { Text("${trace.points.size} pts", style = MaterialTheme.typography.labelSmall, fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = Color(0xFF141414)) } }
             BoxWithConstraints(modifier = Modifier.fillMaxWidth().height(mapHeight).clip(RoundedCornerShape(14.dp)).background(Color(0xFF18262E))) {
                 val density = LocalDensity.current; val wPx = with(density) { maxWidth.roundToPx() }; val hPx = with(density) { maxHeight.roundToPx() }
                 LaunchedEffect(wPx, hPx) { if (wPx > 0 && hPx > 0) boxSizePx = IntSize(wPx, hPx) }
@@ -1488,104 +1413,29 @@ private suspend fun fetchMapOverlayForTrace(points: List<TracePoint>, viewWidthP
                         val scale = min((size.width * 0.80f) / max((worldPts.maxOf { it.first } - worldPts.minOf { it.first }).toFloat(), 32f), (size.height * 0.80f) / max((worldPts.maxOf { it.second } - worldPts.minOf { it.second }).toFloat(), 32f)).coerceAtLeast(0.05f)
                         fun toCanvas(wx: Double, wy: Double) = Offset(size.width * 0.5f + (wx.toFloat() - midX) * scale, size.height * 0.5f + (wy.toFloat() - midY) * scale)
                         bundle.tiles.forEach { t -> val tl = toCanvas(t.tx * 256.0, t.ty * 256.0); val br = toCanvas((t.tx + 1) * 256.0, (t.ty + 1) * 256.0); drawImage(t.bitmap, dstOffset = IntOffset(tl.x.roundToInt(), tl.y.roundToInt()), dstSize = IntSize(max(1, (br.x - tl.x).roundToInt()), max(1, (br.y - tl.y).roundToInt())), filterQuality = FilterQuality.High) }
-                        val pts = worldPts.map { toCanvas(it.first, it.second) }
-                        val path = Path().apply { moveTo(pts.first().x, pts.first().y); for (i in 1 until pts.size) lineTo(pts[i].x, pts[i].y) }
-                        drawPath(path, Color.White.copy(alpha = 0.85f), style = Stroke(11f, cap = StrokeCap.Round, join = StrokeJoin.Round))
-                        drawPath(path, routeColor, style = Stroke(6.5f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+                        val pts = worldPts.map { toCanvas(it.first, it.second) }; val path = Path().apply { moveTo(pts.first().x, pts.first().y); for (i in 1 until pts.size) lineTo(pts[i].x, pts[i].y) }
+                        drawPath(path, Color.White.copy(alpha = 0.85f), style = Stroke(11f, cap = StrokeCap.Round, join = StrokeJoin.Round)); drawPath(path, routeColor, style = Stroke(6.5f, cap = StrokeCap.Round, join = StrokeJoin.Round))
                     }
                 }
             }
         }
     }
 }
-
 private fun disciplineIcon(key: String, title: String): ImageVector { val norm = "${key.lowercase(Locale.FRANCE)} ${title.lowercase(Locale.FRANCE)}"; return when { norm.contains("run") || norm.contains("course") -> Icons.Rounded.PlayArrow; norm.contains("bike") || norm.contains("velo") || norm.contains("vélo") -> Icons.Rounded.Refresh; norm.contains("yoga") -> Icons.Rounded.Favorite; norm.contains("strength") || norm.contains("muscu") -> Icons.Rounded.Star; norm.contains("hike") || norm.contains("rando") -> Icons.Rounded.CheckCircle; else -> Icons.Rounded.PlayArrow } }
 @DrawableRes private fun resolveHeaderLogoRes(context: Context): Int = listOf("ic_cockpit_logo", "cockpit_logo", "illu_course", "illu_rando").firstNotNullOfOrNull { context.resources.getIdentifier(it, "drawable", context.packageName).takeIf { id -> id != 0 } } ?: 0
 @DrawableRes private fun resolveDisciplineIllustrationRes(context: Context, key: String, title: String): Int { val norm = "${key.lowercase(Locale.FRANCE)} ${title.lowercase(Locale.FRANCE)}"; val candidates = when { norm.contains("run") || norm.contains("course") -> listOf("illu_course", "illu_run", "course", "ic_course"); norm.contains("bike") || norm.contains("velo") || norm.contains("vélo") -> listOf("illu_velo", "illu_bike", "velo", "ic_velo"); norm.contains("yoga") -> listOf("illu_yoga", "yoga", "ic_yoga"); norm.contains("strength") || norm.contains("muscu") -> listOf("illu_muscu", "illu_strength", "muscu", "ic_muscu"); norm.contains("hike") || norm.contains("rando") -> listOf("illu_rando", "illu_hike", "rando", "ic_rando"); else -> listOf("illu_course", "illu_velo", "illu_yoga", "illu_muscu", "illu_rando") }; return candidates.firstNotNullOfOrNull { context.resources.getIdentifier(it, "drawable", context.packageName).takeIf { id -> id != 0 } } ?: 0 }
 private fun orderedDisciplines(disciplines: List<DisciplineSummary>): List<DisciplineSummary> = disciplines.sortedBy { d -> val norm = "${d.key.lowercase(Locale.FRANCE)} ${d.title.lowercase(Locale.FRANCE)}"; when { norm.contains("run") || norm.contains("course") -> 0; norm.contains("bike") || norm.contains("velo") || norm.contains("vélo") -> 1; norm.contains("yoga") -> 2; norm.contains("strength") || norm.contains("muscu") -> 3; norm.contains("hike") || norm.contains("rando") -> 4; else -> 5 } }
-
-@Composable private fun HeaderAppAvatar(palette: CockpitPalette, onClick: (() -> Unit)? = null, modifier: Modifier = Modifier) {
-    val context = LocalContext.current; val resId = remember { resolveHeaderLogoRes(context) }; val mod = if (onClick != null) modifier.clickable(onClick = onClick) else modifier
-    if (resId != 0) Image(painterResource(resId), "Ouvrir le menu latéral Cockpit", contentScale = ContentScale.Crop, modifier = mod.size(46.dp).clip(CircleShape))
-    else StyledSurfaceCard(modifier = mod.size(46.dp), shape = CircleShape, border = BorderStroke(1.5.dp, Color(0xFFFBBF24)), solidColor = palette.subCardBg, gradient = null) { Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) { Icon(Icons.Rounded.Favorite, null, tint = palette.accentRed) } }
-}
-
-@Composable private fun DisciplineCircleBadge(key: String, title: String, palette: CockpitPalette, modifier: Modifier = Modifier) {
-    val context = LocalContext.current; val resId = remember(key, title) { resolveDisciplineIllustrationRes(context, key, title) }
-    if (resId != 0) Image(painterResource(resId), title, contentScale = ContentScale.Crop, modifier = modifier.size(54.dp).clip(CircleShape))
-    else StyledSurfaceCard(modifier = modifier.size(54.dp), shape = CircleShape, border = BorderStroke(1.5.dp, Color(0xFFFBBF24)), solidColor = palette.subCardBg, gradient = null) { Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) { Icon(disciplineIcon(key, title), null, tint = palette.accentRed) } }
-}
-
-@Composable private fun rememberLocalPhotoBitmap(photoPath: String?, extraRotationDeg: Int = 0): ImageBitmap? {
-    val normalizedExtra = ((extraRotationDeg % 360) + 360) % 360
-    return remember(photoPath, normalizedExtra) {
-        if (photoPath.isNullOrBlank()) return@remember null
-        runCatching {
-            val file = File(photoPath); if (!file.exists() || file.length() <= 0L) return@remember null
-            val raw = BitmapFactory.decodeFile(file.absolutePath, BitmapFactory.Options().apply { inSampleSize = 2 }) ?: return@remember null
-            if (normalizedExtra != 0) Bitmap.createBitmap(raw, 0, 0, raw.width, raw.height, Matrix().apply { postRotate(normalizedExtra.toFloat()) }, true).also { if (it != raw) raw.recycle() } else raw
-        }.getOrNull()?.asImageBitmap()
-    }
-}
-
-@Composable private fun RacePhotoSelectorCard(title: String, photoPath: String?, filePrefix: String, palette: CockpitPalette, titleFontFamily: FontFamily, bodyFontFamily: FontFamily, onPhotoSelected: (String) -> Unit, onRemovePhoto: () -> Unit, modifier: Modifier = Modifier, extraRotationDeg: Int = 0, onRotatePhoto: (() -> Unit)? = null) {
-    val context = LocalContext.current; val playClick = rememberCustomClickSound("clic_cockpit")
-    var pendingCameraUri by remember { mutableStateOf<Uri?>(null) }
-    val pickFileLauncher = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri -> uri?.let { saveRacePhotoToInternalStorage(context, it, filePrefix)?.let(onPhotoSelected) } }
-    val takePhotoLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok -> if (ok) pendingCameraUri?.let { saveRacePhotoToInternalStorage(context, it, filePrefix)?.let(onPhotoSelected) }; pendingCameraUri = null }
-    StyledSurfaceCard(modifier = modifier.fillMaxWidth(), border = BorderStroke(1.5.dp, palette.borderColor), solidColor = palette.subCardBg, gradient = palette.subCardGradient) {
-        Column(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                SectionBadgePill(title.uppercase(Locale.FRANCE), palette.accentRed, titleFontFamily)
-                Row {
-                    if (!photoPath.isNullOrBlank() && onRotatePhoto != null) TextButton(onClick = { playClick(); onRotatePhoto() }) { Text("↻ 90°", color = palette.accentRed, fontFamily = bodyFontFamily) }
-                    if (!photoPath.isNullOrBlank()) TextButton(onClick = { playClick(); onRemovePhoto() }) { Text("Retirer", color = palette.textMuted, fontFamily = bodyFontFamily) }
-                }
-            }
-            if (!photoPath.isNullOrBlank()) AsyncImage(File(photoPath), title, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxWidth().height(200.dp).rotate(extraRotationDeg.toFloat()).clip(RoundedCornerShape(12.dp)).background(palette.deepSubCardBg))
-            else Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxWidth().height(104.dp).clip(RoundedCornerShape(12.dp)).background(palette.deepSubCardBg)) { Text("Aucune photo enregistrée", fontFamily = bodyFontFamily, color = palette.textMuted) }
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Button(onClick = { playClick(); val tempFile = File.createTempFile("${filePrefix}_cam_", ".jpg", context.cacheDir); val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", tempFile); pendingCameraUri = uri; takePhotoLauncher.launch(uri) }, shape = RoundedCornerShape(50), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFBBF24), contentColor = Color(0xFF141414)), modifier = Modifier.weight(1f)) { Text("Appareil photo", fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold) }
-                OutlinedButton(onClick = { playClick(); pickFileLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }, shape = RoundedCornerShape(50), modifier = Modifier.weight(1f)) { Text("Choisir un fichier", fontFamily = bodyFontFamily, color = palette.textPrimary) }
-            }
-        }
-    }
-}
-
+@Composable private fun HeaderAppAvatar(palette: CockpitPalette, onClick: (() -> Unit)? = null, modifier: Modifier = Modifier) { val context = LocalContext.current; val resId = remember { resolveHeaderLogoRes(context) }; val mod = if (onClick != null) modifier.clickable(onClick = onClick) else modifier; if (resId != 0) Image(painterResource(resId), "Ouvrir le menu latéral Cockpit", contentScale = ContentScale.Crop, modifier = mod.size(46.dp).clip(CircleShape)) else StyledSurfaceCard(modifier = mod.size(46.dp), shape = CircleShape, border = BorderStroke(1.5.dp, Color(0xFFFBBF24)), solidColor = palette.subCardBg, gradient = null) { Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) { Icon(Icons.Rounded.Favorite, null, tint = palette.accentRed) } } }
+@Composable private fun DisciplineCircleBadge(key: String, title: String, palette: CockpitPalette, modifier: Modifier = Modifier) { val context = LocalContext.current; val resId = remember(key, title) { resolveDisciplineIllustrationRes(context, key, title) }; if (resId != 0) Image(painterResource(resId), title, contentScale = ContentScale.Crop, modifier = modifier.size(54.dp).clip(CircleShape)) else StyledSurfaceCard(modifier = modifier.size(54.dp), shape = CircleShape, border = BorderStroke(1.5.dp, Color(0xFFFBBF24)), solidColor = palette.subCardBg, gradient = null) { Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) { Icon(disciplineIcon(key, title), null, tint = palette.accentRed) } } }
+@Composable private fun rememberLocalPhotoBitmap(photoPath: String?, extraRotationDeg: Int = 0): ImageBitmap? { val normalizedExtra = ((extraRotationDeg % 360) + 360) % 360; return remember(photoPath, normalizedExtra) { if (photoPath.isNullOrBlank()) return@remember null; runCatching { val file = File(photoPath); if (!file.exists() || file.length() <= 0L) return@remember null; val raw = BitmapFactory.decodeFile(file.absolutePath, BitmapFactory.Options().apply { inSampleSize = 2 }) ?: return@remember null; if (normalizedExtra != 0) Bitmap.createBitmap(raw, 0, 0, raw.width, raw.height, Matrix().apply { postRotate(normalizedExtra.toFloat()) }, true).also { if (it != raw) raw.recycle() } else raw }.getOrNull()?.asImageBitmap() } }
+@Composable private fun RacePhotoSelectorCard(title: String, photoPath: String?, filePrefix: String, palette: CockpitPalette, titleFontFamily: FontFamily, bodyFontFamily: FontFamily, onPhotoSelected: (String) -> Unit, onRemovePhoto: () -> Unit, modifier: Modifier = Modifier, extraRotationDeg: Int = 0, onRotatePhoto: (() -> Unit)? = null) { val context = LocalContext.current; val playClick = rememberCustomClickSound("clic_cockpit"); var pendingCameraUri by remember { mutableStateOf<Uri?>(null) }; val pickFileLauncher = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri -> uri?.let { saveRacePhotoToInternalStorage(context, it, filePrefix)?.let(onPhotoSelected) } }; val takePhotoLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok -> if (ok) pendingCameraUri?.let { saveRacePhotoToInternalStorage(context, it, filePrefix)?.let(onPhotoSelected) }; pendingCameraUri = null }; StyledSurfaceCard(modifier = modifier.fillMaxWidth(), border = BorderStroke(1.5.dp, palette.borderColor), solidColor = palette.subCardBg, gradient = palette.subCardGradient) { Column(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) { Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) { SectionBadgePill(title.uppercase(Locale.FRANCE), palette.accentRed, titleFontFamily); Row { if (!photoPath.isNullOrBlank() && onRotatePhoto != null) TextButton(onClick = { playClick(); onRotatePhoto() }) { Text("↻ 90°", color = palette.accentRed) }; if (!photoPath.isNullOrBlank()) TextButton(onClick = { playClick(); onRemovePhoto() }) { Text("Retirer", color = palette.textMuted) } } }; if (!photoPath.isNullOrBlank()) AsyncImage(File(photoPath), title, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxWidth().height(200.dp).rotate(extraRotationDeg.toFloat()).clip(RoundedCornerShape(12.dp)).background(palette.deepSubCardBg)) else Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxWidth().height(104.dp).clip(RoundedCornerShape(12.dp)).background(palette.deepSubCardBg)) { Text("Aucune photo enregistrée", color = palette.textMuted) }; Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) { Button(onClick = { playClick(); val tempFile = File.createTempFile("${filePrefix}_cam_", ".jpg", context.cacheDir); val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", tempFile); pendingCameraUri = uri; takePhotoLauncher.launch(uri) }, shape = RoundedCornerShape(50), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFBBF24), contentColor = Color(0xFF141414)), modifier = Modifier.weight(1f)) { Text("Appareil photo", fontWeight = FontWeight.Bold) }; OutlinedButton(onClick = { playClick(); pickFileLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }, shape = RoundedCornerShape(50), modifier = Modifier.weight(1f)) { Text("Choisir un fichier", color = palette.textPrimary) } } } } }
 @Composable private fun OfficialRaceDetailEditor(race: OfficialRace, palette: CockpitPalette, titleFontFamily: FontFamily, bodyFontFamily: FontFamily, onSaveRace: (OfficialRace) -> Unit, onMedalRotationChanged: ((Int) -> Unit)? = null, modifier: Modifier = Modifier) {
     val context = LocalContext.current; val playClick = rememberCustomClickSound("clic_cockpit")
-    var name by remember(race.id) { mutableStateOf(race.name) }; var dateLabel by remember(race.id) { mutableStateOf(race.dateLabel) }
-    var bibNumber by remember(race.id) { mutableStateOf(race.bibNumber) }; var categoryRank by remember(race.id) { mutableStateOf(race.categoryRank) }
-    var distanceLabel by remember(race.id) { mutableStateOf(race.distanceLabel) }; var location by remember(race.id) { mutableStateOf(race.location) }
-    var targetTime by remember(race.id) { mutableStateOf(race.targetTime) }; var notes by remember(race.id) { mutableStateOf(race.notes) }
-    var bibPhotoPath by remember(race.id) { mutableStateOf(race.bibPhotoPath) }; var medalPhotoPath by remember(race.id) { mutableStateOf(race.medalPhotoPath) }
-    var medalRotationDeg by remember(race.id) { mutableIntStateOf(getMedalRotationDeg(context, race.id)) }
-    var medalCropShape by remember(race.id) { mutableStateOf(getMedalCropShape(context, race.id)) }
+    var name by remember(race.id) { mutableStateOf(race.name) }; var dateLabel by remember(race.id) { mutableStateOf(race.dateLabel) }; var bibNumber by remember(race.id) { mutableStateOf(race.bibNumber) }; var categoryRank by remember(race.id) { mutableStateOf(race.categoryRank) }; var distanceLabel by remember(race.id) { mutableStateOf(race.distanceLabel) }; var location by remember(race.id) { mutableStateOf(race.location) }; var targetTime by remember(race.id) { mutableStateOf(race.targetTime) }; var notes by remember(race.id) { mutableStateOf(race.notes) }; var bibPhotoPath by remember(race.id) { mutableStateOf(race.bibPhotoPath) }; var medalPhotoPath by remember(race.id) { mutableStateOf(race.medalPhotoPath) }; var medalRotationDeg by remember(race.id) { mutableIntStateOf(getMedalRotationDeg(context, race.id)) }; var medalCropShape by remember(race.id) { mutableStateOf(getMedalCropShape(context, race.id)) }
     fun buildUpdated(newBib: String? = bibPhotoPath, newMedal: String? = medalPhotoPath) = race.copy(name = name.trim(), dateLabel = dateLabel.trim(), bibNumber = bibNumber.trim(), categoryRank = categoryRank.trim(), distanceLabel = distanceLabel.trim(), location = location.trim(), targetTime = targetTime.trim(), notes = notes.trim(), bibPhotoPath = newBib, medalPhotoPath = newMedal)
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        StyledSurfaceCard(modifier = Modifier.fillMaxWidth(), border = BorderStroke(1.5.dp, palette.borderColor), solidColor = palette.cardBg, gradient = palette.cardGradient) {
-            Column(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                SectionBadgePill("DOSSARD & INFOS", palette.accentRed, titleFontFamily)
-                OutlinedTextField(name, { name = it }, singleLine = true, label = { Text("Nom de la course") }, modifier = Modifier.fillMaxWidth())
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    OutlinedTextField(bibNumber, { bibNumber = it }, singleLine = true, label = { Text("N° dossard") }, modifier = Modifier.weight(1f))
-                    OutlinedTextField(categoryRank, { categoryRank = it }, singleLine = true, label = { Text("Place cat.") }, modifier = Modifier.weight(1f))
-                }
-                OutlinedTextField(dateLabel, { dateLabel = it }, singleLine = true, label = { Text("Date") }, modifier = Modifier.fillMaxWidth())
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    OutlinedTextField(distanceLabel, { distanceLabel = it }, singleLine = true, label = { Text("Distance") }, modifier = Modifier.weight(1f))
-                    OutlinedTextField(targetTime, { targetTime = it }, singleLine = true, label = { Text("Temps / Allure / Kcal") }, modifier = Modifier.weight(1f))
-                }
-                OutlinedTextField(location, { location = it }, singleLine = true, label = { Text("Lieu") }, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(notes, { notes = it }, label = { Text("Notes") }, modifier = Modifier.fillMaxWidth())
-                Button(onClick = { playClick(); onSaveRace(buildUpdated()) }, shape = RoundedCornerShape(50), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFBBF24), contentColor = Color(0xFF141414)), modifier = Modifier.fillMaxWidth()) { Text("Sauvegarder", fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold) }
-            }
-        }
-        var cropTarget by remember(race.id) { mutableStateOf<String?>(null) }
-        var cropMode by remember(race.id) { mutableStateOf(CropAspectMode.FREE) }
-        var cropRotationDeg by remember(race.id) { mutableIntStateOf(0) }
-        var cropScale by remember(race.id) { mutableFloatStateOf(1f) }
-        var cropOffset by remember(race.id) { mutableStateOf(Offset.Zero) }
+        StyledSurfaceCard(modifier = Modifier.fillMaxWidth(), border = BorderStroke(1.5.dp, palette.borderColor), solidColor = palette.cardBg, gradient = palette.cardGradient) { Column(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) { SectionBadgePill("DOSSARD & INFOS", palette.accentRed, titleFontFamily); OutlinedTextField(name, { name = it }, singleLine = true, label = { Text("Nom de la course") }, modifier = Modifier.fillMaxWidth()); Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { OutlinedTextField(bibNumber, { bibNumber = it }, singleLine = true, label = { Text("N° dossard") }, modifier = Modifier.weight(1f)); OutlinedTextField(categoryRank, { categoryRank = it }, singleLine = true, label = { Text("Place cat.") }, modifier = Modifier.weight(1f)) }; OutlinedTextField(dateLabel, { dateLabel = it }, singleLine = true, label = { Text("Date") }, modifier = Modifier.fillMaxWidth()); Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { OutlinedTextField(distanceLabel, { distanceLabel = it }, singleLine = true, label = { Text("Distance") }, modifier = Modifier.weight(1f)); OutlinedTextField(targetTime, { targetTime = it }, singleLine = true, label = { Text("Temps / Allure / Kcal") }, modifier = Modifier.weight(1f)) }; OutlinedTextField(location, { location = it }, singleLine = true, label = { Text("Lieu") }, modifier = Modifier.fillMaxWidth()); OutlinedTextField(notes, { notes = it }, label = { Text("Notes") }, modifier = Modifier.fillMaxWidth()); Button(onClick = { playClick(); onSaveRace(buildUpdated()) }, shape = RoundedCornerShape(50), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFBBF24), contentColor = Color(0xFF141414)), modifier = Modifier.fillMaxWidth()) { Text("Sauvegarder", fontWeight = FontWeight.Bold) } } }
+        var cropTarget by remember(race.id) { mutableStateOf<String?>(null) }; var cropMode by remember(race.id) { mutableStateOf(CropAspectMode.FREE) }; var cropRotationDeg by remember(race.id) { mutableIntStateOf(0) }; var cropScale by remember(race.id) { mutableFloatStateOf(1f) }; var cropOffset by remember(race.id) { mutableStateOf(Offset.Zero) }
         val activeBitmap = remember(cropTarget, bibPhotoPath, medalPhotoPath) { when (cropTarget) { "bib" -> bibPhotoPath?.let { runCatching { BitmapFactory.decodeFile(it) }.getOrNull() }; "medal" -> medalPhotoPath?.let { runCatching { BitmapFactory.decodeFile(it) }.getOrNull() }; else -> null } }
         RacePhotoSelectorCard("Photo du dossard", bibPhotoPath, "dossard_${race.id}", palette, titleFontFamily, bodyFontFamily, { path -> bibPhotoPath = path; onSaveRace(buildUpdated(newBib = path)); cropMode = CropAspectMode.FREE; cropRotationDeg = 0; cropScale = 1f; cropOffset = Offset.Zero; cropTarget = "bib" }, { bibPhotoPath = null; if (cropTarget == "bib") cropTarget = null; onSaveRace(buildUpdated(newBib = null)) })
         if (!bibPhotoPath.isNullOrBlank()) OutlinedButton(onClick = { playClick(); cropMode = CropAspectMode.FREE; cropRotationDeg = 0; cropScale = 1f; cropOffset = Offset.Zero; cropTarget = "bib" }, modifier = Modifier.fillMaxWidth()) { Text("Cadrer le dossard") }
@@ -1594,17 +1444,11 @@ private fun orderedDisciplines(disciplines: List<DisciplineSummary>): List<Disci
         if (cropTarget != null && activeBitmap != null) {
             StyledSurfaceCard(modifier = Modifier.fillMaxWidth(), border = BorderStroke(1.5.dp, Color(0xFFFBBF24)), solidColor = palette.subCardBg, gradient = palette.subCardGradient) {
                 Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        FilterChip(selected = cropMode == CropAspectMode.CIRCLE, onClick = { cropMode = CropAspectMode.CIRCLE }, label = { Text("Rond") })
-                        FilterChip(selected = cropMode == CropAspectMode.SQUARE, onClick = { cropMode = CropAspectMode.SQUARE }, label = { Text("Carré") })
-                        FilterChip(selected = cropMode == CropAspectMode.FREE, onClick = { cropMode = CropAspectMode.FREE }, label = { Text("Libre") })
-                        TextButton(onClick = { cropRotationDeg = (cropRotationDeg + 90) % 360 }) { Text("↻ 90°") }
-                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) { FilterChip(selected = cropMode == CropAspectMode.CIRCLE, onClick = { cropMode = CropAspectMode.CIRCLE }, label = { Text("Rond") }); FilterChip(selected = cropMode == CropAspectMode.SQUARE, onClick = { cropMode = CropAspectMode.SQUARE }, label = { Text("Carré") }); FilterChip(selected = cropMode == CropAspectMode.FREE, onClick = { cropMode = CropAspectMode.FREE }, label = { Text("Libre") }); TextButton(onClick = { cropRotationDeg = (cropRotationDeg + 90) % 360 }) { Text("↻ 90°") } }
                     Box(modifier = Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(16.dp)).background(Color(0xFF1A0A0C)).pointerInput(cropTarget, cropMode) { detectTransformGestures { _, pan, zoom, _ -> cropScale = (cropScale * zoom).coerceIn(1f, 4f); cropOffset += pan } }, contentAlignment = Alignment.Center) {
                         Image(bitmap = activeBitmap.asImageBitmap(), contentDescription = "Cadrage", contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize().graphicsLayer { rotationZ = cropRotationDeg.toFloat(); scaleX = cropScale; scaleY = cropScale; translationX = cropOffset.x; translationY = cropOffset.y })
                         Canvas(modifier = Modifier.fillMaxSize().graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }) {
-                            val guideW = if (cropMode == CropAspectMode.FREE) size.width * 0.86f else size.minDimension * 0.86f; val guideH = size.minDimension * 0.86f
-                            val left = (size.width - guideW) / 2f; val top = (size.height - guideH) / 2f
+                            val guideW = if (cropMode == CropAspectMode.FREE) size.width * 0.86f else size.minDimension * 0.86f; val guideH = size.minDimension * 0.86f; val left = (size.width - guideW) / 2f; val top = (size.height - guideH) / 2f
                             drawRect(Color(0xAA000000))
                             when (cropMode) {
                                 CropAspectMode.CIRCLE -> { val r = minOf(guideW, guideH) / 2f; drawCircle(Color.Transparent, r, center, blendMode = BlendMode.Clear); drawCircle(Color(0xFFFBBF24), r, center, style = Stroke(3.dp.toPx())) }
@@ -1622,38 +1466,20 @@ private fun orderedDisciplines(disciplines: List<DisciplineSummary>): List<Disci
         }
     }
 }
-
 @Composable private fun OfficialRacesPage(officialActivities: List<ActivityItem>, savedRaces: List<OfficialRace>, palette: CockpitPalette, titleFontFamily: FontFamily, bodyFontFamily: FontFamily, onBack: () -> Unit, onSaveRace: (OfficialRace) -> Unit, onReplaceAllRaces: (List<OfficialRace>) -> Unit, modifier: Modifier = Modifier) {
-    val context = LocalContext.current; val playClick = rememberCustomClickSound("clic_cockpit")
-    var expandedRaceId by rememberSaveable { mutableStateOf<String?>(null) }; var rotationVersion by remember { mutableIntStateOf(0) }
+    val context = LocalContext.current; val playClick = rememberCustomClickSound("clic_cockpit"); var expandedRaceId by rememberSaveable { mutableStateOf<String?>(null) }; var rotationVersion by remember { mutableIntStateOf(0) }
     Box(modifier = modifier.fillMaxSize().background(palette.screenGradient).statusBarsPadding().navigationBarsPadding()) {
         Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Button(onClick = { playClick(); onBack() }, shape = RoundedCornerShape(50), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFBBF24), contentColor = Color(0xFF141414))) { Text("← Cockpit", fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold) }
-                Text("Courses officielles", style = MaterialTheme.typography.titleLarge, fontFamily = titleFontFamily, color = if (palette.isDark) Color(0xFFFFFBF2) else palette.textPrimary)
-                Text("${officialActivities.size}", fontFamily = titleFontFamily, fontWeight = FontWeight.ExtraBold, color = Color(0xFFFBBF24))
-            }
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) { Button(onClick = { playClick(); onBack() }, shape = RoundedCornerShape(50), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFBBF24), contentColor = Color(0xFF141414))) { Text("← Cockpit", fontWeight = FontWeight.Bold) }; Text("Courses officielles", style = MaterialTheme.typography.titleLarge, fontFamily = titleFontFamily, color = if (palette.isDark) Color(0xFFFFFBF2) else palette.textPrimary); Text("${officialActivities.size}", fontFamily = titleFontFamily, fontWeight = FontWeight.ExtraBold, color = Color(0xFFFBBF24)) }
             for (act in officialActivities) {
-                val actKey = buildOfficialRaceKey(act)
-                val linkedRace = savedRaces.firstOrNull { it.id == actKey || (it.name.equals(act.title, true) && it.dateLabel.equals(act.date, true)) }
-                val targetId = linkedRace?.id ?: actKey; val isExpanded = expandedRaceId == targetId
-                val currentRot = remember(targetId, rotationVersion) { getMedalRotationDeg(context, targetId) }
-                val bibBmp = rememberLocalPhotoBitmap(linkedRace?.bibPhotoPath); val medalBmp = rememberLocalPhotoBitmap(linkedRace?.medalPhotoPath, currentRot)
+                val actKey = buildOfficialRaceKey(act); val linkedRace = savedRaces.firstOrNull { it.id == actKey || (it.name.equals(act.title, true) && it.dateLabel.equals(act.date, true)) }; val targetId = linkedRace?.id ?: actKey; val isExpanded = expandedRaceId == targetId
+                val currentRot = remember(targetId, rotationVersion) { getMedalRotationDeg(context, targetId) }; val bibBmp = rememberLocalPhotoBitmap(linkedRace?.bibPhotoPath); val medalBmp = rememberLocalPhotoBitmap(linkedRace?.medalPhotoPath, currentRot)
                 val fallbackTimeInfo = listOfNotNull(act.durationSec.trim().takeIf { it.isNotBlank() }, act.pace.trim().removeSuffix("/km").trim().takeIf { it.isNotBlank() }?.let { "$it/km" }).joinToString(" • ")
                 val editableRace = linkedRace ?: OfficialRace(actKey, act.title, act.date, "", "", act.distanceKm.takeIf { it.isNotBlank() && it != "0,00" }?.let { "$it km" }.orEmpty(), "", fallbackTimeInfo, "")
                 StyledSurfaceCard(modifier = Modifier.fillMaxWidth().clickable { playClick(); expandedRaceId = if (isExpanded) null else targetId }, border = BorderStroke(1.5.dp, if (isExpanded) Color(0xFFFBBF24) else palette.borderColor), solidColor = palette.subCardBg, gradient = palette.subCardGradient) {
                     Row(modifier = Modifier.fillMaxWidth().padding(10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Column(modifier = Modifier.weight(1.38f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(editableRace.name, style = MaterialTheme.typography.bodyLarge, fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = palette.textPrimary)
-                            Text(formatCategoryAndRankLabel(editableRace.dateLabel, editableRace.categoryRank), style = MaterialTheme.typography.labelMedium, fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = palette.accentGreen)
-                            Text("${editableRace.dateLabel} • ${editableRace.distanceLabel}", style = MaterialTheme.typography.bodySmall, fontFamily = bodyFontFamily, color = palette.textSecondary)
-                            val displayStats = editableRace.targetTime.ifBlank { fallbackTimeInfo }
-                            if (displayStats.isNotBlank()) Text(displayStats, style = MaterialTheme.typography.labelMedium, fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = palette.accentBlue)
-                        }
-                        Column(modifier = Modifier.weight(0.82f), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            if (bibBmp != null) Image(bibBmp, "Dossard", contentScale = ContentScale.Fit, modifier = Modifier.fillMaxWidth().height(68.dp))
-                            if (medalBmp != null) Image(medalBmp, "Médaille", contentScale = ContentScale.Crop, modifier = Modifier.size(72.dp).clip(CircleShape))
-                        }
+                        Column(modifier = Modifier.weight(1.38f), verticalArrangement = Arrangement.spacedBy(4.dp)) { Text(editableRace.name, style = MaterialTheme.typography.bodyLarge, fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = palette.textPrimary); Text(formatCategoryAndRankLabel(editableRace.dateLabel, editableRace.categoryRank), style = MaterialTheme.typography.labelMedium, fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = palette.accentGreen); Text("${editableRace.dateLabel} • ${editableRace.distanceLabel}", style = MaterialTheme.typography.bodySmall, fontFamily = bodyFontFamily, color = palette.textSecondary); val displayStats = editableRace.targetTime.ifBlank { fallbackTimeInfo }; if (displayStats.isNotBlank()) Text(displayStats, style = MaterialTheme.typography.labelMedium, fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = palette.accentBlue) }
+                        Column(modifier = Modifier.weight(0.82f), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) { if (bibBmp != null) Image(bibBmp, "Dossard", contentScale = ContentScale.Fit, modifier = Modifier.fillMaxWidth().height(68.dp)); if (medalBmp != null) Image(medalBmp, "Médaille", contentScale = ContentScale.Crop, modifier = Modifier.size(72.dp).clip(CircleShape)) }
                     }
                 }
                 if (isExpanded) OfficialRaceDetailEditor(editableRace, palette, titleFontFamily, bodyFontFamily, onSaveRace, { rotationVersion += 1 })
@@ -1663,19 +1489,26 @@ private fun orderedDisciplines(disciplines: List<DisciplineSummary>): List<Disci
 }
 
 enum class CockpitPage(val menuLabel: String) {
-    FETE_METEO("Fête, Objectif & Météo"), JEUNE("Jeûne intermittent"), CALENDRIER_JEUNE("Calendrier jeûnes"),
-    KM_ANNUELS("Km annuels (Run/Vélo/Rando)"), SANTE("Santé & Biométrie"), COURSE("Course à pied"),
-    VELO("Vélo"), MUSCU("Musculation"), YOGA("Yoga"), RANDO("Randonnée"),
-    RESERVE("Micronutrition"), PARAMETRES("Paramètres GitHub")
+    FETE_METEO("Fête, Objectif & Météo"),
+    REPAS("Repas & Favoris"),
+    JEUNE("Jeûne intermittent"),
+    CALENDRIER_JEUNE("Calendrier jeûnes"),
+    KM_ANNUELS("Km annuels (Run/Vélo/Rando)"),
+    SANTE("Santé & Biométrie"),
+    COURSE("Course à pied"),
+    VELO("Vélo"),
+    MUSCU("Musculation"),
+    YOGA("Yoga"),
+    RANDO("Randonnée"),
+    RESERVE("Micronutrition"),
+    PARAMETRES("Paramètres GitHub")
 }
-
 private fun pageEmoji(page: CockpitPage): String = when (page) {
-    CockpitPage.FETE_METEO -> "🎉"; CockpitPage.JEUNE -> "⏳"; CockpitPage.CALENDRIER_JEUNE -> "📅"
+    CockpitPage.FETE_METEO -> "🎉"; CockpitPage.REPAS -> "🍽️"; CockpitPage.JEUNE -> "⏳"; CockpitPage.CALENDRIER_JEUNE -> "📅"
     CockpitPage.KM_ANNUELS -> "📊"; CockpitPage.SANTE -> "❤️"; CockpitPage.COURSE -> "🏃"
     CockpitPage.VELO -> "🚴"; CockpitPage.MUSCU -> "💪"; CockpitPage.YOGA -> "🧘"
     CockpitPage.RANDO -> "🥾"; CockpitPage.RESERVE -> "🥗"; CockpitPage.PARAMETRES -> "⚙️"
 }
-
 private fun pageTitleText(page: CockpitPage): String = page.menuLabel
 
 @Composable
@@ -1727,19 +1560,33 @@ fun CockpitScreen(viewModel: CockpitViewModel, endpointUrl: String, autoRefreshM
 
     val payload = state.payload
     val effectiveAgenda = AgendaContext(payload.agenda.dateLabel.ifBlank { cachedAgendaWeather.agenda.dateLabel }, payload.agenda.nameDay.ifBlank { cachedAgendaWeather.agenda.nameDay }, payload.agenda.schoolHolidays.ifBlank { cachedAgendaWeather.agenda.schoolHolidays }, payload.agenda.goals.ifEmpty { cachedAgendaWeather.agenda.goals })
-    val effectiveWeatherLeft = WeatherLocationBlock(city = payload.weatherSaintMaurice.city.ifBlank { cachedAgendaWeather.weatherLeft.city.ifBlank { "Saint-Maurice" } }, slots = payload.weatherSaintMaurice.slots.ifEmpty { cachedAgendaWeather.weatherLeft.slots })
-    val effectiveWeatherRight = WeatherLocationBlock(city = payload.weatherGrasse.city.ifBlank { cachedAgendaWeather.weatherRight.city.ifBlank { "Grasse" } }, slots = payload.weatherGrasse.slots.ifEmpty { cachedAgendaWeather.weatherRight.slots })
+    val effectiveWeatherLeft = WeatherLocationBlock(payload.weatherSaintMaurice.city.ifBlank { cachedAgendaWeather.weatherLeft.city.ifBlank { "Saint-Maurice" } }, payload.weatherSaintMaurice.slots.ifEmpty { cachedAgendaWeather.weatherLeft.slots })
+    val effectiveWeatherRight = WeatherLocationBlock(payload.weatherGrasse.city.ifBlank { cachedAgendaWeather.weatherRight.city.ifBlank { "Grasse" } }, payload.weatherGrasse.slots.ifEmpty { cachedAgendaWeather.weatherRight.slots })
     val health = payload.health; val activities = payload.activities
     val sortedDisciplines = remember(payload.disciplines) { orderedDisciplines(payload.disciplines) }
     val hasAnyData = payload.rawJson.isNotBlank() || health.date.isNotBlank() || activities.isNotEmpty() || sortedDisciplines.isNotEmpty() || effectiveAgenda.nameDay.isNotBlank() || effectiveWeatherLeft.slots.isNotEmpty() || weeklyDays.isNotEmpty()
     val dateLabelText = effectiveAgenda.dateLabel.ifBlank { formatFrenchDayMonthYear() }
     val currentYear = remember { LocalDate.now().year }
+    val todayIso = remember { LocalDate.now().toString() }
     val runMonthlyKm = remember(activities, payload.disciplines, currentYear) { computeMonthlyDistancesByGroup(activities, payload.disciplines, "course", currentYear) }
     val bikeMonthlyKm = remember(activities, payload.disciplines, currentYear) { computeMonthlyDistancesByGroup(activities, payload.disciplines, "velo", currentYear) }
     val hikeMonthlyKm = remember(activities, payload.disciplines, currentYear) { computeMonthlyDistancesByGroup(activities, payload.disciplines, "randonnee", currentYear) }
     val fastingState = remember(context, fastingCalendarVersion) { loadFastingState(context) }
     val fastingMonthRecords = remember(context, fastingMonth, fastingState, fastingCalendarVersion) { computeFastingMonthRecords(context, fastingState, fastingMonth) }
-    val microRows = remember(payload.rawJson) { if (payload.rawJson.isBlank()) emptyList() else runCatching { val arr = JSONObject(payload.rawJson).optJSONArray("Micro") ?: return@runCatching emptyList(); buildList { for (i in 0 until arr.length()) arr.optJSONObject(i)?.let { add(parseMicroRow(it)) } } }.getOrDefault(emptyList()) }
+    val rawRootJson = remember(payload.rawJson) { if (payload.rawJson.isBlank()) null else runCatching { JSONObject(payload.rawJson) }.getOrNull() }
+    val microRows = remember(rawRootJson) {
+        val arr = rawRootJson?.optJSONArray("Micro") ?: return@remember emptyList()
+        buildList { for (i in 0 until arr.length()) arr.optJSONObject(i)?.let { add(parseMicroRow(it)) } }
+    }
+    val refMicroCatalog = remember(rawRootJson) { parseRefMicroCatalog(rawRootJson) }
+    val mealTemplates = remember(rawRootJson) { parseRepasTypesFromRoot(rawRootJson) }
+    val loggedMealsToday = remember(rawRootJson, todayIso) { parseRepasLogForDate(rawRootJson, todayIso) }
+    val activeBurnedToday = remember(health, activities) {
+        val fromHealth = parseNumberFrench(health.caloriesKcal)?.roundToInt() ?: 0
+        val fromActs = activities.filter { isTodayDateLabel(it.date, LocalDate.now()) }.sumOf { parseNumberFrench(it.caloriesKcal) ?: 0.0 }.roundToInt()
+        max(fromHealth, fromActs)
+    }
+    val athleteWeightKg = remember(health.weightKg) { parseNumberFrench(health.weightKg) ?: 62.5 }
 
     if (editingFastingDay != null) {
         val day = editingFastingDay!!
@@ -1769,7 +1616,7 @@ fun CockpitScreen(viewModel: CockpitViewModel, endpointUrl: String, autoRefreshM
                     Text(if (githubToken.isBlank()) "Configurer le token Sync" else "Token Sync configuré ✓", fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = Color(0xFF161616), modifier = Modifier.padding(horizontal = 18.dp, vertical = 12.dp))
                 }
                 if (showTokenField) {
-                    OutlinedTextField(value = githubToken, onValueChange = { githubToken = it.trim(); syncPrefs.edit().putString("github_actions_token", githubToken).apply() }, singleLine = true, textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = bodyFontFamily, color = Color(0xFF161616)), label = { Text("Token GitHub (Actions)", fontFamily = bodyFontFamily, color = Color(0xFF5C554B)) }, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth().background(Color(0xFFFFFBF2), RoundedCornerShape(16.dp)).padding(horizontal = 4.dp, vertical = 4.dp))
+                    OutlinedTextField(value = githubToken, onValueChange = { githubToken = it.trim(); syncPrefs.edit().putString("github_actions_token", githubToken).apply() }, singleLine = true, label = { Text("Token GitHub (Actions)") }, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth().background(Color(0xFFFFFBF2), RoundedCornerShape(16.dp)).padding(horizontal = 4.dp, vertical = 4.dp))
                 }
             }
         }
@@ -1794,15 +1641,27 @@ fun CockpitScreen(viewModel: CockpitViewModel, endpointUrl: String, autoRefreshM
                 }
                 when {
                     currentPage == CockpitPage.PARAMETRES -> GitHubGarminSettingsSection(effectiveTokenStore, effectiveSecretsUpdater, Modifier.fillMaxWidth())
+                    currentPage == CockpitPage.REPAS -> MealsCockpitPage(
+                        endpointUrl = endpointUrl,
+                        weightKg = athleteWeightKg,
+                        activeBurnedKcal = activeBurnedToday,
+                        refMicro = refMicroCatalog,
+                        templates = mealTemplates,
+                        initialLoggedByMeal = loggedMealsToday,
+                        palette = palette,
+                        titleFontFamily = titleFontFamily,
+                        bodyFontFamily = bodyFontFamily,
+                        playClick = playClick,
+                        onSaved = { if (endpointUrl.isNotBlank()) viewModel.refresh(endpointUrl) }
+                    )
                     currentPage == CockpitPage.JEUNE -> IntermittentFastingPage(palette, titleFontFamily, bodyFontFamily, playClick, { currentPage = CockpitPage.CALENDRIER_JEUNE }, Modifier.fillMaxWidth())
                     currentPage == CockpitPage.CALENDRIER_JEUNE -> FastingCalendarPage(fastingMonth, fastingMonthRecords, palette, titleFontFamily, bodyFontFamily, { fastingMonth = fastingMonth.minusMonths(1) }, { fastingMonth = fastingMonth.plusMonths(1) }, { day -> editingFastingDay = day; fastingHoursInput = fastingMonthRecords.firstOrNull { it.dayOfMonth == day }?.hours?.let { String.format(Locale.ROOT, "%.1f", it) } ?: "" }, { currentPage = CockpitPage.JEUNE }, Modifier.fillMaxWidth())
                     currentPage == CockpitPage.KM_ANNUELS -> AnnualVolumeStatsPage(currentYear, runMonthlyKm, bikeMonthlyKm, hikeMonthlyKm, palette, titleFontFamily, bodyFontFamily, { currentPage = CockpitPage.FETE_METEO }, activities.size, Modifier.fillMaxWidth())
                     currentPage == CockpitPage.RESERVE -> {
-                        val todayIso = remember { LocalDate.now().toString() }
                         val microDuJour = microRows.firstOrNull { it.date == todayIso } ?: microRows.lastOrNull()
                         var showRefMicroForm by rememberSaveable { mutableStateOf(false) }
                         Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Button(onClick = { playClick(); showRefMicroForm = !showRefMicroForm }, shape = RoundedCornerShape(50), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFBBF24), contentColor = Color(0xFF141414)), modifier = Modifier.fillMaxWidth()) { Text(if (showRefMicroForm) "Masquer la saisie Ref_Micro" else "+ Saisir un aliment (Ref_Micro)", fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold) }
+                            Button(onClick = { playClick(); showRefMicroForm = !showRefMicroForm }, shape = RoundedCornerShape(50), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFBBF24), contentColor = Color(0xFF141414)), modifier = Modifier.fillMaxWidth()) { Text(if (showRefMicroForm) "Masquer la saisie Ref_Micro" else "+ Saisir un aliment (Ref_Micro)", fontWeight = FontWeight.Bold) }
                             if (showRefMicroForm) RefMicroEditorCard(endpointUrl, palette, titleFontFamily, bodyFontFamily) { if (endpointUrl.isNotBlank()) viewModel.refresh(endpointUrl) }
                             MicronutritionPage(palette, titleFontFamily, bodyFontFamily, Modifier.fillMaxWidth(), microRow = microDuJour)
                         }
@@ -1845,7 +1704,6 @@ fun CockpitScreen(viewModel: CockpitViewModel, endpointUrl: String, autoRefreshM
         }
     }
 }
-
 @Composable private fun FeteEtVacancesGroupBox(dateDisplay: String, nameDay: String, holidays: String, stackVertically: Boolean, palette: CockpitPalette, titleFontFamily: FontFamily, bodyFontFamily: FontFamily, modifier: Modifier = Modifier) {
     val safeDateText = dateDisplay.ifBlank { formatFrenchDayMonthYear() }; val moonPhase = remember(safeDateText) { computeMoonPhaseForDate(parseFlexibleLocalDate(safeDateText) ?: LocalDate.now()) }
     StyledSurfaceCard(modifier = modifier, border = BorderStroke(1.5.dp, palette.borderColor), solidColor = palette.subCardBg, gradient = palette.subCardGradient) {
@@ -1859,19 +1717,14 @@ fun CockpitScreen(viewModel: CockpitViewModel, endpointUrl: String, autoRefreshM
         }
     }
 }
-
 @Composable private fun ObjectifDetailBox(goal: RaceGoal?, totalGoals: Int, goalIndex: Int, onNextGoal: () -> Unit, palette: CockpitPalette, titleFontFamily: FontFamily, bodyFontFamily: FontFamily, modifier: Modifier = Modifier) {
     StyledSurfaceCard(modifier = modifier, border = BorderStroke(1.5.dp, palette.borderColor), solidColor = palette.subCardBg, gradient = palette.subCardGradient) {
         Column(modifier = Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                SectionBadgePill("OBJECTIF", palette.accentBlue, titleFontFamily, Icons.Rounded.CheckCircle)
-                if (totalGoals > 1) Box(modifier = Modifier.clip(RoundedCornerShape(50)).background(Color(0xFFFBBF24)).clickable(onClick = onNextGoal).padding(horizontal = 8.dp, vertical = 3.dp)) { Text("${goalIndex + 1}/$totalGoals →", style = MaterialTheme.typography.labelSmall, fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = Color(0xFF141414)) }
-            }
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) { SectionBadgePill("OBJECTIF", palette.accentBlue, titleFontFamily, Icons.Rounded.CheckCircle); if (totalGoals > 1) Box(modifier = Modifier.clip(RoundedCornerShape(50)).background(Color(0xFFFBBF24)).clickable(onClick = onNextGoal).padding(horizontal = 8.dp, vertical = 3.dp)) { Text("${goalIndex + 1}/$totalGoals →", style = MaterialTheme.typography.labelSmall, fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = Color(0xFF141414)) } }
             if (goal != null) { Text(goal.title, style = MaterialTheme.typography.bodyMedium, fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = palette.textPrimary); val meta = listOfNotNull(goal.countdown.takeIf { it.isNotBlank() }, goal.dateTime.takeIf { it.isNotBlank() }, goal.location.takeIf { it.isNotBlank() }).joinToString(" • "); if (meta.isNotBlank()) Text(meta, style = MaterialTheme.typography.labelSmall, fontFamily = bodyFontFamily, color = palette.textSecondary); if (goal.description.isNotBlank()) Text(goal.description, style = MaterialTheme.typography.bodySmall, fontFamily = bodyFontFamily, color = palette.textMuted) } else Text("Aucun objectif planifié", style = MaterialTheme.typography.bodySmall, fontFamily = bodyFontFamily, color = palette.textMuted)
         }
     }
 }
-
 @Composable private fun WeatherSplitRow(weatherLeft: WeatherLocationBlock, weatherRight: WeatherLocationBlock, weeklyDays: List<WeeklyDayWeather>, palette: CockpitPalette, titleFontFamily: FontFamily, bodyFontFamily: FontFamily, onCitySelected: () -> Unit, modifier: Modifier = Modifier) {
     val context = LocalContext.current; val playClick = rememberCustomClickSound("clic_cockpit"); val prefs = remember { context.getSharedPreferences("cockpit_prefs", Context.MODE_PRIVATE) }
     var showCityDialog by remember { mutableStateOf(false) }; var cityInput by remember { mutableStateOf(prefs.getString("selected_weather_city", "Grasse") ?: "Grasse") }
@@ -1883,7 +1736,6 @@ fun CockpitScreen(viewModel: CockpitViewModel, endpointUrl: String, autoRefreshM
         }
     }
 }
-
 @Composable private fun TwoMeteoCard(weatherLeft: WeatherLocationBlock, weatherRight: WeatherLocationBlock, palette: CockpitPalette, titleFontFamily: FontFamily, bodyFontFamily: FontFamily, onEditCity2: () -> Unit, modifier: Modifier = Modifier) {
     StyledSurfaceCard(modifier = modifier, border = BorderStroke(1.5.dp, palette.borderColor), solidColor = palette.subCardBg, gradient = palette.subCardGradient) {
         Column(modifier = Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1892,7 +1744,6 @@ fun CockpitScreen(viewModel: CockpitViewModel, endpointUrl: String, autoRefreshM
         }
     }
 }
-
 @Composable private fun WeatherMiniColumn(block: WeatherLocationBlock, titleColor: Color, palette: CockpitPalette, bodyFontFamily: FontFamily, modifier: Modifier = Modifier) {
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(block.city, style = MaterialTheme.typography.labelSmall, fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = titleColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -1900,7 +1751,6 @@ fun CockpitScreen(viewModel: CockpitViewModel, endpointUrl: String, autoRefreshM
         else Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) { for (slot in block.slots.take(2)) StyledSurfaceCard(modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp), border = BorderStroke(1.dp, palette.dividerColor), solidColor = palette.deepSubCardBg, gradient = palette.deepSubCardGradient) { Column(modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp, horizontal = 3.dp), horizontalAlignment = Alignment.CenterHorizontally) { Text(slot.hour, style = MaterialTheme.typography.labelSmall, fontFamily = bodyFontFamily, color = palette.textSecondary); Text(slot.condition.ifBlank { "🌤️" }, fontSize = 18.sp); Text(slot.tempC, style = MaterialTheme.typography.labelLarge, fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = palette.accentRed); if (slot.rainPct.isNotBlank()) Text(slot.rainPct, fontSize = 10.sp, fontFamily = bodyFontFamily, color = palette.textSecondary) } } }
     }
 }
-
 @Composable private fun MeteoSemaineCard(locationLabel: String, days: List<WeeklyDayWeather>, palette: CockpitPalette, titleFontFamily: FontFamily, bodyFontFamily: FontFamily, modifier: Modifier = Modifier) {
     StyledSurfaceCard(modifier = modifier, border = BorderStroke(1.5.dp, palette.borderColor), solidColor = palette.subCardBg, gradient = palette.subCardGradient) {
         Column(modifier = Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1910,11 +1760,8 @@ fun CockpitScreen(viewModel: CockpitViewModel, endpointUrl: String, autoRefreshM
         }
     }
 }
-
 @Composable private fun HealthHorizontalStrip(health: HealthSnapshot, activities: List<ActivityItem>, palette: CockpitPalette, titleFontFamily: FontFamily, bodyFontFamily: FontFamily, modifier: Modifier = Modifier) {
-    val context = LocalContext.current; val fastingState = remember(context) { loadFastingState(context) }
-    val todayFastingLabel = remember(fastingState) { computeTodayFastingSummary(fastingState, System.currentTimeMillis()) }
-    val todayShortDate = remember { val now = LocalDate.now(); String.format(Locale.FRANCE, "%02d/%02d", now.dayOfMonth, now.monthValue) }
+    val context = LocalContext.current; val fastingState = remember(context) { loadFastingState(context) }; val todayFastingLabel = remember(fastingState) { computeTodayFastingSummary(fastingState, System.currentTimeMillis()) }; val todayShortDate = remember { val now = LocalDate.now(); String.format(Locale.FRANCE, "%02d/%02d", now.dayOfMonth, now.monthValue) }
     val groups = listOf(
         HealthBlockGroup("sleep", "SOMMEIL", palette.accentPurple, Icons.Rounded.Refresh, buildList { if (health.sleepHours.isNotBlank()) add(HealthMetricEntry("Sommeil", formatSleepHoursMinutes(health.sleepHours), health.sleepDate)); if (health.hrvMs.isNotBlank()) add(HealthMetricEntry("VFC", "${health.hrvMs} ms", health.hrvDate)); if (health.bodyBattery.isNotBlank()) add(HealthMetricEntry("Body Battery", health.bodyBattery, health.bodyBatteryDate)); if (health.stress.isNotBlank()) add(HealthMetricEntry("Stress", health.stress, health.stressDate)) }),
         HealthBlockGroup("cardio", "CARDIO", palette.accentRed, Icons.Rounded.Favorite, buildList { if (health.restingHrBpm.isNotBlank()) add(HealthMetricEntry("FC repos", "${health.restingHrBpm} bpm", health.restingHrDate)); if (health.bloodPressure.isNotBlank()) add(HealthMetricEntry("Tension", health.bloodPressure, health.bloodPressureDate)); if (health.spo2Pct.isNotBlank()) add(HealthMetricEntry("SpO2", "${health.spo2Pct} %", health.spo2Date)) }),
@@ -1928,85 +1775,39 @@ fun CockpitScreen(viewModel: CockpitViewModel, endpointUrl: String, autoRefreshM
         }
     }
 }
-
 private fun isStrengthDiscipline(key: String, title: String): Boolean = "${key.lowercase(Locale.FRANCE)} ${title.lowercase(Locale.FRANCE)}".let { it.contains("strength") || it.contains("muscu") || it.contains("renfo") }
-
 @Composable private fun ActivitiesStackColumn(disciplines: List<DisciplineSummary>, tracesByDiscipline: Map<String, DisciplineTraceData>, palette: CockpitPalette, titleFontFamily: FontFamily, bodyFontFamily: FontFamily, modifier: Modifier = Modifier) {
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(12.dp)) {
         for (disc in disciplines) {
-            val traceGroup = disciplineGroupKey(disc.key, disc.title)
-            val routeColor = when (traceGroup) { "course" -> palette.accentBlue; "velo" -> palette.accentGreen; "randonnee" -> palette.accentAmber; else -> palette.accentBlue }
-            val trace = traceGroup?.let { tracesByDiscipline[it] }
+            val traceGroup = disciplineGroupKey(disc.key, disc.title); val routeColor = when (traceGroup) { "course" -> palette.accentBlue; "velo" -> palette.accentGreen; "randonnee" -> palette.accentAmber; else -> palette.accentBlue }; val trace = traceGroup?.let { tracesByDiscipline[it] }
             StyledSurfaceCard(modifier = Modifier.fillMaxWidth(), border = BorderStroke(1.5.dp, palette.borderColor), solidColor = palette.cardBg, gradient = palette.cardGradient) {
                 Column(modifier = Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    StyledSurfaceCard(modifier = Modifier.fillMaxWidth(), border = BorderStroke(1.5.dp, palette.borderColor), solidColor = palette.subCardBg, gradient = palette.subCardGradient) {
-                        Row(modifier = Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                            Column(modifier = Modifier.weight(1f)) { Text(disc.title, style = MaterialTheme.typography.titleMedium, fontFamily = titleFontFamily, fontWeight = FontWeight.Bold, color = palette.textPrimary); if (disc.badgeValue.isNotBlank()) Text(disc.badgeValue, style = MaterialTheme.typography.labelSmall, fontFamily = bodyFontFamily, color = palette.accentAmber) }
-                            DisciplineCircleBadge(disc.key, disc.title, palette)
-                        }
-                    }
-                    disc.latestActivity?.let { latest ->
-                        StyledSurfaceCard(modifier = Modifier.fillMaxWidth(), border = BorderStroke(1.5.dp, palette.borderColor), solidColor = palette.subCardBg, gradient = palette.subCardGradient) {
-                            Column(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                SectionBadgePill("Dernière Activité", palette.accentBlue, titleFontFamily)
-                                Text(latest.title, style = MaterialTheme.typography.bodyMedium, fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = palette.textPrimary)
-                                val parts = buildList { latest.date.trim().takeIf { it.isNotBlank() }?.let(::add); latest.distanceKm.trim().takeIf { it.isNotBlank() && it != "0,00" }?.let { add("$it km") }; latest.durationSec.trim().takeIf { it.isNotBlank() }?.let(::add); latest.caloriesKcal.trim().takeIf { it.isNotBlank() && it != "0" }?.let { add("$it kcal") } }
-                                if (parts.isNotEmpty()) Text(parts.joinToString(" • "), style = MaterialTheme.typography.bodySmall, fontFamily = bodyFontFamily, color = palette.textSecondary)
-                                if (trace != null && trace.points.size >= 2) TraceMapCard(trace, routeColor, palette, bodyFontFamily)
-                            }
-                        }
-                    }
+                    StyledSurfaceCard(modifier = Modifier.fillMaxWidth(), border = BorderStroke(1.5.dp, palette.borderColor), solidColor = palette.subCardBg, gradient = palette.subCardGradient) { Row(modifier = Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) { Column(modifier = Modifier.weight(1f)) { Text(disc.title, style = MaterialTheme.typography.titleMedium, fontFamily = titleFontFamily, fontWeight = FontWeight.Bold, color = palette.textPrimary); if (disc.badgeValue.isNotBlank()) Text(disc.badgeValue, style = MaterialTheme.typography.labelSmall, fontFamily = bodyFontFamily, color = palette.accentAmber) }; DisciplineCircleBadge(disc.key, disc.title, palette) } }
+                    disc.latestActivity?.let { latest -> StyledSurfaceCard(modifier = Modifier.fillMaxWidth(), border = BorderStroke(1.5.dp, palette.borderColor), solidColor = palette.subCardBg, gradient = palette.subCardGradient) { Column(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) { SectionBadgePill("Dernière Activité", palette.accentBlue, titleFontFamily); Text(latest.title, style = MaterialTheme.typography.bodyMedium, fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = palette.textPrimary); val parts = buildList { latest.date.trim().takeIf { it.isNotBlank() }?.let(::add); latest.distanceKm.trim().takeIf { it.isNotBlank() && it != "0,00" }?.let { add("$it km") }; latest.durationSec.trim().takeIf { it.isNotBlank() }?.let(::add); latest.caloriesKcal.trim().takeIf { it.isNotBlank() && it != "0" }?.let { add("$it kcal") } }; if (parts.isNotEmpty()) Text(parts.joinToString(" • "), style = MaterialTheme.typography.bodySmall, fontFamily = bodyFontFamily, color = palette.textSecondary); if (trace != null && trace.points.size >= 2) TraceMapCard(trace, routeColor, palette, bodyFontFamily) } } }
                     val rows = listOf(disc.monthTotal, disc.weekTotal, disc.yearTotal, disc.allTimeTotal).filter { it.label.isNotBlank() || it.primaryValue.isNotBlank() }
-                    StyledSurfaceCard(modifier = Modifier.fillMaxWidth(), border = BorderStroke(1.5.dp, palette.borderColor), solidColor = palette.subCardBg, gradient = palette.subCardGradient) {
-                        Column(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            SectionBadgePill("Suivi par période", palette.accentBlue, titleFontFamily)
-                            rows.forEachIndexed { idx, t -> if (idx > 0) HorizontalDivider(color = palette.dividerColor); Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text(t.label, style = MaterialTheme.typography.labelSmall, fontFamily = bodyFontFamily, color = palette.textSecondary); Text("${t.secondaryValue} ${t.primaryValue}".trim(), style = MaterialTheme.typography.bodySmall, fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = palette.textPrimary) } }
-                        }
-                    }
+                    StyledSurfaceCard(modifier = Modifier.fillMaxWidth(), border = BorderStroke(1.5.dp, palette.borderColor), solidColor = palette.subCardBg, gradient = palette.subCardGradient) { Column(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { SectionBadgePill("Suivi par période", palette.accentBlue, titleFontFamily); rows.forEachIndexed { idx, t -> if (idx > 0) HorizontalDivider(color = palette.dividerColor); Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text(t.label, style = MaterialTheme.typography.labelSmall, fontFamily = bodyFontFamily, color = palette.textSecondary); Text("${t.secondaryValue} ${t.primaryValue}".trim(), style = MaterialTheme.typography.bodySmall, fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = palette.textPrimary) } } } }
                 }
             }
         }
     }
 }
-
 private suspend fun upsertRefMicroToAppsScript(endpointUrl: String, item: Map<String, Any?>): Pair<Boolean, String> = withContext(Dispatchers.IO) {
     if (endpointUrl.isBlank()) return@withContext false to "URL /exec manquante"
     try {
-        val bodyJson = JSONObject().apply {
-            put("action", "ref_micro_upsert")
-            put("item", JSONObject().apply { item.forEach { (k, v) -> put(k, v ?: JSONObject.NULL) } })
-        }.toString()
-        val conn = (URL(endpointUrl).openConnection() as HttpURLConnection).apply {
-            requestMethod = "POST"; instanceFollowRedirects = true; connectTimeout = 10_000; readTimeout = 15_000
-            setRequestProperty("Content-Type", "text/plain; charset=UTF-8"); doOutput = true
-            outputStream.use { it.write(bodyJson.toByteArray(Charsets.UTF_8)) }
-        }
-        val code = conn.responseCode
-        val respText = runCatching { (if (code in 200..299) conn.inputStream else conn.errorStream)?.bufferedReader()?.use { it.readText() }.orEmpty() }.getOrDefault("")
-        conn.disconnect()
+        val bodyJson = JSONObject().apply { put("action", "ref_micro_upsert"); put("item", JSONObject().apply { item.forEach { (k, v) -> put(k, v ?: JSONObject.NULL) } }) }.toString()
+        val conn = (URL(endpointUrl).openConnection() as HttpURLConnection).apply { requestMethod = "POST"; instanceFollowRedirects = true; connectTimeout = 10_000; readTimeout = 15_000; setRequestProperty("Content-Type", "text/plain; charset=UTF-8"); doOutput = true; outputStream.use { it.write(bodyJson.toByteArray(Charsets.UTF_8)) } }
+        val code = conn.responseCode; val respText = runCatching { (if (code in 200..299) conn.inputStream else conn.errorStream)?.bufferedReader()?.use { it.readText() }.orEmpty() }.getOrDefault(""); conn.disconnect()
         if (code !in 200..299) return@withContext false to "HTTP $code"
         val parsed = runCatching { JSONObject(respText) }.getOrNull()
         if (parsed != null && parsed.optBoolean("ok", false)) {
-            val act = parsed.optString("action", "")
-            val cle = parsed.optString("cle", item["Cle"]?.toString().orEmpty())
-            when (act) {
-                "updated" -> true to "Mis à jour : $cle"
-                "saved" -> true to "Enregistré : $cle"
-                else -> false to "Réponse inattendue : $respText"
-            }
-        } else {
-            false to (parsed?.optString("error")?.ifBlank { null } ?: "Réponse invalide : $respText")
-        }
+            val act = parsed.optString("action", ""); val cle = parsed.optString("cle", item["Cle"]?.toString().orEmpty())
+            when (act) { "updated" -> true to "Mis à jour : $cle"; "saved" -> true to "Enregistré : $cle"; else -> false to "Réponse inattendue : $respText" }
+        } else false to (parsed?.optString("error")?.ifBlank { null } ?: "Réponse invalide : $respText")
     } catch (e: Exception) { false to (e.message ?: "Erreur réseau") }
 }
-
 private suspend fun triggerGitHubWorkflow(owner: String, repo: String, workflowFile: String, token: String): Boolean = withContext(Dispatchers.IO) {
     try {
-        val conn = (URL("https://api.github.com/repos/$owner/$repo/actions/workflows/$workflowFile/dispatches").openConnection() as HttpURLConnection).apply {
-            requestMethod = "POST"; setRequestProperty("Accept", "application/vnd.github+json"); setRequestProperty("Authorization", "Bearer $token")
-            setRequestProperty("X-GitHub-Api-Version", "2022-11-28"); setRequestProperty("Content-Type", "application/json"); doOutput = true
-            outputStream.use { it.write("""{"ref":"main"}""".toByteArray(Charsets.UTF_8)) }
-        }
+        val conn = (URL("https://api.github.com/repos/$owner/$repo/actions/workflows/$workflowFile/dispatches").openConnection() as HttpURLConnection).apply { requestMethod = "POST"; setRequestProperty("Accept", "application/vnd.github+json"); setRequestProperty("Authorization", "Bearer $token"); setRequestProperty("X-GitHub-Api-Version", "2022-11-28"); setRequestProperty("Content-Type", "application/json"); doOutput = true; outputStream.use { it.write("""{"ref":"main"}""".toByteArray(Charsets.UTF_8)) } }
         val code = conn.responseCode; conn.disconnect(); code == 204
     } catch (_: Exception) { false }
 }
