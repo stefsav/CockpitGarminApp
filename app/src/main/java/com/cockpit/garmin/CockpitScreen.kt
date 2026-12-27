@@ -49,6 +49,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
@@ -129,6 +130,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -912,14 +914,26 @@ private fun RefMicroEditorCard(
     var cle by remember { mutableStateOf("") }
     var nom by remember { mutableStateOf("") }
     var notes by remember { mutableStateOf("") }
-    var values by remember {
-        mutableStateOf(
-            mapOf(
-                "Mg_mg" to "", "K_mg" to "", "Ca_mg" to "", "Fe_mg" to "",
-                "Zn_mg" to "", "Na_mg" to "", "VitA_ug" to "", "VitC_mg" to "",
-                "VitD_ug" to "", "VitB12_ug" to "", "VitB9_ug" to "", "VitE_mg" to ""
-            )
+
+    val fields = remember {
+        listOf(
+            "Mg_mg" to "Magnésium (mg)",
+            "K_mg" to "Potassium (mg)",
+            "Ca_mg" to "Calcium (mg)",
+            "Fe_mg" to "Fer (mg)",
+            "Zn_mg" to "Zinc (mg)",
+            "Na_mg" to "Sodium (mg)",
+            "VitA_ug" to "Vitamine A (µg)",
+            "VitC_mg" to "Vitamine C (mg)",
+            "VitD_ug" to "Vitamine D (µg)",
+            "VitB12_ug" to "Vitamine B12 (µg)",
+            "VitB9_ug" to "Vitamine B9 (µg)",
+            "VitE_mg" to "Vitamine E (mg)"
         )
+    }
+
+    var values by remember {
+        mutableStateOf(fields.associate { it.first to "" })
     }
     var isSaving by remember { mutableStateOf(false) }
     var feedback by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
@@ -946,18 +960,15 @@ private fun RefMicroEditorCard(
                 label = { Text("Nom affiché") },
                 modifier = Modifier.fillMaxWidth()
             )
-            val keys = listOf(
-                "Mg_mg", "K_mg", "Ca_mg", "Fe_mg", "Zn_mg", "Na_mg",
-                "VitA_ug", "VitC_mg", "VitD_ug", "VitB12_ug", "VitB9_ug", "VitE_mg"
-            )
-            keys.chunked(2).forEach { pair ->
+            fields.chunked(2).forEach { pair ->
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                    pair.forEach { k ->
+                    pair.forEach { (key, label) ->
                         OutlinedTextField(
-                            value = values[k].orEmpty(),
-                            onValueChange = { v -> values = values + (k to v) },
+                            value = values[key].orEmpty(),
+                            onValueChange = { v -> values = values + (key to v) },
                             singleLine = true,
-                            label = { Text(k) },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                             modifier = Modifier.weight(1f)
                         )
                     }
@@ -981,9 +992,9 @@ private fun RefMicroEditorCard(
                             "Nom" to nom.trim(),
                             "Notes" to notes.trim()
                         )
-                        keys.forEach { k ->
-                            val num = values[k]?.trim()?.replace(',', '.')?.toDoubleOrNull()
-                            payloadMap[k] = num ?: 0.0
+                        fields.forEach { (key, _) ->
+                            val num = values[key]?.trim()?.replace(',', '.')?.toDoubleOrNull()
+                            payloadMap[key] = num ?: 0.0
                         }
                         val res = upsertRefMicroToAppsScript(endpointUrl, payloadMap)
                         feedback = res
@@ -2530,3 +2541,4 @@ suspend fun triggerGitHubWorkflow(
         false
     }
 }
+``` (e)
