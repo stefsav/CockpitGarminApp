@@ -1504,12 +1504,21 @@ enum class CockpitPage(val menuLabel: String) {
     PARAMETRES("Paramètres GitHub")
 }
 private fun pageEmoji(page: CockpitPage): String = when (page) {
-    CockpitPage.FETE_METEO -> "🎉"; CockpitPage.REPAS -> "🍽️"; CockpitPage.JEUNE -> "⏳"; CockpitPage.CALENDRIER_JEUNE -> "📅"
-    CockpitPage.KM_ANNUELS -> "📊"; CockpitPage.SANTE -> "❤️"; CockpitPage.COURSE -> "🏃"
-    CockpitPage.VELO -> "🚴"; CockpitPage.MUSCU -> "💪"; CockpitPage.YOGA -> "🧘"
-    CockpitPage.RANDO -> "🥾"; CockpitPage.RESERVE -> "🥗"; CockpitPage.PARAMETRES -> "⚙️"
+    CockpitPage.FETE_METEO -> "🎉"
+    CockpitPage.REPAS -> "🍽️"
+    CockpitPage.JEUNE -> "⏳"
+    CockpitPage.CALENDRIER_JEUNE -> "📅"
+    CockpitPage.KM_ANNUELS -> "📊"
+    CockpitPage.SANTE -> "❤️"
+    CockpitPage.COURSE -> "🏃"
+    CockpitPage.VELO -> "🚴"
+    CockpitPage.MUSCU -> "💪"
+    CockpitPage.YOGA -> "🧘"
+    CockpitPage.RANDO -> "🥾"
+    CockpitPage.RESERVE -> "🥗"
+    CockpitPage.PARAMETRES -> "⚙️"
 }
-private fun pageTitleText(page: CockpitPage): String = page.menuLabel
+
 
 @Composable
 fun CockpitScreen(viewModel: CockpitViewModel, endpointUrl: String, autoRefreshMinutes: Long = 15L, githubTokenStore: GitHubTokenStore? = null, githubSecretsUpdater: GitHubSecretsUpdater? = null, modifier: Modifier = Modifier) {
