@@ -151,8 +151,8 @@ import com.cockpit.garmin.fasting.FastingForegroundService
 import com.cockpit.garmin.fasting.FastingStorage
 import com.cockpit.garmin.fasting.FastingWidgetProvider
 import com.cockpit.garmin.ui.GitHubGarminSettingsSection
-import com.google.mlkit.vision.barcode.BarcodeScannerOptions
 import com.google.mlkit.vision.barcode.common.Barcode
+import com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions
 import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -1023,7 +1023,7 @@ private fun RefMicroEditorCard(
                 Button(
                     enabled = !isLookingUp,
                     onClick = {
-                        val options = BarcodeScannerOptions.Builder()
+                        val options = GmsBarcodeScannerOptions.Builder()
                             .setBarcodeFormats(
                                 Barcode.FORMAT_EAN_13,
                                 Barcode.FORMAT_EAN_8,
