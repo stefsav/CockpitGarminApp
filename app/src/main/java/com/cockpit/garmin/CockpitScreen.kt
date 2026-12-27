@@ -912,7 +912,6 @@ private fun MealsCockpitPage(
     }
 
     Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        // Sélecteur objectif
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
             listOf("Sèche", "Maintien", "Prise").forEach { mode ->
                 FilterChip(
@@ -929,7 +928,6 @@ private fun MealsCockpitPage(
             }
         }
 
-        // Carte Résumé (jauge + macros)
         StyledSurfaceCard(modifier = Modifier.fillMaxWidth(), border = BorderStroke(1.5.dp, palette.borderColor), solidColor = palette.cardBg, gradient = palette.cardGradient) {
             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -966,7 +964,6 @@ private fun MealsCockpitPage(
             }
         }
 
-        // Section Alimentation
         StyledSurfaceCard(modifier = Modifier.fillMaxWidth(), border = BorderStroke(1.5.dp, palette.borderColor), solidColor = palette.cardBg, gradient = palette.cardGradient) {
             Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 SectionBadgePill("ALIMENTATION", palette.accentAmber, titleFontFamily)
@@ -1007,7 +1004,6 @@ private fun MealsCockpitPage(
             }
         }
 
-        // Hydratation rapide
         StyledSurfaceCard(modifier = Modifier.fillMaxWidth(), border = BorderStroke(1.5.dp, palette.borderColor), solidColor = palette.subCardBg, gradient = palette.subCardGradient) {
             Row(modifier = Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Column {
@@ -1519,7 +1515,6 @@ private fun pageEmoji(page: CockpitPage): String = when (page) {
     CockpitPage.PARAMETRES -> "⚙️"
 }
 
-
 @Composable
 fun CockpitScreen(viewModel: CockpitViewModel, endpointUrl: String, autoRefreshMinutes: Long = 15L, githubTokenStore: GitHubTokenStore? = null, githubSecretsUpdater: GitHubSecretsUpdater? = null, modifier: Modifier = Modifier) {
     val state by viewModel.uiState.collectAsState()
@@ -1615,7 +1610,7 @@ fun CockpitScreen(viewModel: CockpitViewModel, endpointUrl: String, autoRefreshM
                 NavigationDrawerItem(icon = { Icon(Icons.Rounded.Star, null, tint = palette.textPrimary) }, label = { Text("Courses officielles (${officialActivities.size})", fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = palette.textPrimary) }, selected = false, onClick = { playClick(); coroutineScope.launch { drawerState.close() }; showOfficialRacePage = true }, shape = RoundedCornerShape(50), colors = NavigationDrawerItemDefaults.colors(unselectedContainerColor = palette.subCardBg))
                 for (page in drawerPages) {
                     val isSelected = currentPage == page
-                    NavigationDrawerItem(icon = { Text(pageEmoji(page), fontSize = 18.sp) }, label = { Text(pageTitleText(page), fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = if (isSelected) Color(0xFF141414) else palette.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis) }, selected = isSelected, onClick = { playClick(); currentPage = page; coroutineScope.launch { drawerState.close() } }, shape = RoundedCornerShape(50), colors = NavigationDrawerItemDefaults.colors(unselectedContainerColor = palette.subCardBg, selectedContainerColor = Color(0xFFFBBF24)))
+                    NavigationDrawerItem(icon = { Text(pageEmoji(page), fontSize = 18.sp) }, label = { Text(page.menuLabel, fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = if (isSelected) Color(0xFF141414) else palette.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis) }, selected = isSelected, onClick = { playClick(); currentPage = page; coroutineScope.launch { drawerState.close() } }, shape = RoundedCornerShape(50), colors = NavigationDrawerItemDefaults.colors(unselectedContainerColor = palette.subCardBg, selectedContainerColor = Color(0xFFFBBF24)))
                 }
                 NavigationDrawerItem(icon = { Icon(Icons.Rounded.Info, null, tint = palette.accentAmber) }, label = { Text(if (isDarkMode) "Passer en mode Clair" else "Passer en mode Sombre", fontFamily = bodyFontFamily, color = palette.textPrimary) }, selected = false, onClick = { playClick(); val next = !isDarkMode; isDarkMode = next; prefs.edit().putBoolean("cockpit_dark_mode", next).apply(); coroutineScope.launch { drawerState.close() } }, shape = RoundedCornerShape(50), colors = NavigationDrawerItemDefaults.colors(unselectedContainerColor = palette.subCardBg))
                 NavigationDrawerItem(icon = { Icon(Icons.Rounded.Refresh, null, tint = palette.accentGreen) }, label = { Text(if (state.isLoading) "Actualisation en cours..." else "Actualiser maintenant", fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = palette.textPrimary) }, selected = false, onClick = { playClick(); if (!state.isLoading) { viewModel.refresh(endpointUrl); coroutineScope.launch { refreshWeekly(); refreshTraces(); drawerState.close() } } }, shape = RoundedCornerShape(50), colors = NavigationDrawerItemDefaults.colors(unselectedContainerColor = Color(0xFFFBBF24)))
@@ -1637,7 +1632,7 @@ fun CockpitScreen(viewModel: CockpitViewModel, endpointUrl: String, autoRefreshM
                         HeaderAppAvatar(palette, onClick = { playClick(); coroutineScope.launch { drawerState.open() } })
                         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text("Cockpit suivie activités & biométrie", style = MaterialTheme.typography.titleMedium, fontFamily = titleFontFamily, fontWeight = FontWeight.Bold, color = Color(0xFFFFFBF2), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            SectionBadgePill(if (state.isLoading) "Synchronisation en cours..." else pageTitleText(currentPage), if (state.isLoading) palette.accentAmber else palette.accentRed, bodyFontFamily)
+                            SectionBadgePill(if (state.isLoading) "Synchronisation en cours..." else currentPage.menuLabel, if (state.isLoading) palette.accentAmber else palette.accentRed, bodyFontFamily)
                         }
                         var isSyncing by remember { mutableStateOf(false) }; var syncStatus by remember { mutableStateOf<String?>(null) }
                         val syncBg = when { isSyncing -> Color(0xFFFFF097); syncStatus == "OK" -> Color(0xFF2E7D32); syncStatus == "Erreur" -> Color(0xFFB71C1C); else -> Color(0xFFFFBF24) }
@@ -1648,9 +1643,9 @@ fun CockpitScreen(viewModel: CockpitViewModel, endpointUrl: String, autoRefreshM
                         Box(modifier = Modifier.clip(RoundedCornerShape(50)).background(Color(0xFFFBBF24)).clickable { playClick(); coroutineScope.launch { drawerState.open() } }.padding(horizontal = 10.dp, vertical = 6.dp)) { Text("Menu", style = MaterialTheme.typography.labelSmall, fontFamily = titleFontFamily, fontWeight = FontWeight.ExtraBold, color = Color(0xFF141414)) }
                     }
                 }
-                when {
-                    currentPage == CockpitPage.PARAMETRES -> GitHubGarminSettingsSection(effectiveTokenStore, effectiveSecretsUpdater, Modifier.fillMaxWidth())
-                    currentPage == CockpitPage.REPAS -> MealsCockpitPage(
+                when (currentPage) {
+                    CockpitPage.PARAMETRES -> GitHubGarminSettingsSection(effectiveTokenStore, effectiveSecretsUpdater, Modifier.fillMaxWidth())
+                    CockpitPage.REPAS -> MealsCockpitPage(
                         endpointUrl = endpointUrl,
                         weightKg = athleteWeightKg,
                         activeBurnedKcal = activeBurnedToday,
@@ -1663,10 +1658,10 @@ fun CockpitScreen(viewModel: CockpitViewModel, endpointUrl: String, autoRefreshM
                         playClick = playClick,
                         onSaved = { if (endpointUrl.isNotBlank()) viewModel.refresh(endpointUrl) }
                     )
-                    currentPage == CockpitPage.JEUNE -> IntermittentFastingPage(palette, titleFontFamily, bodyFontFamily, playClick, { currentPage = CockpitPage.CALENDRIER_JEUNE }, Modifier.fillMaxWidth())
-                    currentPage == CockpitPage.CALENDRIER_JEUNE -> FastingCalendarPage(fastingMonth, fastingMonthRecords, palette, titleFontFamily, bodyFontFamily, { fastingMonth = fastingMonth.minusMonths(1) }, { fastingMonth = fastingMonth.plusMonths(1) }, { day -> editingFastingDay = day; fastingHoursInput = fastingMonthRecords.firstOrNull { it.dayOfMonth == day }?.hours?.let { String.format(Locale.ROOT, "%.1f", it) } ?: "" }, { currentPage = CockpitPage.JEUNE }, Modifier.fillMaxWidth())
-                    currentPage == CockpitPage.KM_ANNUELS -> AnnualVolumeStatsPage(currentYear, runMonthlyKm, bikeMonthlyKm, hikeMonthlyKm, palette, titleFontFamily, bodyFontFamily, { currentPage = CockpitPage.FETE_METEO }, activities.size, Modifier.fillMaxWidth())
-                    currentPage == CockpitPage.RESERVE -> {
+                    CockpitPage.JEUNE -> IntermittentFastingPage(palette, titleFontFamily, bodyFontFamily, playClick, { currentPage = CockpitPage.CALENDRIER_JEUNE }, Modifier.fillMaxWidth())
+                    CockpitPage.CALENDRIER_JEUNE -> FastingCalendarPage(fastingMonth, fastingMonthRecords, palette, titleFontFamily, bodyFontFamily, { fastingMonth = fastingMonth.minusMonths(1) }, { fastingMonth = fastingMonth.plusMonths(1) }, { day -> editingFastingDay = day; fastingHoursInput = fastingMonthRecords.firstOrNull { it.dayOfMonth == day }?.hours?.let { String.format(Locale.ROOT, "%.1f", it) } ?: "" }, { currentPage = CockpitPage.JEUNE }, Modifier.fillMaxWidth())
+                    CockpitPage.KM_ANNUELS -> AnnualVolumeStatsPage(currentYear, runMonthlyKm, bikeMonthlyKm, hikeMonthlyKm, palette, titleFontFamily, bodyFontFamily, { currentPage = CockpitPage.FETE_METEO }, activities.size, Modifier.fillMaxWidth())
+                    CockpitPage.RESERVE -> {
                         val microDuJour = microRows.firstOrNull { it.date == todayIso } ?: microRows.lastOrNull()
                         var showRefMicroForm by rememberSaveable { mutableStateOf(false) }
                         Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -1675,25 +1670,29 @@ fun CockpitScreen(viewModel: CockpitViewModel, endpointUrl: String, autoRefreshM
                             MicronutritionPage(palette, titleFontFamily, bodyFontFamily, Modifier.fillMaxWidth(), microRow = microDuJour)
                         }
                     }
-                    state.isLoading && !hasAnyData -> Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { CircularProgressIndicator(color = Color(0xFFFBBF24)); Text("Récupération des données...", fontFamily = bodyFontFamily) }
-                    !hasAnyData -> StyledSurfaceCard(modifier = Modifier.fillMaxWidth(), border = BorderStroke(1.5.dp, palette.borderColor), solidColor = palette.subCardBg, gradient = palette.subCardGradient) { Text("En attente de données", modifier = Modifier.padding(14.dp), fontFamily = bodyFontFamily, color = palette.textPrimary) }
                     else -> {
-                        if (currentPage == CockpitPage.FETE_METEO) {
-                            TopFeteVacancesObjectifRow(effectiveAgenda, dateLabelText, palette, titleFontFamily, bodyFontFamily)
-                            WeatherSplitRow(effectiveWeatherLeft, effectiveWeatherRight, weeklyDays, palette, titleFontFamily, bodyFontFamily, { if (endpointUrl.isNotBlank()) viewModel.refresh(endpointUrl) }, Modifier.fillMaxWidth())
-                        }
-                        if (currentPage == CockpitPage.SANTE) HealthHorizontalStrip(health, activities, palette, titleFontFamily, bodyFontFamily, Modifier.fillMaxWidth())
-                        val visibleDisciplines = remember(sortedDisciplines, currentPage) {
-                            when (currentPage) {
-                                CockpitPage.COURSE -> sortedDisciplines.filter { disciplineGroupKey(it.key, it.title) == "course" }
-                                CockpitPage.VELO -> sortedDisciplines.filter { disciplineGroupKey(it.key, it.title) == "velo" }
-                                CockpitPage.MUSCU -> sortedDisciplines.filter { isStrengthDiscipline(it.key, it.title) }
-                                CockpitPage.YOGA -> sortedDisciplines.filter { "${it.key.lowercase(Locale.FRANCE)} ${it.title.lowercase(Locale.FRANCE)}".contains("yoga") }
-                                CockpitPage.RANDO -> sortedDisciplines.filter { disciplineGroupKey(it.key, it.title) == "randonnee" }
-                                else -> emptyList()
+                        when {
+                            state.isLoading && !hasAnyData -> Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { CircularProgressIndicator(color = Color(0xFFFBBF24)); Text("Récupération des données...", fontFamily = bodyFontFamily) }
+                            !hasAnyData -> StyledSurfaceCard(modifier = Modifier.fillMaxWidth(), border = BorderStroke(1.5.dp, palette.borderColor), solidColor = palette.subCardBg, gradient = palette.subCardGradient) { Text("En attente de données", modifier = Modifier.padding(14.dp), fontFamily = bodyFontFamily, color = palette.textPrimary) }
+                            else -> {
+                                if (currentPage == CockpitPage.FETE_METEO) {
+                                    TopFeteVacancesObjectifRow(effectiveAgenda, dateLabelText, palette, titleFontFamily, bodyFontFamily)
+                                    WeatherSplitRow(effectiveWeatherLeft, effectiveWeatherRight, weeklyDays, palette, titleFontFamily, bodyFontFamily, { if (endpointUrl.isNotBlank()) viewModel.refresh(endpointUrl) }, Modifier.fillMaxWidth())
+                                }
+                                if (currentPage == CockpitPage.SANTE) HealthHorizontalStrip(health, activities, palette, titleFontFamily, bodyFontFamily, Modifier.fillMaxWidth())
+                                val visibleDisciplines = remember(sortedDisciplines, currentPage) {
+                                    when (currentPage) {
+                                        CockpitPage.COURSE -> sortedDisciplines.filter { disciplineGroupKey(it.key, it.title) == "course" }
+                                        CockpitPage.VELO -> sortedDisciplines.filter { disciplineGroupKey(it.key, it.title) == "velo" }
+                                        CockpitPage.MUSCU -> sortedDisciplines.filter { isStrengthDiscipline(it.key, it.title) }
+                                        CockpitPage.YOGA -> sortedDisciplines.filter { "${it.key.lowercase(Locale.FRANCE)} ${it.title.lowercase(Locale.FRANCE)}".contains("yoga") }
+                                        CockpitPage.RANDO -> sortedDisciplines.filter { disciplineGroupKey(it.key, it.title) == "randonnee" }
+                                        else -> emptyList()
+                                    }
+                                }
+                                if (visibleDisciplines.isNotEmpty()) ActivitiesStackColumn(visibleDisciplines, tracesByDiscipline, palette, titleFontFamily, bodyFontFamily, Modifier.fillMaxWidth())
                             }
                         }
-                        if (visibleDisciplines.isNotEmpty()) ActivitiesStackColumn(visibleDisciplines, tracesByDiscipline, palette, titleFontFamily, bodyFontFamily, Modifier.fillMaxWidth())
                     }
                 }
                 if (payload.summaryText.startsWith("Erreur")) Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = Color(0xFF3B1A22))) { Text(payload.summaryText, modifier = Modifier.padding(12.dp), fontFamily = bodyFontFamily, color = Color(0xFFFECACA)) }
@@ -1820,3 +1819,4 @@ private suspend fun triggerGitHubWorkflow(owner: String, repo: String, workflowF
         val code = conn.responseCode; conn.disconnect(); code == 204
     } catch (_: Exception) { false }
 }
+
