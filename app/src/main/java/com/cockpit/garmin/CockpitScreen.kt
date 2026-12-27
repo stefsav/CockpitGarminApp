@@ -796,18 +796,39 @@ private fun saveAgendaAndWeatherCache(context: Context, agenda: AgendaContext, w
     if (weatherRight.city.isNotBlank() || weatherRight.slots.isNotEmpty()) existing.put("weatherRight", enc(weatherRight))
     agendaWeatherCacheFile(context).writeText(existing.toString())
 }
-private fun loadAgendaAndWeatherCache(context: Context): CachedAgendaWeather = runCatching {
+private fun loadAgendaAndWeatherCache(context: Context): CachedAgendaWeather {
+    val fallback = CachedAgendaWeather(AgendaContext(), WeatherLocationBlock(), WeatherLocationBlock())
     val f = agendaWeatherCacheFile(context)
-    if (!f.exists()) return@runCatching CachedAgendaWeather(AgendaContext(), WeatherLocationBlock(), WeatherLocationBlock())
-    val root = JSONObject(f.readText()); val ag = root.optJSONObject("agenda")
-    val goals = buildList { ag?.optJSONArray("goals")?.let { arr -> for (i in 0 until arr.length()) arr.optJSONObject(i)?.let { g -> add(RaceGoal(g.optString("title"), g.optString("countdown"), g.optString("dateTime"), g.optString("location"), g.optString("description"))) } } }
-    fun dec(o: JSONObject?): WeatherLocationBlock {
-        if (o == null) return WeatherLocationBlock()
-        val slots = buildList { o.optJSONArray("slots")?.let { arr -> for (i in 0 until arr.length()) arr.optJSONObject(i)?.let { s -> add(WeatherSlot(s.optString("hour"), s.optString("condition"), s.optString("tempC"), s.optString("rainPct"))) } }
-        return WeatherLocationBlock(o.optString("city"), slots)
-    }
-    CachedAgendaWeather(AgendaContext(ag?.optString("dateLabel").orEmpty(), ag?.optString("nameDay").orEmpty(), ag?.optString("schoolHolidays").orEmpty(), goals), dec(root.optJSONObject("weatherLeft")), dec(root.optJSONObject("weatherRight")))
-}.getOrDefault(CachedAgendaWeather(AgendaContext(), WeatherLocationBlock(), WeatherLocationBlock()))
+    if (!f.exists()) return fallback
+    return runCatching {
+        val root = JSONObject(f.readText())
+        val ag = root.optJSONObject("agenda")
+        val goals = buildList {
+            ag?.optJSONArray("goals")?.let { arr ->
+                for (i in 0 until arr.length()) arr.optJSONObject(i)?.let { g ->
+                    add(RaceGoal(g.optString("title"), g.optString("countdown"), g.optString("dateTime"), g.optString("location"), g.optString("description")))
+                }
+            }
+        }
+        fun dec(o: JSONObject?): WeatherLocationBlock {
+            if (o == null) return WeatherLocationBlock()
+            val slots = buildList {
+                o.optJSONArray("slots")?.let { arr ->
+                    for (i in 0 until arr.length()) arr.optJSONObject(i)?.let { s ->
+                        add(WeatherSlot(s.optString("hour"), s.optString("condition"), s.optString("tempC"), s.optString("rainPct")))
+                    }
+                }
+            }
+            return WeatherLocationBlock(o.optString("city"), slots)
+        }
+        CachedAgendaWeather(
+            AgendaContext(ag?.optString("dateLabel").orEmpty(), ag?.optString("nameDay").orEmpty(), ag?.optString("schoolHolidays").orEmpty(), goals),
+            dec(root.optJSONObject("weatherLeft")),
+            dec(root.optJSONObject("weatherRight"))
+        )
+    }.getOrElse { fallback }
+}
+
 
 @Composable private fun StyledSurfaceCard(modifier: Modifier = Modifier, shape: Shape = RoundedCornerShape(16.dp), border: BorderStroke? = null, solidColor: Color, gradient: Brush?, content: @Composable () -> Unit) {
     Card(modifier = modifier, shape = shape, border = border, colors = CardDefaults.cardColors(containerColor = if (gradient != null) Color.Transparent else solidColor)) {
