@@ -788,34 +788,35 @@ private fun MicronutritionPage(
     palette: CockpitPalette,
     titleFontFamily: FontFamily,
     bodyFontFamily: FontFamily,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    microRow: MicroRow? = null
 ) {
-    val minerals = remember {
+    val minerals = remember(microRow) {
         listOf(
-            MicroTarget("Magnésium", "mg", 340f, 350f, 450f),
-            MicroTarget("Potassium", "mg", 3200f, 3500f, 4700f),
-            MicroTarget("Calcium", "mg", 780f, 800f, 1200f),
-            MicroTarget("Fer", "mg", 10.5f, 8f, 14f),
-            MicroTarget("Zinc", "mg", 11.2f, 9f, 14f),
-            MicroTarget("Sodium", "mg", 1850f, 1200f, 2300f)
+            MicroTarget("Magnésium", "mg", microRow?.mgMg?.toFloat() ?: 340f, 350f, 450f),
+            MicroTarget("Potassium", "mg", microRow?.kMg?.toFloat() ?: 3200f, 3500f, 4700f),
+            MicroTarget("Calcium", "mg", microRow?.caMg?.toFloat() ?: 780f, 800f, 1200f),
+            MicroTarget("Fer", "mg", microRow?.feMg?.toFloat() ?: 10.5f, 8f, 14f),
+            MicroTarget("Zinc", "mg", microRow?.znMg?.toFloat() ?: 11.2f, 9f, 14f),
+            MicroTarget("Sodium", "mg", microRow?.naMg?.toFloat() ?: 1850f, 1200f, 2300f)
         )
     }
-    val vitamins = remember {
+    val vitamins = remember(microRow) {
         listOf(
-            MicroTarget("Vitamine A", "µg", 820f, 750f, 1500f),
-            MicroTarget("Vitamine C", "mg", 95f, 90f, 200f),
-            MicroTarget("Vitamine D", "µg", 12f, 15f, 25f),
-            MicroTarget("Vitamine B12", "µg", 4.1f, 2.4f, 6f),
-            MicroTarget("Vitamine B9", "µg", 310f, 300f, 400f),
-            MicroTarget("Vitamine E", "mg", 14f, 12f, 20f)
+            MicroTarget("Vitamine A", "µg", microRow?.vitAUg?.toFloat() ?: 820f, 750f, 1500f),
+            MicroTarget("Vitamine C", "mg", microRow?.vitCMg?.toFloat() ?: 95f, 90f, 200f),
+            MicroTarget("Vitamine D", "µg", microRow?.vitDUg?.toFloat() ?: 12f, 15f, 25f),
+            MicroTarget("Vitamine B12", "µg", microRow?.vitB12Ug?.toFloat() ?: 4.1f, 2.4f, 6f),
+            MicroTarget("Vitamine B9", "µg", microRow?.vitB9Ug?.toFloat() ?: 310f, 300f, 400f),
+            MicroTarget("Vitamine E", "mg", microRow?.vitEMg?.toFloat() ?: 14f, 12f, 20f)
         )
     }
-
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         MicroGroupCard("MINÉRAUX", minerals, palette.accentBlue, palette, titleFontFamily, bodyFontFamily)
         MicroGroupCard("VITAMINES", vitamins, palette.accentGreen, palette, titleFontFamily, bodyFontFamily)
     }
 }
+
 
 @Composable
 private fun MicroGroupCard(
