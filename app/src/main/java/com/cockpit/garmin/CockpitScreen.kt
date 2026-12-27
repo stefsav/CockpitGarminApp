@@ -210,7 +210,7 @@ data class MicroRow(
     val notes: String? = null
 )
 
-private data class OpenFoodFactsLookupResult(
+internal data class OpenFoodFactsLookupResult(
     val found: Boolean,
     val suggestedKey: String = "",
     val productName: String = "",
