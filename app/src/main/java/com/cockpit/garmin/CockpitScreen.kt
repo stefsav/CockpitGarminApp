@@ -151,6 +151,9 @@ import com.cockpit.garmin.fasting.FastingForegroundService
 import com.cockpit.garmin.fasting.FastingStorage
 import com.cockpit.garmin.fasting.FastingWidgetProvider
 import com.cockpit.garmin.ui.GitHubGarminSettingsSection
+import com.google.mlkit.vision.barcode.BarcodeScannerOptions
+import com.google.mlkit.vision.barcode.common.Barcode
+import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -210,7 +213,7 @@ data class MicroRow(
     val notes: String? = null
 )
 
-internal data class OpenFoodFactsLookupResult(
+private data class OpenFoodFactsLookupResult(
     val found: Boolean,
     val suggestedKey: String = "",
     val productName: String = "",
@@ -924,13 +927,22 @@ private fun MicroGroupCard(title: String, items: List<MicroTarget>, accent: Colo
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun RefMicroEditorCard(endpointUrl: String, palette: CockpitPalette, titleFontFamily: FontFamily, bodyFontFamily: FontFamily, onSaved: () -> Unit = {}) {
+private fun RefMicroEditorCard(
+    endpointUrl: String,
+    palette: CockpitPalette,
+    titleFontFamily: FontFamily,
+    bodyFontFamily: FontFamily,
+    onSaved: () -> Unit = {}
+) {
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
+
     var barcodeInput by remember { mutableStateOf("") }
     var isLookingUp by remember { mutableStateOf(false) }
     var cle by remember { mutableStateOf("") }
     var nom by remember { mutableStateOf("") }
     var notes by remember { mutableStateOf("") }
+
     val fields = remember {
         listOf(
             "Mg_mg" to "Magnésium (mg)", "K_mg" to "Potassium (mg)",
@@ -941,63 +953,216 @@ private fun RefMicroEditorCard(endpointUrl: String, palette: CockpitPalette, tit
             "VitB9_ug" to "Vitamine B9 (µg)", "VitE_mg" to "Vitamine E (mg)"
         )
     }
+
     var values by remember { mutableStateOf(fields.associate { it.first to "" }) }
     var isSaving by remember { mutableStateOf(false) }
     var feedback by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
 
-    StyledSurfaceCard(modifier = Modifier.fillMaxWidth(), border = BorderStroke(1.5.dp, Color(0xFFFBBF24)), solidColor = palette.subCardBg, gradient = palette.subCardGradient) {
+    fun lookupBarcode(rawCode: String, fromScan: Boolean) {
+        val clean = rawCode.filter { it.isDigit() }
+        if (clean.length < 8) {
+            feedback = false to "Code-barres invalide"
+            return
+        }
+        scope.launch {
+            isLookingUp = true
+            feedback = null
+            val res = fetchProductFromOpenFoodFacts(clean)
+            isLookingUp = false
+            if (res.found) {
+                if (cle.isBlank()) cle = res.suggestedKey
+                nom = res.productName
+                notes = res.notes
+                val merged = values.toMutableMap()
+                res.microValues100g.forEach { (k, v) -> if (v.isNotBlank()) merged[k] = v }
+                values = merged
+                feedback = true to if (fromScan) {
+                    "Scanné & pré-rempli (modifiable avant envoi)"
+                } else {
+                    "Pré-rempli (modifiable avant envoi)"
+                }
+            } else {
+                feedback = false to "Scan : ${res.error}"
+            }
+        }
+    }
+
+    StyledSurfaceCard(
+        modifier = Modifier.fillMaxWidth(),
+        border = BorderStroke(1.5.dp, Color(0xFFFBBF24)),
+        solidColor = palette.subCardBg,
+        gradient = palette.subCardGradient
+    ) {
         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             SectionBadgePill("AJOUTER / MAINTENIR REF_MICRO (100G/ML)", palette.accentAmber, titleFontFamily)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                OutlinedTextField(value = barcodeInput, onValueChange = { barcodeInput = it.filter { ch -> ch.isDigit() } }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), label = { Text("Code-barres EAN") }, modifier = Modifier.weight(1f))
+
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                OutlinedTextField(
+                    value = barcodeInput,
+                    onValueChange = { barcodeInput = it.filter { ch -> ch.isDigit() } },
+                    singleLine = true,
+                    textStyle = MaterialTheme.typography.bodyMedium.copy(
+                        fontFamily = bodyFontFamily,
+                        color = palette.textPrimary
+                    ),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    label = {
+                        Text(
+                            "Code-barres EAN",
+                            fontFamily = bodyFontFamily,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    },
+                    modifier = Modifier.weight(1f)
+                )
                 Button(
-                    enabled = !isLookingUp && barcodeInput.length >= 8,
+                    enabled = !isLookingUp,
                     onClick = {
-                        scope.launch {
-                            isLookingUp = true; feedback = null
-                            val res = fetchProductFromOpenFoodFacts(barcodeInput)
-                            isLookingUp = false
-                            if (res.found) {
-                                if (cle.isBlank()) cle = res.suggestedKey
-                                nom = res.productName; notes = res.notes
-                                val merged = values.toMutableMap()
-                                res.microValues100g.forEach { (k, v) -> if (v.isNotBlank()) merged[k] = v }
-                                values = merged
-                                feedback = true to "Pré-rempli (modifiable avant envoi)"
-                            } else feedback = false to "Scan : ${res.error}"
-                        }
+                        val options = BarcodeScannerOptions.Builder()
+                            .setBarcodeFormats(
+                                Barcode.FORMAT_EAN_13,
+                                Barcode.FORMAT_EAN_8,
+                                Barcode.FORMAT_UPC_A
+                            )
+                            .build()
+                        val scanner = GmsBarcodeScanning.getClient(context, options)
+                        scanner.startScan()
+                            .addOnSuccessListener { barcode ->
+                                val raw = barcode.rawValue?.filter { it.isDigit() }.orEmpty()
+                                if (raw.isNotBlank()) {
+                                    barcodeInput = raw
+                                    lookupBarcode(raw, fromScan = true)
+                                }
+                            }
+                            .addOnFailureListener { e ->
+                                feedback = false to (e.message ?: "Scan annulé")
+                            }
                     },
                     shape = RoundedCornerShape(50),
-                    colors = ButtonDefaults.buttonColors(containerColor = palette.accentBlue, contentColor = Color.White)
-                ) { Text(if (isLookingUp) "..." else "Chercher", fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold) }
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Color(0xFF141414),
+                        contentColor = Color(0xFFFBBF24)
+                    )
+                ) {
+                    Text("Scanner", fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold)
+                }
+                Button(
+                    enabled = !isLookingUp && barcodeInput.length >= 8,
+                    onClick = { lookupBarcode(barcodeInput, fromScan = false) },
+                    shape = RoundedCornerShape(50),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = palette.accentBlue,
+                        contentColor = Color.White
+                    )
+                ) {
+                    Text(
+                        if (isLookingUp) "..." else "Chercher",
+                        fontFamily = bodyFontFamily,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
             }
-            OutlinedTextField(value = cle, onValueChange = { cle = it }, singleLine = true, label = { Text("Clé Yazio (ex. germe de ble)") }, modifier = Modifier.fillMaxWidth())
-            OutlinedTextField(value = nom, onValueChange = { nom = it }, singleLine = true, label = { Text("Nom affiché") }, modifier = Modifier.fillMaxWidth())
+
+            OutlinedTextField(
+                value = cle,
+                onValueChange = { cle = it },
+                singleLine = true,
+                textStyle = MaterialTheme.typography.bodyMedium.copy(
+                    fontFamily = bodyFontFamily,
+                    color = palette.textPrimary
+                ),
+                label = { Text("Clé Yazio (ex. germe de ble)", fontFamily = bodyFontFamily) },
+                modifier = Modifier.fillMaxWidth()
+            )
+            OutlinedTextField(
+                value = nom,
+                onValueChange = { nom = it },
+                singleLine = true,
+                textStyle = MaterialTheme.typography.bodyMedium.copy(
+                    fontFamily = bodyFontFamily,
+                    color = palette.textPrimary
+                ),
+                label = { Text("Nom affiché", fontFamily = bodyFontFamily) },
+                modifier = Modifier.fillMaxWidth()
+            )
             fields.chunked(2).forEach { pair ->
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                     pair.forEach { (key, label) ->
-                        OutlinedTextField(value = values[key].orEmpty(), onValueChange = { v -> values = values + (key to v) }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) }, modifier = Modifier.weight(1f))
+                        OutlinedTextField(
+                            value = values[key].orEmpty(),
+                            onValueChange = { v -> values = values + (key to v) },
+                            singleLine = true,
+                            textStyle = MaterialTheme.typography.bodyMedium.copy(
+                                fontFamily = bodyFontFamily,
+                                color = palette.textPrimary
+                            ),
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            label = {
+                                Text(
+                                    label,
+                                    fontFamily = bodyFontFamily,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            },
+                            modifier = Modifier.weight(1f)
+                        )
                     }
                 }
             }
-            OutlinedTextField(value = notes, onValueChange = { notes = it }, singleLine = true, label = { Text("Notes (source / étiquette)") }, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(
+                value = notes,
+                onValueChange = { notes = it },
+                singleLine = true,
+                textStyle = MaterialTheme.typography.bodyMedium.copy(
+                    fontFamily = bodyFontFamily,
+                    color = palette.textPrimary
+                ),
+                label = { Text("Notes (source / étiquette)", fontFamily = bodyFontFamily) },
+                modifier = Modifier.fillMaxWidth()
+            )
             Button(
                 enabled = !isSaving && cle.isNotBlank(),
                 onClick = {
                     scope.launch {
                         isSaving = true; feedback = null
-                        val payloadMap = mutableMapOf<String, Any?>("Cle" to cle.trim().lowercase(Locale.FRANCE), "Nom" to nom.trim(), "Notes" to notes.trim())
-                        fields.forEach { (key, _) -> payloadMap[key] = values[key]?.trim()?.replace(',', '.')?.toDoubleOrNull() ?: 0.0 }
+                        val payloadMap = mutableMapOf<String, Any?>(
+                            "Cle" to cle.trim().lowercase(Locale.FRANCE),
+                            "Nom" to nom.trim(),
+                            "Notes" to notes.trim()
+                        )
+                        fields.forEach { (key, _) ->
+                            payloadMap[key] = values[key]?.trim()?.replace(',', '.')?.toDoubleOrNull() ?: 0.0
+                        }
                         val res = upsertRefMicroToAppsScript(endpointUrl, payloadMap)
                         feedback = res; isSaving = false
-                        if (res.first) { barcodeInput = ""; cle = ""; nom = ""; notes = ""; values = values.mapValues { "" }; onSaved() }
+                        if (res.first) {
+                            barcodeInput = ""; cle = ""; nom = ""; notes = ""
+                            values = values.mapValues { "" }
+                            onSaved()
+                        }
                     }
                 },
                 shape = RoundedCornerShape(50),
                 colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFBBF24), contentColor = Color(0xFF141414)),
                 modifier = Modifier.fillMaxWidth()
-            ) { Text(if (isSaving) "Envoi..." else "Enregistrer dans Ref_Micro", fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold) }
-            feedback?.let { (ok, msg) -> Text(msg, style = MaterialTheme.typography.bodySmall, fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = if (ok) palette.accentGreen else palette.accentRed) }
+            ) {
+                Text(if (isSaving) "Envoi..." else "Enregistrer dans Ref_Micro", fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold)
+            }
+            feedback?.let { (ok, msg) ->
+                Text(
+                    msg,
+                    style = MaterialTheme.typography.bodySmall,
+                    fontFamily = bodyFontFamily,
+                    fontWeight = FontWeight.Bold,
+                    color = if (ok) palette.accentGreen else palette.accentRed
+                )
+            }
         }
     }
 }
@@ -1754,7 +1919,7 @@ private fun isStrengthDiscipline(key: String, title: String): Boolean = "${key.l
     }
 }
 
-suspend fun upsertRefMicroToAppsScript(endpointUrl: String, item: Map<String, Any?>): Pair<Boolean, String> = withContext(Dispatchers.IO) {
+private suspend fun upsertRefMicroToAppsScript(endpointUrl: String, item: Map<String, Any?>): Pair<Boolean, String> = withContext(Dispatchers.IO) {
     if (endpointUrl.isBlank()) return@withContext false to "URL /exec manquante"
     try {
         val bodyJson = JSONObject().apply {
@@ -1779,7 +1944,7 @@ suspend fun upsertRefMicroToAppsScript(endpointUrl: String, item: Map<String, An
     } catch (e: Exception) { false to (e.message ?: "Erreur réseau") }
 }
 
-suspend fun triggerGitHubWorkflow(owner: String, repo: String, workflowFile: String, token: String): Boolean = withContext(Dispatchers.IO) {
+private suspend fun triggerGitHubWorkflow(owner: String, repo: String, workflowFile: String, token: String): Boolean = withContext(Dispatchers.IO) {
     try {
         val conn = (URL("https://api.github.com/repos/$owner/$repo/actions/workflows/$workflowFile/dispatches").openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"; setRequestProperty("Accept", "application/vnd.github+json"); setRequestProperty("Authorization", "Bearer $token")
