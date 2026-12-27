@@ -819,7 +819,7 @@ private fun loadAgendaAndWeatherCache(context: Context): CachedAgendaWeather {
                     }
                 }
             }
-            return WeatherLocationBlock(o.optString("city"), slots)
+            return WeatherLocationBlock(o.optString("city"), slots )
         }
         CachedAgendaWeather(
             AgendaContext(ag?.optString("dateLabel").orEmpty(), ag?.optString("nameDay").orEmpty(), ag?.optString("schoolHolidays").orEmpty(), goals),
