@@ -1547,7 +1547,7 @@ fun CockpitScreen(viewModel: CockpitViewModel, endpointUrl: String, autoRefreshM
     var editingFastingDay by remember { mutableStateOf<Int?>(null) }
     var fastingHoursInput by remember { mutableStateOf("") }
 
-    val drawerPages = remember { CockpitPage.entries }
+    val drawerPages = remember { CockpitPage.values().toList() }
     fun navigatePageByOffset(delta: Int) { val idx = drawerPages.indexOf(currentPage).coerceAtLeast(0); val next = (idx + delta).coerceIn(0, drawerPages.lastIndex); if (next != idx) { playClick(); currentPage = drawerPages[next] } }
     if (!showOfficialRacePage && currentPage != CockpitPage.FETE_METEO) BackHandler(true) { playClick(); currentPage = CockpitPage.FETE_METEO }
 
