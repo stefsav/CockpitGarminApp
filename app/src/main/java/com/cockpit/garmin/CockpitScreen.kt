@@ -78,6 +78,7 @@ import androidx.compose.material3.NavigationDrawerItemDefaults
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDrawerState
@@ -209,7 +210,16 @@ data class MicroRow(
     val notes: String? = null
 )
 
-private fun parseMicroRow(obj: org.json.JSONObject): MicroRow {
+private data class OpenFoodFactsLookupResult(
+    val found: Boolean,
+    val suggestedKey: String = "",
+    val productName: String = "",
+    val notes: String = "",
+    val microValues100g: Map<String, String> = emptyMap(),
+    val error: String = ""
+)
+
+private fun parseMicroRow(obj: JSONObject): MicroRow {
     fun numOrNull(key: String): Double? {
         if (!obj.has(key) || obj.isNull(key)) return null
         val raw = obj.opt(key)?.toString()?.trim()?.replace(',', '.') ?: return null
@@ -237,6 +247,87 @@ private fun parseMicroRow(obj: org.json.JSONObject): MicroRow {
         notes = strOrNull("Notes")
     )
 }
+
+private fun slugifyKey(raw: String): String =
+    Normalizer.normalize(raw.lowercase(Locale.FRANCE), Normalizer.Form.NFD)
+        .replace("\\p{Mn}+".toRegex(), "")
+        .replace("[^a-z0-9 ]+".toRegex(), " ")
+        .trim()
+        .replace("\\s+".toRegex(), " ")
+        .take(40)
+
+suspend fun fetchProductFromOpenFoodFacts(barcode: String): OpenFoodFactsLookupResult =
+    withContext(Dispatchers.IO) {
+        val cleanCode = barcode.filter { it.isDigit() }
+        if (cleanCode.length < 8) {
+            return@withContext OpenFoodFactsLookupResult(found = false, error = "Code-barres invalide")
+        }
+        try {
+            val url = URL("https://world.openfoodfacts.org/api/v2/product/$cleanCode.json")
+            val conn = (url.openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = 8_000
+                readTimeout = 12_000
+                setRequestProperty("User-Agent", "CockpitGarminApp/1.0 (Android)")
+            }
+            val code = conn.responseCode
+            val body = if (code in 200..299) {
+                conn.inputStream.bufferedReader().use { it.readText() }
+            } else {
+                ""
+            }
+            conn.disconnect()
+            if (code !in 200..299 || body.isBlank()) {
+                return@withContext OpenFoodFactsLookupResult(found = false, error = "HTTP $code")
+            }
+            val root = JSONObject(body)
+            if (root.optInt("status", 0) != 1) {
+                return@withContext OpenFoodFactsLookupResult(found = false, error = "Produit introuvable")
+            }
+            val product = root.optJSONObject("product") ?: JSONObject()
+            val name = product.optString("product_name_fr")
+                .ifBlank { product.optString("product_name") }
+                .trim()
+            val brands = product.optString("brands").trim()
+            val nutriments = product.optJSONObject("nutriments") ?: JSONObject()
+
+            fun extractScaled(key100g: String, multiplier: Double): String {
+                val raw = nutriments.optDouble(key100g, Double.NaN)
+                if (raw.isNaN() || raw < 0.0) return ""
+                val scaled = raw * multiplier
+                return String.format(Locale.ROOT, "%.2f", scaled).trimEnd('0').trimEnd('.')
+            }
+
+            val microMap = mapOf(
+                "Mg_mg" to extractScaled("magnesium_100g", 1000.0),
+                "K_mg" to extractScaled("potassium_100g", 1000.0),
+                "Ca_mg" to extractScaled("calcium_100g", 1000.0),
+                "Fe_mg" to extractScaled("iron_100g", 1000.0),
+                "Zn_mg" to extractScaled("zinc_100g", 1000.0),
+                "Na_mg" to extractScaled("sodium_100g", 1000.0),
+                "VitA_ug" to extractScaled("vitamin-a_100g", 1_000_000.0),
+                "VitC_mg" to extractScaled("vitamin-c_100g", 1000.0),
+                "VitD_ug" to extractScaled("vitamin-d_100g", 1_000_000.0),
+                "VitB12_ug" to extractScaled("vitamin-b12_100g", 1_000_000.0),
+                "VitB9_ug" to extractScaled("vitamin-b9_100g", 1_000_000.0),
+                "VitE_mg" to extractScaled("vitamin-e_100g", 1000.0)
+            )
+            val notes = listOfNotNull(
+                "EAN $cleanCode",
+                brands.takeIf { it.isNotBlank() }?.let { "OFF • $it" } ?: "Open Food Facts"
+            ).joinToString(" | ")
+
+            OpenFoodFactsLookupResult(
+                found = true,
+                suggestedKey = slugifyKey(name).ifBlank { cleanCode },
+                productName = name.ifBlank { "Produit $cleanCode" },
+                notes = notes,
+                microValues100g = microMap
+            )
+        } catch (e: Exception) {
+            OpenFoodFactsLookupResult(found = false, error = e.message ?: "Erreur réseau")
+        }
+    }
 
 private enum class FastingCalendarStatus {
     GREEN_18PLUS,
@@ -624,8 +715,6 @@ private data class DisciplineTraceData(val activityId: String, val name: String,
 private data class LoadedMapTile(val tx: Int, val ty: Int, val bitmap: ImageBitmap)
 private data class MapOverlayBundle(val zoom: Int, val originWorldX: Double, val originWorldY: Double, val spanWorldX: Double, val spanWorldY: Double, val tiles: List<LoadedMapTile>)
 private data class MoonPhaseInfo(val emoji: String, val label: String, val illuminationPct: Int)
-private enum class StoryPeriod(val label: String, val badge: String) { JOUR("Journée", "BILAN DU JOUR"), SEMAINE("Semaine", "BILAN HEBDO"), MOIS("Mois", "BILAN MENSUEL"), ANNEE("Année", "BILAN ANNUEL") }
-private data class StoryHighlightLine(val title: String, val value: String, val accent: Color, val rightBadge: String? = null, val macroChips: List<String> = emptyList())
 private data class CachedAgendaWeather(val agenda: AgendaContext, val weatherLeft: WeatherLocationBlock, val weatherRight: WeatherLocationBlock)
 private data class HealthMetricEntry(val label: String, val value: String, val dateLabel: String = "", val isMealRow: Boolean = false)
 private data class HealthBlockGroup(val id: String, val title: String, val accentColor: Color, val icon: ImageVector, val items: List<HealthMetricEntry>)
@@ -698,14 +787,6 @@ private fun computeMoonPhaseForDate(date: LocalDate = LocalDate.now()): MoonPhas
 
 @FontRes private fun resolveTitleFontRes(context: Context): Int = listOf("ma_police", "leander", "title_font").firstNotNullOfOrNull { context.resources.getIdentifier(it, "font", context.packageName).takeIf { id -> id != 0 } } ?: 0
 @FontRes private fun resolveBodyFontRes(context: Context): Int = listOf("ma_police", "leander", "body_font").firstNotNullOfOrNull { context.resources.getIdentifier(it, "font", context.packageName).takeIf { id -> id != 0 } } ?: 0
-private fun resolveNativeAppTypeface(context: Context): Typeface = resolveBodyFontRes(context).takeIf { it != 0 }?.let { runCatching { ResourcesCompat.getFont(context, it) }.getOrNull() } ?: Typeface.SANS_SERIF
-private fun ellipsizeToMaxWidth(text: String, paint: Paint, maxWidthPx: Float): String {
-    if (text.isBlank() || maxWidthPx <= 0f || paint.measureText(text) <= maxWidthPx) return text
-    val avail = (maxWidthPx - paint.measureText("…")).coerceAtLeast(0f)
-    var end = text.length
-    while (end > 0 && paint.measureText(text, 0, end) > avail) end--
-    return text.substring(0, end).trimEnd() + "…"
-}
 @Composable private fun rememberTitleFontFamily(): FontFamily { val c = LocalContext.current; return remember { val id = resolveTitleFontRes(c); if (id != 0) FontFamily(Font(id)) else FontFamily.SansSerif } }
 @Composable private fun rememberBodyFontFamily(): FontFamily { val c = LocalContext.current; return remember { val id = resolveBodyFontRes(c); if (id != 0) FontFamily(Font(id)) else FontFamily.SansSerif } }
 
@@ -749,10 +830,7 @@ private fun loadAgendaAndWeatherCache(context: Context): CachedAgendaWeather = r
                 }
             }
         }
-        return WeatherLocationBlock(
-            city = o.optString("city"),
-            slots = slots
-        )
+        return WeatherLocationBlock(city = o.optString("city"), slots = slots)
     }
     CachedAgendaWeather(
         AgendaContext(ag?.optString("dateLabel").orEmpty(), ag?.optString("nameDay").orEmpty(), ag?.optString("schoolHolidays").orEmpty(), goals),
@@ -776,22 +854,10 @@ private fun loadAgendaAndWeatherCache(context: Context): CachedAgendaWeather = r
     }
 }
 
-private data class MicroTarget(
-    val name: String,
-    val unit: String,
-    val value: Float,
-    val minRec: Float,
-    val maxRec: Float
-)
+private data class MicroTarget(val name: String, val unit: String, val value: Float, val minRec: Float, val maxRec: Float)
 
 @Composable
-private fun MicronutritionPage(
-    palette: CockpitPalette,
-    titleFontFamily: FontFamily,
-    bodyFontFamily: FontFamily,
-    modifier: Modifier = Modifier,
-    microRow: MicroRow? = null
-) {
+private fun MicronutritionPage(palette: CockpitPalette, titleFontFamily: FontFamily, bodyFontFamily: FontFamily, modifier: Modifier = Modifier, microRow: MicroRow? = null) {
     val minerals = remember(microRow) {
         listOf(
             MicroTarget("Magnésium", "mg", microRow?.mgMg?.toFloat() ?: 0f, 350f, 450f),
@@ -819,20 +885,8 @@ private fun MicronutritionPage(
 }
 
 @Composable
-private fun MicroGroupCard(
-    title: String,
-    items: List<MicroTarget>,
-    accent: Color,
-    palette: CockpitPalette,
-    titleFontFamily: FontFamily,
-    bodyFontFamily: FontFamily
-) {
-    StyledSurfaceCard(
-        modifier = Modifier.fillMaxWidth(),
-        border = BorderStroke(1.5.dp, palette.borderColor),
-        solidColor = palette.cardBg,
-        gradient = palette.cardGradient
-    ) {
+private fun MicroGroupCard(title: String, items: List<MicroTarget>, accent: Color, palette: CockpitPalette, titleFontFamily: FontFamily, bodyFontFamily: FontFamily) {
+    StyledSurfaceCard(modifier = Modifier.fillMaxWidth(), border = BorderStroke(1.5.dp, palette.borderColor), solidColor = palette.cardBg, gradient = palette.cardGradient) {
         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             SectionBadgePill(title, accent, titleFontFamily)
             items.forEach { item ->
@@ -847,52 +901,19 @@ private fun MicroGroupCard(
                     else -> "OK"
                 }
                 val ratio = (item.value / item.maxRec.coerceAtLeast(0.01f)).coerceIn(0f, 1f)
-
-                StyledSurfaceCard(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(12.dp),
-                    border = BorderStroke(1.dp, palette.dividerColor),
-                    solidColor = palette.subCardBg,
-                    gradient = palette.subCardGradient
-                ) {
+                StyledSurfaceCard(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp), border = BorderStroke(1.dp, palette.dividerColor), solidColor = palette.subCardBg, gradient = palette.subCardGradient) {
                     Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                             Text(item.name, fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = palette.textPrimary)
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Text(
-                                    "${item.value} / ${item.minRec.toInt()}–${item.maxRec.toInt()} ${item.unit}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontFamily = bodyFontFamily,
-                                    color = palette.textSecondary
-                                )
-                                Box(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(50))
-                                        .background(statusColor)
-                                        .padding(horizontal = 8.dp, vertical = 2.dp)
-                                ) {
+                                Text("${item.value} / ${item.minRec.toInt()}–${item.maxRec.toInt()} ${item.unit}", style = MaterialTheme.typography.labelSmall, fontFamily = bodyFontFamily, color = palette.textSecondary)
+                                Box(modifier = Modifier.clip(RoundedCornerShape(50)).background(statusColor).padding(horizontal = 8.dp, vertical = 2.dp)) {
                                     Text(statusLabel, fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Color.White, fontFamily = bodyFontFamily)
                                 }
                             }
                         }
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(8.dp)
-                                .clip(RoundedCornerShape(50))
-                                .background(palette.deepSubCardBg)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth(ratio)
-                                    .fillMaxHeight()
-                                    .clip(RoundedCornerShape(50))
-                                    .background(statusColor)
-                            )
+                        Box(modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(50)).background(palette.deepSubCardBg)) {
+                            Box(modifier = Modifier.fillMaxWidth(ratio).fillMaxHeight().clip(RoundedCornerShape(50)).background(statusColor))
                         }
                     }
                 }
@@ -903,144 +924,86 @@ private fun MicroGroupCard(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun RefMicroEditorCard(
-    endpointUrl: String,
-    palette: CockpitPalette,
-    titleFontFamily: FontFamily,
-    bodyFontFamily: FontFamily,
-    onSaved: () -> Unit = {}
-) {
+private fun RefMicroEditorCard(endpointUrl: String, palette: CockpitPalette, titleFontFamily: FontFamily, bodyFontFamily: FontFamily, onSaved: () -> Unit = {}) {
     val scope = rememberCoroutineScope()
+    var barcodeInput by remember { mutableStateOf("") }
+    var isLookingUp by remember { mutableStateOf(false) }
     var cle by remember { mutableStateOf("") }
     var nom by remember { mutableStateOf("") }
     var notes by remember { mutableStateOf("") }
-
     val fields = remember {
         listOf(
-            "Mg_mg" to "Magnésium (mg)",
-            "K_mg" to "Potassium (mg)",
-            "Ca_mg" to "Calcium (mg)",
-            "Fe_mg" to "Fer (mg)",
-            "Zn_mg" to "Zinc (mg)",
-            "Na_mg" to "Sodium (mg)",
-            "VitA_ug" to "Vitamine A (µg)",
-            "VitC_mg" to "Vitamine C (mg)",
-            "VitD_ug" to "Vitamine D (µg)",
-            "VitB12_ug" to "Vitamine B12 (µg)",
-            "VitB9_ug" to "Vitamine B9 (µg)",
-            "VitE_mg" to "Vitamine E (mg)"
+            "Mg_mg" to "Magnésium (mg)", "K_mg" to "Potassium (mg)",
+            "Ca_mg" to "Calcium (mg)", "Fe_mg" to "Fer (mg)",
+            "Zn_mg" to "Zinc (mg)", "Na_mg" to "Sodium (mg)",
+            "VitA_ug" to "Vitamine A (µg)", "VitC_mg" to "Vitamine C (mg)",
+            "VitD_ug" to "Vitamine D (µg)", "VitB12_ug" to "Vitamine B12 (µg)",
+            "VitB9_ug" to "Vitamine B9 (µg)", "VitE_mg" to "Vitamine E (mg)"
         )
     }
-
-    var values by remember {
-        mutableStateOf(fields.associate { it.first to "" })
-    }
+    var values by remember { mutableStateOf(fields.associate { it.first to "" }) }
     var isSaving by remember { mutableStateOf(false) }
     var feedback by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
 
-    StyledSurfaceCard(
-        modifier = Modifier.fillMaxWidth(),
-        border = BorderStroke(1.5.dp, Color(0xFFFBBF24)),
-        solidColor = palette.subCardBg,
-        gradient = palette.subCardGradient
-    ) {
+    StyledSurfaceCard(modifier = Modifier.fillMaxWidth(), border = BorderStroke(1.5.dp, Color(0xFFFBBF24)), solidColor = palette.subCardBg, gradient = palette.subCardGradient) {
         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             SectionBadgePill("AJOUTER / MAINTENIR REF_MICRO (100G/ML)", palette.accentAmber, titleFontFamily)
-            OutlinedTextField(
-                value = cle,
-                onValueChange = { cle = it },
-                singleLine = true,
-                label = { Text("Clé Yazio (ex. germe de ble)") },
-                modifier = Modifier.fillMaxWidth()
-            )
-            OutlinedTextField(
-                value = nom,
-                onValueChange = { nom = it },
-                singleLine = true,
-                label = { Text("Nom affiché") },
-                modifier = Modifier.fillMaxWidth()
-            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                OutlinedTextField(value = barcodeInput, onValueChange = { barcodeInput = it.filter { ch -> ch.isDigit() } }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), label = { Text("Code-barres EAN") }, modifier = Modifier.weight(1f))
+                Button(
+                    enabled = !isLookingUp && barcodeInput.length >= 8,
+                    onClick = {
+                        scope.launch {
+                            isLookingUp = true; feedback = null
+                            val res = fetchProductFromOpenFoodFacts(barcodeInput)
+                            isLookingUp = false
+                            if (res.found) {
+                                if (cle.isBlank()) cle = res.suggestedKey
+                                nom = res.productName; notes = res.notes
+                                val merged = values.toMutableMap()
+                                res.microValues100g.forEach { (k, v) -> if (v.isNotBlank()) merged[k] = v }
+                                values = merged
+                                feedback = true to "Pré-rempli (modifiable avant envoi)"
+                            } else feedback = false to "Scan : ${res.error}"
+                        }
+                    },
+                    shape = RoundedCornerShape(50),
+                    colors = ButtonDefaults.buttonColors(containerColor = palette.accentBlue, contentColor = Color.White)
+                ) { Text(if (isLookingUp) "..." else "Chercher", fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold) }
+            }
+            OutlinedTextField(value = cle, onValueChange = { cle = it }, singleLine = true, label = { Text("Clé Yazio (ex. germe de ble)") }, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(value = nom, onValueChange = { nom = it }, singleLine = true, label = { Text("Nom affiché") }, modifier = Modifier.fillMaxWidth())
             fields.chunked(2).forEach { pair ->
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                     pair.forEach { (key, label) ->
-                        OutlinedTextField(
-                            value = values[key].orEmpty(),
-                            onValueChange = { v -> values = values + (key to v) },
-                            singleLine = true,
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                            label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                            modifier = Modifier.weight(1f)
-                        )
+                        OutlinedTextField(value = values[key].orEmpty(), onValueChange = { v -> values = values + (key to v) }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) }, modifier = Modifier.weight(1f))
                     }
                 }
             }
-            OutlinedTextField(
-                value = notes,
-                onValueChange = { notes = it },
-                singleLine = true,
-                label = { Text("Notes (source / étiquette)") },
-                modifier = Modifier.fillMaxWidth()
-            )
+            OutlinedTextField(value = notes, onValueChange = { notes = it }, singleLine = true, label = { Text("Notes (source / étiquette)") }, modifier = Modifier.fillMaxWidth())
             Button(
                 enabled = !isSaving && cle.isNotBlank(),
                 onClick = {
                     scope.launch {
-                        isSaving = true
-                        feedback = null
-                        val payloadMap = mutableMapOf<String, Any?>(
-                            "Cle" to cle.trim().lowercase(Locale.FRANCE),
-                            "Nom" to nom.trim(),
-                            "Notes" to notes.trim()
-                        )
-                        fields.forEach { (key, _) ->
-                            val num = values[key]?.trim()?.replace(',', '.')?.toDoubleOrNull()
-                            payloadMap[key] = num ?: 0.0
-                        }
+                        isSaving = true; feedback = null
+                        val payloadMap = mutableMapOf<String, Any?>("Cle" to cle.trim().lowercase(Locale.FRANCE), "Nom" to nom.trim(), "Notes" to notes.trim())
+                        fields.forEach { (key, _) -> payloadMap[key] = values[key]?.trim()?.replace(',', '.')?.toDoubleOrNull() ?: 0.0 }
                         val res = upsertRefMicroToAppsScript(endpointUrl, payloadMap)
-                        feedback = res
-                        isSaving = false
-                        if (res.first) {
-                            cle = ""; nom = ""; notes = ""
-                            values = values.mapValues { "" }
-                            onSaved()
-                        }
+                        feedback = res; isSaving = false
+                        if (res.first) { barcodeInput = ""; cle = ""; nom = ""; notes = ""; values = values.mapValues { "" }; onSaved() }
                     }
                 },
                 shape = RoundedCornerShape(50),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = Color(0xFFFBBF24),
-                    contentColor = Color(0xFF141414)
-                ),
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFBBF24), contentColor = Color(0xFF141414)),
                 modifier = Modifier.fillMaxWidth()
-            ) {
-                Text(if (isSaving) "Envoi..." else "Enregistrer dans Ref_Micro", fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold)
-            }
-            feedback?.let { (ok, msg) ->
-                Text(
-                    text = msg,
-                    style = MaterialTheme.typography.bodySmall,
-                    fontFamily = bodyFontFamily,
-                    fontWeight = FontWeight.Bold,
-                    color = if (ok) palette.accentGreen else palette.accentRed
-                )
-            }
+            ) { Text(if (isSaving) "Envoi..." else "Enregistrer dans Ref_Micro", fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold) }
+            feedback?.let { (ok, msg) -> Text(msg, style = MaterialTheme.typography.bodySmall, fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = if (ok) palette.accentGreen else palette.accentRed) }
         }
     }
 }
 
 @Composable
-private fun AnnualVolumeStatsPage(
-    year: Int,
-    runMonthlyKm: List<MonthlyDistancePoint>,
-    bikeMonthlyKm: List<MonthlyDistancePoint>,
-    hikeMonthlyKm: List<MonthlyDistancePoint>,
-    palette: CockpitPalette,
-    titleFontFamily: FontFamily,
-    bodyFontFamily: FontFamily,
-    onBack: () -> Unit,
-    activitiesCount: Int = 0,
-    modifier: Modifier = Modifier
-) {
+private fun AnnualVolumeStatsPage(year: Int, runMonthlyKm: List<MonthlyDistancePoint>, bikeMonthlyKm: List<MonthlyDistancePoint>, hikeMonthlyKm: List<MonthlyDistancePoint>, palette: CockpitPalette, titleFontFamily: FontFamily, bodyFontFamily: FontFamily, onBack: () -> Unit, activitiesCount: Int = 0, modifier: Modifier = Modifier) {
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -1084,10 +1047,7 @@ private fun MonthlyBarChartCard(title: String, accentColor: Color, data: List<Mo
 }
 
 @Composable
-private fun FastingCalendarPage(
-    yearMonth: YearMonth, records: List<FastingDayRecord>, palette: CockpitPalette, titleFontFamily: FontFamily,
-    bodyFontFamily: FontFamily, onPreviousMonth: () -> Unit, onNextMonth: () -> Unit, onSelectDay: (Int) -> Unit, onBack: () -> Unit, modifier: Modifier = Modifier
-) {
+private fun FastingCalendarPage(yearMonth: YearMonth, records: List<FastingDayRecord>, palette: CockpitPalette, titleFontFamily: FontFamily, bodyFontFamily: FontFamily, onPreviousMonth: () -> Unit, onNextMonth: () -> Unit, onSelectDay: (Int) -> Unit, onBack: () -> Unit, modifier: Modifier = Modifier) {
     val firstDayOfWeek = remember(yearMonth) { (yearMonth.atDay(1).dayOfWeek.value - 1) % 7 }
     val daysInMonth = remember(yearMonth) { yearMonth.lengthOfMonth() }
     val byDay = remember(records) { records.associateBy { it.dayOfMonth } }
@@ -1111,9 +1071,7 @@ private fun FastingCalendarPage(
                 IconButton(onClick = onNextMonth) { Text("▶", color = palette.textPrimary) }
             }
             Row(modifier = Modifier.fillMaxWidth()) {
-                listOf("Lun", "Mar", "Mer", "Jeu", "Ven", "Sam", "Dim").forEach { d ->
-                    Text(d, modifier = Modifier.weight(1f), textAlign = TextAlign.Center, style = MaterialTheme.typography.labelSmall, fontFamily = bodyFontFamily, color = palette.textMuted)
-                }
+                listOf("Lun", "Mar", "Mer", "Jeu", "Ven", "Sam", "Dim").forEach { d -> Text(d, modifier = Modifier.weight(1f), textAlign = TextAlign.Center, style = MaterialTheme.typography.labelSmall, fontFamily = bodyFontFamily, color = palette.textMuted) }
             }
             val rows = (firstDayOfWeek + daysInMonth + 6) / 7
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -1132,37 +1090,11 @@ private fun FastingCalendarPage(
                                     totalMinutes >= 12 * 60 -> Color(0xFFF59E0B)
                                     else -> Color(0xFFDC2626)
                                 }
-                                val textColor = if (hasData) Color.White else palette.textPrimary
-                                val durationLabel = totalMinutes?.let { min ->
-                                    val h = min / 60
-                                    val m = min % 60
-                                    if (m == 0) "${h}h" else "${h}h%02d".format(Locale.FRANCE, m)
-                                }
-                                Box(
-                                    contentAlignment = Alignment.Center,
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .aspectRatio(1f)
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .background(bg)
-                                        .clickable { onSelectDay(dayNum) }
-                                ) {
+                                val durationLabel = totalMinutes?.let { min -> val h = min / 60; val m = min % 60; if (m == 0) "${h}h" else "${h}h%02d".format(Locale.FRANCE, m) }
+                                Box(contentAlignment = Alignment.Center, modifier = Modifier.weight(1f).aspectRatio(1f).clip(RoundedCornerShape(10.dp)).background(bg).clickable { onSelectDay(dayNum) }) {
                                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                        Text(
-                                            dayNum.toString(),
-                                            color = textColor,
-                                            fontFamily = bodyFontFamily,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            fontWeight = FontWeight.Bold
-                                        )
-                                        if (durationLabel != null) {
-                                            Text(
-                                                durationLabel,
-                                                color = Color.White,
-                                                fontFamily = bodyFontFamily,
-                                                style = MaterialTheme.typography.labelSmall
-                                            )
-                                        }
+                                        Text(dayNum.toString(), color = if (hasData) Color.White else palette.textPrimary, fontFamily = bodyFontFamily, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold)
+                                        if (durationLabel != null) Text(durationLabel, color = Color.White, fontFamily = bodyFontFamily, style = MaterialTheme.typography.labelSmall)
                                     }
                                 }
                             }
@@ -1174,8 +1106,7 @@ private fun FastingCalendarPage(
     }
 }
 
-@Composable
-private fun LegendBadge(color: Color, label: String, bodyFontFamily: FontFamily, palette: CockpitPalette) {
+@Composable private fun LegendBadge(color: Color, label: String, bodyFontFamily: FontFamily, palette: CockpitPalette) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         Box(modifier = Modifier.size(9.dp).clip(CircleShape).background(color))
         Text(label, style = MaterialTheme.typography.labelSmall, fontFamily = bodyFontFamily, color = palette.textPrimary)
@@ -1195,47 +1126,22 @@ private fun DrawScope.drawFastingDialFaceCanvas(center: Offset, dialRadius: Floa
         drawArc(col.copy(alpha = 0.85f), (zeroHourAngleDeg - 90f) + sf * totalSweepDeg, ((ef - sf) * totalSweepDeg).coerceAtLeast(0f), false, bandTopLeft, bandSize, style = Stroke(bandStrokeW, cap = StrokeCap.Butt))
     }
     val tickStep = if (maxScaleHours > 48.0) 12 else if (maxScaleHours > 24.0) 6 else 3
-    val tickRadiusOuter = dialRadius * 0.89f
-    val tickRadiusInnerMajor = dialRadius * 0.78f
-    val tickRadiusInnerMinor = dialRadius * 0.83f
     val maxHourInt = maxScaleHours.toInt().coerceAtLeast(1)
-
     for (h in 0..maxHourInt) {
         val fraction = (h.toDouble() / maxScaleHours).toFloat().coerceIn(0f, 1f)
-        val deg = (zeroHourAngleDeg - 90f) + fraction * totalSweepDeg
-        val rad = Math.toRadians(deg.toDouble())
-        val cosA = cos(rad).toFloat()
-        val sinA = sin(rad).toFloat()
+        val rad = Math.toRadians(((zeroHourAngleDeg - 90f) + fraction * totalSweepDeg).toDouble())
+        val cosA = cos(rad).toFloat(); val sinA = sin(rad).toFloat()
         val isMajor = h % tickStep == 0 || h == maxHourInt
-        val rStart = if (isMajor) tickRadiusInnerMajor else tickRadiusInnerMinor
-        drawLine(
-            color = inkColor.copy(alpha = if (isMajor) 0.85f else 0.4f),
-            start = Offset(center.x + cosA * rStart, center.y + sinA * rStart),
-            end = Offset(center.x + cosA * tickRadiusOuter, center.y + sinA * tickRadiusOuter),
-            strokeWidth = if (isMajor) 2.2.dp.toPx() else 1.1.dp.toPx(),
-            cap = StrokeCap.Round
-        )
+        val rStart = if (isMajor) dialRadius * 0.78f else dialRadius * 0.83f
+        drawLine(inkColor.copy(alpha = if (isMajor) 0.85f else 0.4f), Offset(center.x + cosA * rStart, center.y + sinA * rStart), Offset(center.x + cosA * dialRadius * 0.89f, center.y + sinA * dialRadius * 0.89f), if (isMajor) 2.2.dp.toPx() else 1.1.dp.toPx(), StrokeCap.Round)
     }
-
     drawIntoCanvas { c ->
-        val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = inkColor.toArgb()
-            textSize = (dialRadius * 0.085f).coerceIn(13f, 22f)
-            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-            textAlign = Paint.Align.CENTER
-        }
-        val maxH = maxScaleHours.toInt().coerceAtLeast(1)
-        for (h in 0..maxH step tickStep) {
+        val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = inkColor.toArgb(); textSize = (dialRadius * 0.085f).coerceIn(13f, 22f); typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD); textAlign = Paint.Align.CENTER }
+        for (h in 0..maxHourInt step tickStep) {
             val frac = (h.toDouble() / maxScaleHours).toFloat().coerceIn(0f, 1f)
             val rad = Math.toRadians(((zeroHourAngleDeg - 90f) + frac * totalSweepDeg).toDouble())
-            val rText = dialRadius * 1.14f
-            val tx = center.x + cos(rad).toFloat() * rText
-            val ty = center.y + sin(rad).toFloat() * rText + labelPaint.textSize * 0.35f
-            c.nativeCanvas.drawText("${h}h", tx, ty, labelPaint)
+            c.nativeCanvas.drawText("${h}h", center.x + cos(rad).toFloat() * dialRadius * 1.14f, center.y + sin(rad).toFloat() * dialRadius * 1.14f + labelPaint.textSize * 0.35f, labelPaint)
         }
-    }
-
-    drawIntoCanvas { c ->
         val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = inkColor.toArgb(); textSize = (dialRadius * 0.105f).coerceIn(17f, 30f); typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD); textAlign = Paint.Align.CENTER }
         c.nativeCanvas.drawText("FIN ($targetHoursLabel) • $plannedEndTimeText", center.x, center.y + dialRadius * 0.58f, p)
         if (plannedEndDateText.isNotBlank()) c.nativeCanvas.drawText(plannedEndDateText, center.x, center.y + dialRadius * 0.72f, p)
@@ -1248,66 +1154,24 @@ private fun DrawScope.drawCompassFastingNeedle(center: Offset, radius: Float, an
 }
 
 @Composable
-private fun FastingTachometerGauge(
-    elapsedHours: Double,
-    targetHours: Int,
-    startEpochMs: Long?,
-    elapsedMs: Long,
-    currentStage: FastingStageInfo,
-    palette: CockpitPalette,
-    bodyFontFamily: FontFamily
-) {
+private fun FastingTachometerGauge(elapsedHours: Double, targetHours: Int, startEpochMs: Long?, elapsedMs: Long, currentStage: FastingStageInfo, palette: CockpitPalette, bodyFontFamily: FontFamily) {
     val maxScaleHours = if (targetHours > 24 || elapsedHours > 24.0) max(24.0, targetHours.toDouble()) else 24.0
     val angle = 225f + ((elapsedHours.coerceIn(0.0, maxScaleHours) / maxScaleHours).toFloat() * 270f)
     val endMs = remember(startEpochMs, targetHours) { computePlannedEndEpochMs(startEpochMs, targetHours) }
     val remainingMs = max(0L, targetHours * 3_600_000L - elapsedMs)
     val pct = ((elapsedHours / targetHours.coerceAtLeast(1)) * 100.0).roundToInt().coerceIn(0, 999)
-
-    StyledSurfaceCard(
-        modifier = Modifier.fillMaxWidth(),
-        border = BorderStroke(1.5.dp, palette.borderColor),
-        solidColor = palette.subCardBg,
-        gradient = palette.subCardGradient
-    ) {
-        Column(
-            modifier = Modifier.padding(12.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
+    StyledSurfaceCard(modifier = Modifier.fillMaxWidth(), border = BorderStroke(1.5.dp, palette.borderColor), solidColor = palette.subCardBg, gradient = palette.subCardGradient) {
+        Column(modifier = Modifier.padding(12.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Box(modifier = Modifier.fillMaxWidth().height(230.dp)) {
                 Canvas(modifier = Modifier.fillMaxSize()) {
                     val r = min(size.width, size.height) * 0.45f
-                    drawFastingDialFaceCanvas(
-                        center, r, 225f, 270f, maxScaleHours,
-                        endMs?.let(::formatEpochHourMinute) ?: "--:--",
-                        endMs?.let(::formatEpochShortDayDate).orEmpty(),
-                        "${targetHours}h"
-                    )
+                    drawFastingDialFaceCanvas(center, r, 225f, 270f, maxScaleHours, endMs?.let(::formatEpochHourMinute) ?: "--:--", endMs?.let(::formatEpochShortDayDate).orEmpty(), "${targetHours}h")
                     drawCompassFastingNeedle(center, r, angle)
                 }
             }
-            Text(
-                "${formatDurationHoursMinutes(elapsedMs)} / ${targetHours}h ($pct%) • Reste ${formatDurationHoursMinutes(remainingMs)}",
-                style = MaterialTheme.typography.bodyMedium,
-                fontFamily = bodyFontFamily,
-                fontWeight = FontWeight.ExtraBold,
-                color = palette.textPrimary
-            )
-            Text(
-                "Début : ${startEpochMs?.let(::formatEpochDateTimeFr) ?: "—"}  •  Fin : ${endMs?.let(::formatEpochDateTimeFr) ?: "—"}",
-                style = MaterialTheme.typography.labelSmall,
-                fontFamily = bodyFontFamily,
-                color = palette.textSecondary
-            )
-            if (elapsedMs > 0L) {
-                Text(
-                    "${currentStage.title} — ${currentStage.subtitle}",
-                    style = MaterialTheme.typography.bodySmall,
-                    fontFamily = bodyFontFamily,
-                    fontWeight = FontWeight.Bold,
-                    color = currentStage.accentColor
-                )
-            }
+            Text("${formatDurationHoursMinutes(elapsedMs)} / ${targetHours}h ($pct%) • Reste ${formatDurationHoursMinutes(remainingMs)}", style = MaterialTheme.typography.bodyMedium, fontFamily = bodyFontFamily, fontWeight = FontWeight.ExtraBold, color = palette.textPrimary)
+            Text("Début : ${startEpochMs?.let(::formatEpochDateTimeFr) ?: "—"}  •  Fin : ${endMs?.let(::formatEpochDateTimeFr) ?: "—"}", style = MaterialTheme.typography.labelSmall, fontFamily = bodyFontFamily, color = palette.textSecondary)
+            if (elapsedMs > 0L) Text("${currentStage.title} — ${currentStage.subtitle}", style = MaterialTheme.typography.bodySmall, fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = currentStage.accentColor)
         }
     }
 }
@@ -1320,13 +1184,8 @@ private fun IntermittentFastingPage(palette: CockpitPalette, titleFontFamily: Fo
     var nowEpochMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(context, fastingState.isRunning, fastingState.startEpochMs, fastingState.lastEndEpochMs) { syncFastingStateToWidgetStorage(context, fastingState) }
     LaunchedEffect(fastingState.isRunning) { while (true) { nowEpochMs = System.currentTimeMillis(); delay(if (fastingState.isRunning) 1_000L else 15_000L) } }
-    val startMs = fastingState.startEpochMs
-    val endMs = fastingState.lastEndEpochMs
-    val elapsedMs = when {
-        fastingState.isRunning && startMs != null -> max(0L, nowEpochMs - startMs)
-        startMs != null && endMs != null -> max(0L, endMs - startMs)
-        else -> 0L
-    }
+    val startMs = fastingState.startEpochMs; val endMs = fastingState.lastEndEpochMs
+    val elapsedMs = when { fastingState.isRunning && startMs != null -> max(0L, nowEpochMs - startMs); startMs != null && endMs != null -> max(0L, endMs - startMs); else -> 0L }
     val elapsedH = elapsedMs / 3_600_000.0
     val stage = FASTING_STAGES.lastOrNull { elapsedH >= it.startHours } ?: FASTING_STAGES.first()
     val weekCells = remember(fastingState, nowEpochMs) { computeAlignedWeekDayCells(fastingState, nowEpochMs) }
@@ -1350,40 +1209,8 @@ private fun IntermittentFastingPage(palette: CockpitPalette, titleFontFamily: Fo
                 }
                 FastingTachometerGauge(elapsedH, fastingState.targetHours, fastingState.startEpochMs, elapsedMs, stage, palette, bodyFontFamily)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(
-                        onClick = {
-                            playClick()
-                            val now = System.currentTimeMillis()
-                            fastingState = fastingState.copy(isRunning = true, startEpochMs = now).also { saveFastingState(context, it) }
-                            FastingForegroundService.startFasting(context, now)
-                        },
-                        shape = RoundedCornerShape(50),
-                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFBBF24), contentColor = Color(0xFF141414)),
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Text("Démarrer", fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold)
-                    }
-                    Button(
-                        onClick = {
-                            playClick()
-                            val now = System.currentTimeMillis()
-                            val s = fastingState.startEpochMs ?: now
-                            val e = max(now, s)
-                            fastingState = fastingState.copy(
-                                isRunning = false,
-                                startEpochMs = s,
-                                lastEndEpochMs = e,
-                                history = (listOf(FastingSessionRecord(s, e)) + fastingState.history).take(15)
-                            ).also { saveFastingState(context, it) }
-                            FastingStorage(context).recordCompletedSession(s, e)
-                            FastingForegroundService.stopFasting(context)
-                        },
-                        shape = RoundedCornerShape(50),
-                        colors = ButtonDefaults.buttonColors(containerColor = palette.accentRed, contentColor = Color.White),
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Text("Terminé", fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold)
-                    }
+                    Button(onClick = { playClick(); val now = System.currentTimeMillis(); fastingState = fastingState.copy(isRunning = true, startEpochMs = now).also { saveFastingState(context, it) }; FastingForegroundService.startFasting(context, now) }, shape = RoundedCornerShape(50), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFBBF24), contentColor = Color(0xFF141414)), modifier = Modifier.weight(1f)) { Text("Démarrer", fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold) }
+                    Button(onClick = { playClick(); val now = System.currentTimeMillis(); val s = fastingState.startEpochMs ?: now; val e = max(now, s); fastingState = fastingState.copy(isRunning = false, startEpochMs = s, lastEndEpochMs = e, history = (listOf(FastingSessionRecord(s, e)) + fastingState.history).take(15)).also { saveFastingState(context, it) }; FastingStorage(context).recordCompletedSession(s, e); FastingForegroundService.stopFasting(context) }, shape = RoundedCornerShape(50), colors = ButtonDefaults.buttonColors(containerColor = palette.accentRed, contentColor = Color.White), modifier = Modifier.weight(1f)) { Text("Terminé", fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold) }
                 }
                 WeekFastingTable(weekCells, avgMs, palette, bodyFontFamily)
             }
@@ -1391,165 +1218,40 @@ private fun IntermittentFastingPage(palette: CockpitPalette, titleFontFamily: Fo
     }
 }
 
-@Composable
-private fun WeekFastingTable(cells: List<WeekDayFastingCell>, avgMs: Long, palette: CockpitPalette, bodyFontFamily: FontFamily) {
-    Column(
-        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(palette.deepSubCardBg).padding(8.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp)
-    ) {
+@Composable private fun WeekFastingTable(cells: List<WeekDayFastingCell>, avgMs: Long, palette: CockpitPalette, bodyFontFamily: FontFamily) {
+    Column(modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(palette.deepSubCardBg).padding(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-            cells.forEach {
-                Box(contentAlignment = Alignment.Center, modifier = Modifier.weight(1f).background(Color(0xFFFBBF24), RoundedCornerShape(6.dp)).padding(vertical = 4.dp)) {
-                    Text(it.shortLetter, fontFamily = bodyFontFamily, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, color = Color(0xFF141414))
-                }
-            }
-            Box(contentAlignment = Alignment.Center, modifier = Modifier.weight(1f).background(palette.accentRed, RoundedCornerShape(6.dp)).padding(vertical = 4.dp)) {
-                Text("MOY", fontFamily = bodyFontFamily, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, color = Color.White)
-            }
+            cells.forEach { Box(contentAlignment = Alignment.Center, modifier = Modifier.weight(1f).background(Color(0xFFFBBF24), RoundedCornerShape(6.dp)).padding(vertical = 4.dp)) { Text(it.shortLetter, fontFamily = bodyFontFamily, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, color = Color(0xFF141414)) } }
+            Box(contentAlignment = Alignment.Center, modifier = Modifier.weight(1f).background(palette.accentRed, RoundedCornerShape(6.dp)).padding(vertical = 4.dp)) { Text("MOY", fontFamily = bodyFontFamily, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, color = Color.White) }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-            cells.forEach {
-                Box(contentAlignment = Alignment.Center, modifier = Modifier.weight(1f).padding(vertical = 4.dp)) {
-                    Text(if (it.durationMs > 0L) formatDurationHoursMinutes(it.durationMs) else "-", fontFamily = bodyFontFamily, fontSize = 9.sp, color = palette.textPrimary)
-                }
-            }
-            Box(contentAlignment = Alignment.Center, modifier = Modifier.weight(1f).padding(vertical = 4.dp)) {
-                Text(if (avgMs > 0L) formatDurationHoursMinutes(avgMs) else "-", fontFamily = bodyFontFamily, fontSize = 9.sp, color = palette.accentGreen)
-            }
+            cells.forEach { Box(contentAlignment = Alignment.Center, modifier = Modifier.weight(1f).padding(vertical = 4.dp)) { Text(if (it.durationMs > 0L) formatDurationHoursMinutes(it.durationMs) else "-", fontFamily = bodyFontFamily, fontSize = 9.sp, color = palette.textPrimary) } }
+            Box(contentAlignment = Alignment.Center, modifier = Modifier.weight(1f).padding(vertical = 4.dp)) { Text(if (avgMs > 0L) formatDurationHoursMinutes(avgMs) else "-", fontFamily = bodyFontFamily, fontSize = 9.sp, color = palette.accentGreen) }
         }
     }
 }
 
-private fun isTodayDateLabel(rawDate: String, today: LocalDate): Boolean =
-    parseFlexibleLocalDate(rawDate) == today || rawDate.contains(String.format(Locale.FRANCE, "%02d/%02d", today.dayOfMonth, today.monthValue))
-
-private fun formatFrenchDayMonthYear(date: LocalDate = LocalDate.now()): String =
-    date.format(DateTimeFormatter.ofPattern("EEEE dd MMM yyyy", Locale.FRANCE))
-
-private fun formatSleepHoursMinutes(rawSleep: String): String {
-    val trimmed = rawSleep.trim(); if (trimmed.isBlank()) return ""
-    val dec = trimmed.replace(",", ".").toDoubleOrNull()
-    return if (dec != null && dec > 0.0) String.format(Locale.FRANCE, "%dh%02d", (dec * 60.0).roundToInt() / 60, (dec * 60.0).roundToInt() % 60) else "${trimmed}h"
-}
-
-private fun computeCalorieTargetAndDiff(health: HealthSnapshot, activities: List<ActivityItem>): Pair<String, String> {
-    val today = LocalDate.now()
-    val activeKcalToday = activities.filter { isTodayDateLabel(it.date, today) }.sumOf { parseNumberFrench(it.caloriesKcal) ?: 0.0 }.roundToInt()
-    val targetWithActivities = YAZIO_BASE_CALORIES_KCAL + activeKcalToday
-    val intakeKcal = parseNumberFrench(health.nutritionCaloriesKcal)?.roundToInt() ?: 0
-    val delta = intakeKcal - targetWithActivities
-    val signText = when { delta > 0 -> "+$delta kcal"; delta < 0 -> "$delta kcal"; else -> "0 kcal" }
-    val dateLabel = health.nutritionDate.ifBlank { String.format(Locale.FRANCE, "%02d/%02d", today.dayOfMonth, today.monthValue) }
-    return "$signText (cible $targetWithActivities)" to dateLabel
-}
-
-private fun formatMealsBreakdownEntries(rawMealsSummary: String): List<HealthMetricEntry> {
-    val labelsOrder = listOf("Petit-déjeuner", "Déjeuner", "Encas", "Dîner")
-    val valuesByLabel = mutableMapOf<String, String>()
-    if (rawMealsSummary.isNotBlank()) {
-        for (token in rawMealsSummary.split("•", "|", ";", "\n")) {
-            val clean = token.trim(); if (clean.isBlank()) continue
-            val lower = Normalizer.normalize(clean.lowercase(Locale.FRANCE), Normalizer.Form.NFD).replace("\\p{Mn}+".toRegex(), "")
-            val num = Regex("(-?\\d+(?:[.,]\\d+)?)").find(clean)?.value?.replace(",", ".")?.toDoubleOrNull()?.roundToInt()?.toString() ?: "0"
-            when {
-                lower.contains("p.dej") || lower.contains("pdej") || lower.contains("petit") -> valuesByLabel["Petit-déjeuner"] = num
-                lower.contains("encas") || lower.contains("coll") || lower.contains("gouter") || lower.contains("goûter") -> valuesByLabel["Encas"] = num
-                lower.contains("din") || lower.contains("diner") || lower.contains("dîner") || lower.contains("soir") -> valuesByLabel["Dîner"] = num
-                lower.contains("dej") -> valuesByLabel["Déjeuner"] = num
-            }
-        }
-    }
-    return labelsOrder.map { HealthMetricEntry(it, valuesByLabel[it].orEmpty().ifBlank { "0" }, isMealRow = true) }
-}
-
+private fun isTodayDateLabel(rawDate: String, today: LocalDate): Boolean = parseFlexibleLocalDate(rawDate) == today || rawDate.contains(String.format(Locale.FRANCE, "%02d/%02d", today.dayOfMonth, today.monthValue))
+private fun formatFrenchDayMonthYear(date: LocalDate = LocalDate.now()): String = date.format(DateTimeFormatter.ofPattern("EEEE dd MMM yyyy", Locale.FRANCE))
+private fun formatSleepHoursMinutes(rawSleep: String): String { val trimmed = rawSleep.trim(); if (trimmed.isBlank()) return ""; val dec = trimmed.replace(",", ".").toDoubleOrNull(); return if (dec != null && dec > 0.0) String.format(Locale.FRANCE, "%dh%02d", (dec * 60.0).roundToInt() / 60, (dec * 60.0).roundToInt() % 60) else "${trimmed}h" }
+private fun computeCalorieTargetAndDiff(health: HealthSnapshot, activities: List<ActivityItem>): Pair<String, String> { val today = LocalDate.now(); val activeKcalToday = activities.filter { isTodayDateLabel(it.date, today) }.sumOf { parseNumberFrench(it.caloriesKcal) ?: 0.0 }.roundToInt(); val targetWithActivities = YAZIO_BASE_CALORIES_KCAL + activeKcalToday; val intakeKcal = parseNumberFrench(health.nutritionCaloriesKcal)?.roundToInt() ?: 0; val delta = intakeKcal - targetWithActivities; val signText = when { delta > 0 -> "+$delta kcal"; delta < 0 -> "$delta kcal"; else -> "0 kcal" }; val dateLabel = health.nutritionDate.ifBlank { String.format(Locale.FRANCE, "%02d/%02d", today.dayOfMonth, today.monthValue) }; return "$signText (cible $targetWithActivities)" to dateLabel }
+private fun formatMealsBreakdownEntries(rawMealsSummary: String): List<HealthMetricEntry> { val labelsOrder = listOf("Petit-déjeuner", "Déjeuner", "Encas", "Dîner"); val valuesByLabel = mutableMapOf<String, String>(); if (rawMealsSummary.isNotBlank()) for (token in rawMealsSummary.split("•", "|", ";", "\n")) { val clean = token.trim(); if (clean.isBlank()) continue; val lower = Normalizer.normalize(clean.lowercase(Locale.FRANCE), Normalizer.Form.NFD).replace("\\p{Mn}+".toRegex(), ""); val num = Regex("(-?\\d+(?:[.,]\\d+)?)").find(clean)?.value?.replace(",", ".")?.toDoubleOrNull()?.roundToInt()?.toString() ?: "0"; when { lower.contains("p.dej") || lower.contains("pdej") || lower.contains("petit") -> valuesByLabel["Petit-déjeuner"] = num; lower.contains("encas") || lower.contains("coll") || lower.contains("gouter") || lower.contains("goûter") -> valuesByLabel["Encas"] = num; lower.contains("din") || lower.contains("diner") || lower.contains("dîner") || lower.contains("soir") -> valuesByLabel["Dîner"] = num; lower.contains("dej") -> valuesByLabel["Déjeuner"] = num } }; return labelsOrder.map { HealthMetricEntry(it, valuesByLabel[it].orEmpty().ifBlank { "0" }, isMealRow = true) } }
 private fun wmoCodeToEmoji(code: Int): String = when (code) { 0 -> "☀️"; 1, 2 -> "🌤️"; 3 -> "☁️"; 45, 48 -> "🌫️"; in 51..57 -> "🌦️"; in 61..67, in 80..82 -> "🌧️"; in 71..77, 85, 86 -> "❄️"; in 95..99 -> "⛈️"; else -> "🌤️" }
-private fun getCurrentLocationOrFallback(context: Context): Pair<Double, Double> {
-    val hasFine = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
-    val hasCoarse = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
-    if (!hasFine && !hasCoarse) return 48.8178 to 2.4356
-    val lm = context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager ?: return 48.8178 to 2.4356
-    var best: Location? = null
-    for (p in listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER, LocationManager.PASSIVE_PROVIDER)) {
-        val l = runCatching { lm.getLastKnownLocation(p) }.getOrNull() ?: continue
-        if (best == null || l.time > best.time) best = l
-    }
-    return if (best != null) best.latitude to best.longitude else 48.8178 to 2.4356
-}
-
+private fun getCurrentLocationOrFallback(context: Context): Pair<Double, Double> { val hasFine = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED; val hasCoarse = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED; if (!hasFine && !hasCoarse) return 48.8178 to 2.4356; val lm = context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager ?: return 48.8178 to 2.4356; var best: Location? = null; for (p in listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER, LocationManager.PASSIVE_PROVIDER)) { val l = runCatching { lm.getLastKnownLocation(p) }.getOrNull() ?: continue; if (best == null || l.time > best.time) best = l }; return if (best != null) best.latitude to best.longitude else 48.8178 to 2.4356 }
 private fun weeklyWeatherCacheFile(context: Context): File = File(context.filesDir, "weekly_weather_cache.json")
-private fun saveWeeklyWeatherToCache(context: Context, days: List<WeeklyDayWeather>) = runCatching {
-    weeklyWeatherCacheFile(context).writeText(JSONArray().apply { days.forEach { put(JSONObject().put("dayShort", it.dayShort).put("dateShort", it.dateShort).put("icon", it.icon).put("minTemp", it.minTemp).put("maxTemp", it.maxTemp).put("rainPct", it.rainPct)) } }.toString())
-}
-private fun loadWeeklyWeatherFromCache(context: Context): List<WeeklyDayWeather> = runCatching {
-    val f = weeklyWeatherCacheFile(context); if (!f.exists()) return@runCatching emptyList()
-    val arr = JSONArray(f.readText())
-    buildList { for (i in 0 until arr.length()) arr.optJSONObject(i)?.let { add(WeeklyDayWeather(it.optString("dayShort"), it.optString("dateShort"), it.optString("icon", "🌤️"), it.optString("minTemp"), it.optString("maxTemp"), it.optString("rainPct"))) } }
-}.getOrDefault(emptyList())
-
-private suspend fun fetchWeeklyWeatherForDevice(context: Context): List<WeeklyDayWeather> = withContext(Dispatchers.IO) {
-    runCatching {
-        val (lat, lon) = getCurrentLocationOrFallback(context)
-        val conn = (URL("https://api.open-meteo.com/v1/forecast?latitude=$lat&longitude=$lon&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=Europe%2FParis&forecast_days=7").openConnection() as HttpURLConnection).apply { requestMethod = "GET"; connectTimeout = 8000; readTimeout = 10000 }
-        val text = conn.inputStream.bufferedReader().use { it.readText() }; conn.disconnect()
-        val daily = JSONObject(text).optJSONObject("daily") ?: return@runCatching emptyList()
-        val times = daily.optJSONArray("time") ?: return@runCatching emptyList()
-        val codes = daily.optJSONArray("weather_code"); val maxTemps = daily.optJSONArray("temperature_2m_max"); val minTemps = daily.optJSONArray("temperature_2m_min"); val rains = daily.optJSONArray("precipitation_probability_max")
-        (0 until times.length()).map { i ->
-            val dateStr = times.optString(i, "")
-            val parsed = runCatching { LocalDate.parse(dateStr.take(10), DateTimeFormatter.ISO_LOCAL_DATE) }.getOrNull()
-            WeeklyDayWeather(parsed?.format(DateTimeFormatter.ofPattern("EEE", Locale.FRANCE))?.replace(".", "")?.replaceFirstChar { it.uppercase(Locale.FRANCE) } ?: dateStr.takeLast(5), parsed?.let { String.format(Locale.FRANCE, "%02d/%02d", it.dayOfMonth, it.monthValue) } ?: "", wmoCodeToEmoji(codes?.optInt(i, -1) ?: -1), minTemps?.optDouble(i, Double.NaN)?.takeIf { !it.isNaN() }?.let { "${it.roundToInt()}°" } ?: "", maxTemps?.optDouble(i, Double.NaN)?.takeIf { !it.isNaN() }?.let { "${it.roundToInt()}°" } ?: "", rains?.optDouble(i, Double.NaN)?.takeIf { !it.isNaN() }?.let { "${it.roundToInt()}%" } ?: "")
-        }
-    }.getOrDefault(emptyList())
-}
-
+private fun saveWeeklyWeatherToCache(context: Context, days: List<WeeklyDayWeather>) = runCatching { weeklyWeatherCacheFile(context).writeText(JSONArray().apply { days.forEach { put(JSONObject().put("dayShort", it.dayShort).put("dateShort", it.dateShort).put("icon", it.icon).put("minTemp", it.minTemp).put("maxTemp", it.maxTemp).put("rainPct", it.rainPct)) } }.toString()) }
+private fun loadWeeklyWeatherFromCache(context: Context): List<WeeklyDayWeather> = runCatching { val f = weeklyWeatherCacheFile(context); if (!f.exists()) return@runCatching emptyList(); val arr = JSONArray(f.readText()); buildList { for (i in 0 until arr.length()) arr.optJSONObject(i)?.let { add(WeeklyDayWeather(it.optString("dayShort"), it.optString("dateShort"), it.optString("icon", "🌤️"), it.optString("minTemp"), it.optString("maxTemp"), it.optString("rainPct"))) } } }.getOrDefault(emptyList())
+private suspend fun fetchWeeklyWeatherForDevice(context: Context): List<WeeklyDayWeather> = withContext(Dispatchers.IO) { runCatching { val (lat, lon) = getCurrentLocationOrFallback(context); val conn = (URL("https://api.open-meteo.com/v1/forecast?latitude=$lat&longitude=$lon&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=Europe%2FParis&forecast_days=7").openConnection() as HttpURLConnection).apply { requestMethod = "GET"; connectTimeout = 8000; readTimeout = 10000 }; val text = conn.inputStream.bufferedReader().use { it.readText() }; conn.disconnect(); val daily = JSONObject(text).optJSONObject("daily") ?: return@runCatching emptyList(); val times = daily.optJSONArray("time") ?: return@runCatching emptyList(); val codes = daily.optJSONArray("weather_code"); val maxTemps = daily.optJSONArray("temperature_2m_max"); val minTemps = daily.optJSONArray("temperature_2m_min"); val rains = daily.optJSONArray("precipitation_probability_max"); (0 until times.length()).map { i -> val dateStr = times.optString(i, ""); val parsed = runCatching { LocalDate.parse(dateStr.take(10), DateTimeFormatter.ISO_LOCAL_DATE) }.getOrNull(); WeeklyDayWeather(parsed?.format(DateTimeFormatter.ofPattern("EEE", Locale.FRANCE))?.replace(".", "")?.replaceFirstChar { it.uppercase(Locale.FRANCE) } ?: dateStr.takeLast(5), parsed?.let { String.format(Locale.FRANCE, "%02d/%02d", it.dayOfMonth, it.monthValue) } ?: "", wmoCodeToEmoji(codes?.optInt(i, -1) ?: -1), minTemps?.optDouble(i, Double.NaN)?.takeIf { !it.isNaN() }?.let { "${it.roundToInt()}°" } ?: "", maxTemps?.optDouble(i, Double.NaN)?.takeIf { !it.isNaN() }?.let { "${it.roundToInt()}°" } ?: "", rains?.optDouble(i, Double.NaN)?.takeIf { !it.isNaN() }?.let { "${it.roundToInt()}%" } ?: "") } }.getOrDefault(emptyList()) }
 private fun tracesCacheFile(context: Context): File = File(context.filesDir, "garmin_traces_cache.json")
-private fun saveTracesToCache(context: Context, traces: Map<String, DisciplineTraceData>) = runCatching {
-    val obj = JSONObject()
-    for ((k, d) in traces) obj.put(k, JSONObject().put("activityId", d.activityId).put("name", d.name).put("startTimeLocal", d.startTimeLocal).put("distanceKm", d.distanceKm).put("elevationGainM", d.elevationGainM).put("points", JSONArray().apply { d.points.forEach { put(JSONObject().put("lat", it.lat).put("lon", it.lon)) } }))
-    tracesCacheFile(context).writeText(JSONObject().put("traces", obj).toString())
-}
-private fun parseTracesFromJsonString(body: String): Map<String, DisciplineTraceData> = runCatching {
-    val obj = JSONObject(body).optJSONObject("traces") ?: return@runCatching emptyMap()
-    buildMap {
-        for (k in listOf("course", "velo", "randonnee")) {
-            val item = obj.optJSONObject(k) ?: continue; val arr = item.optJSONArray("points") ?: continue
-            val pts = buildList { for (i in 0 until arr.length()) arr.optJSONObject(i)?.let { p -> val lat = p.optDouble("lat", Double.NaN); val lon = p.optDouble("lon", Double.NaN); if (!lat.isNaN() && !lon.isNaN()) add(TracePoint(lat, lon)) } }
-            if (pts.size >= 2) put(k, DisciplineTraceData(item.opt("activityId")?.toString().orEmpty(), item.optString("name"), item.optString("startTimeLocal"), item.optDouble("distanceKm", 0.0), item.optInt("elevationGainM", 0), pts))
-        }
-    }
-}.getOrDefault(emptyMap())
+private fun saveTracesToCache(context: Context, traces: Map<String, DisciplineTraceData>) = runCatching { val obj = JSONObject(); for ((k, d) in traces) obj.put(k, JSONObject().put("activityId", d.activityId).put("name", d.name).put("startTimeLocal", d.startTimeLocal).put("distanceKm", d.distanceKm).put("elevationGainM", d.elevationGainM).put("points", JSONArray().apply { d.points.forEach { put(JSONObject().put("lat", it.lat).put("lon", it.lon)) } })); tracesCacheFile(context).writeText(JSONObject().put("traces", obj).toString()) }
+private fun parseTracesFromJsonString(body: String): Map<String, DisciplineTraceData> = runCatching { val obj = JSONObject(body).optJSONObject("traces") ?: return@runCatching emptyMap(); buildMap { for (k in listOf("course", "velo", "randonnee")) { val item = obj.optJSONObject(k) ?: continue; val arr = item.optJSONArray("points") ?: continue; val pts = buildList { for (i in 0 until arr.length()) arr.optJSONObject(i)?.let { p -> val lat = p.optDouble("lat", Double.NaN); val lon = p.optDouble("lon", Double.NaN); if (!lat.isNaN() && !lon.isNaN()) add(TracePoint(lat, lon)) } }; if (pts.size >= 2) put(k, DisciplineTraceData(item.opt("activityId")?.toString().orEmpty(), item.optString("name"), item.optString("startTimeLocal"), item.optDouble("distanceKm", 0.0), item.optInt("elevationGainM", 0), pts)) } } }.getOrDefault(emptyMap())
 private fun loadTracesFromCache(context: Context): Map<String, DisciplineTraceData> = runCatching { val f = tracesCacheFile(context); if (!f.exists()) emptyMap() else parseTracesFromJsonString(f.readText()) }.getOrDefault(emptyMap())
-private suspend fun fetchGarminTracesFromGitHub(context: Context): Map<String, DisciplineTraceData> = withContext(Dispatchers.IO) {
-    runCatching {
-        val url = GARMIN_TRACES_RAW_URL + if (GARMIN_TRACES_RAW_URL.contains("?")) "&t=${System.currentTimeMillis()}" else "?t=${System.currentTimeMillis()}"
-        val conn = (URL(url).openConnection() as HttpURLConnection).apply { requestMethod = "GET"; connectTimeout = 8000; readTimeout = 12000; useCaches = false }
-        val body = conn.inputStream.bufferedReader().use { it.readText() }; conn.disconnect()
-        parseTracesFromJsonString(body).also { if (it.isNotEmpty()) saveTracesToCache(context, it) }
-    }.getOrDefault(emptyMap())
-}
-
+private suspend fun fetchGarminTracesFromGitHub(context: Context): Map<String, DisciplineTraceData> = withContext(Dispatchers.IO) { runCatching { val url = GARMIN_TRACES_RAW_URL + if (GARMIN_TRACES_RAW_URL.contains("?")) "&t=${System.currentTimeMillis()}" else "?t=${System.currentTimeMillis()}"; val conn = (URL(url).openConnection() as HttpURLConnection).apply { requestMethod = "GET"; connectTimeout = 8000; readTimeout = 12000; useCaches = false }; val body = conn.inputStream.bufferedReader().use { it.readText() }; conn.disconnect(); parseTracesFromJsonString(body).also { if (it.isNotEmpty()) saveTracesToCache(context, it) } }.getOrDefault(emptyMap()) }
 private fun lonToWorldX(lon: Double, zoom: Int): Double = ((lon + 180.0) / 360.0) * 2.0.pow(zoom) * 256.0
 private fun latToWorldY(lat: Double, zoom: Int): Double { val r = Math.toRadians(lat.coerceIn(-85.05112878, 85.05112878)); return ((1.0 - ln(tan(r) + (1.0 / cos(r))) / Math.PI) / 2.0) * 2.0.pow(zoom) * 256.0 }
+private suspend fun fetchMapOverlayForTrace(points: List<TracePoint>, viewWidthPx: Float = 900f, viewHeightPx: Float = 520f): MapOverlayBundle? = withContext(Dispatchers.IO) { if (points.size < 2) return@withContext null; val minLat = points.minOf { it.lat }; val maxLat = points.maxOf { it.lat }; val minLon = points.minOf { it.lon }; val maxLon = points.maxOf { it.lon }; var chosenZoom = 14; for (z in 16 downTo 10) if (max(lonToWorldX(maxLon, z) - lonToWorldX(minLon, z), 64.0) <= 420.0 && max(latToWorldY(minLat, z) - latToWorldY(maxLat, z), 64.0) <= 280.0) { chosenZoom = z; break }; val centerX = (lonToWorldX(minLon, chosenZoom) + lonToWorldX(maxLon, chosenZoom)) * 0.5; val centerY = (latToWorldY(maxLat, chosenZoom) + latToWorldY(minLat, chosenZoom)) * 0.5; val fitScale = min((max(viewWidthPx, 200f) * 0.80) / max(lonToWorldX(maxLon, chosenZoom) - lonToWorldX(minLon, chosenZoom), 32.0), (max(viewHeightPx, 160f) * 0.80) / max(latToWorldY(minLat, chosenZoom) - latToWorldY(maxLat, chosenZoom), 32.0)).coerceAtLeast(0.05); val visibleWorldW = max(viewWidthPx, 200f) / fitScale; val visibleWorldH = max(viewHeightPx, 160f) / fitScale; val originX = centerX - visibleWorldW * 0.5; val originY = centerY - visibleWorldH * 0.5; val maxTileIdx = (2.0.pow(chosenZoom).toInt() - 1).coerceAtLeast(0); val txStart = ((originX / 256.0).toInt() - 1).coerceIn(0, maxTileIdx); val txEnd = (((originX + visibleWorldW) / 256.0).toInt() + 1).coerceIn(0, maxTileIdx); val tyStart = ((originY / 256.0).toInt() - 1).coerceIn(0, maxTileIdx); val tyEnd = (((originY + visibleWorldH) / 256.0).toInt() + 1).coerceIn(0, maxTileIdx); if ((txEnd - txStart + 1) * (tyEnd - tyStart + 1) > 25) return@withContext null; val tiles = buildList { for (ty in tyStart..tyEnd) for (tx in txStart..txEnd) runCatching { val conn = (URL("https://tile.openstreetmap.org/$chosenZoom/$tx/$ty.png").openConnection() as HttpURLConnection).apply { requestMethod = "GET"; connectTimeout = 6000; readTimeout = 8000; setRequestProperty("User-Agent", "CockpitGarminApp/1.0 (Android)") }; val bytes = conn.inputStream.use { it.readBytes() }; conn.disconnect(); BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.let { add(LoadedMapTile(tx, ty, it.asImageBitmap())) } } }; MapOverlayBundle(chosenZoom, originX, originY, visibleWorldW, visibleWorldH, tiles) }
 
-private suspend fun fetchMapOverlayForTrace(points: List<TracePoint>, viewWidthPx: Float = 900f, viewHeightPx: Float = 520f): MapOverlayBundle? = withContext(Dispatchers.IO) {
-    if (points.size < 2) return@withContext null
-    val minLat = points.minOf { it.lat }; val maxLat = points.maxOf { it.lat }; val minLon = points.minOf { it.lon }; val maxLon = points.maxOf { it.lon }
-    var chosenZoom = 14
-    for (z in 16 downTo 10) if (max(lonToWorldX(maxLon, z) - lonToWorldX(minLon, z), 64.0) <= 420.0 && max(latToWorldY(minLat, z) - latToWorldY(maxLat, z), 64.0) <= 280.0) { chosenZoom = z; break }
-    val centerX = (lonToWorldX(minLon, chosenZoom) + lonToWorldX(maxLon, chosenZoom)) * 0.5; val centerY = (latToWorldY(maxLat, chosenZoom) + latToWorldY(minLat, chosenZoom)) * 0.5
-    val fitScale = min((max(viewWidthPx, 200f) * 0.80) / max(lonToWorldX(maxLon, chosenZoom) - lonToWorldX(minLon, chosenZoom), 32.0), (max(viewHeightPx, 160f) * 0.80) / max(latToWorldY(minLat, chosenZoom) - latToWorldY(maxLat, chosenZoom), 32.0)).coerceAtLeast(0.05)
-    val visibleWorldW = max(viewWidthPx, 200f) / fitScale; val visibleWorldH = max(viewHeightPx, 160f) / fitScale
-    val originX = centerX - visibleWorldW * 0.5; val originY = centerY - visibleWorldH * 0.5
-    val maxTileIdx = (2.0.pow(chosenZoom).toInt() - 1).coerceAtLeast(0)
-    val txStart = ((originX / 256.0).toInt() - 1).coerceIn(0, maxTileIdx); val txEnd = (((originX + visibleWorldW) / 256.0).toInt() + 1).coerceIn(0, maxTileIdx)
-    val tyStart = ((originY / 256.0).toInt() - 1).coerceIn(0, maxTileIdx); val tyEnd = (((originY + visibleWorldH) / 256.0).toInt() + 1).coerceIn(0, maxTileIdx)
-    if ((txEnd - txStart + 1) * (tyEnd - tyStart + 1) > 25) return@withContext null
-    val tiles = buildList { for (ty in tyStart..tyEnd) for (tx in txStart..txEnd) runCatching { val conn = (URL("https://tile.openstreetmap.org/$chosenZoom/$tx/$ty.png").openConnection() as HttpURLConnection).apply { requestMethod = "GET"; connectTimeout = 6000; readTimeout = 8000; setRequestProperty("User-Agent", "CockpitGarminApp/1.0 (Android)") }; val bytes = conn.inputStream.use { it.readBytes() }; conn.disconnect(); BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.let { add(LoadedMapTile(tx, ty, it.asImageBitmap())) } } }
-    MapOverlayBundle(chosenZoom, originX, originY, visibleWorldW, visibleWorldH, tiles)
-}
-
-@Composable
-private fun TraceMapCard(trace: DisciplineTraceData, routeColor: Color, palette: CockpitPalette, bodyFontFamily: FontFamily, mapHeight: Dp = 215.dp, modifier: Modifier = Modifier) {
+@Composable private fun TraceMapCard(trace: DisciplineTraceData, routeColor: Color, palette: CockpitPalette, bodyFontFamily: FontFamily, mapHeight: Dp = 215.dp, modifier: Modifier = Modifier) {
     val sig = remember(trace) { "${trace.activityId}|${trace.startTimeLocal}|${trace.points.size}" }
     var mapBundle by remember(sig) { mutableStateOf<MapOverlayBundle?>(null) }
     var boxSizePx by remember { mutableStateOf(IntSize(900, 520)) }
@@ -1582,17 +1284,9 @@ private fun TraceMapCard(trace: DisciplineTraceData, routeColor: Color, palette:
     }
 }
 
-private fun disciplineIcon(key: String, title: String): ImageVector {
-    val norm = "${key.lowercase(Locale.FRANCE)} ${title.lowercase(Locale.FRANCE)}"
-    return when { norm.contains("run") || norm.contains("course") -> Icons.Rounded.PlayArrow; norm.contains("bike") || norm.contains("velo") || norm.contains("vélo") -> Icons.Rounded.Refresh; norm.contains("yoga") -> Icons.Rounded.Favorite; norm.contains("strength") || norm.contains("muscu") -> Icons.Rounded.Star; norm.contains("hike") || norm.contains("rando") -> Icons.Rounded.CheckCircle; else -> Icons.Rounded.PlayArrow }
-}
-
+private fun disciplineIcon(key: String, title: String): ImageVector { val norm = "${key.lowercase(Locale.FRANCE)} ${title.lowercase(Locale.FRANCE)}"; return when { norm.contains("run") || norm.contains("course") -> Icons.Rounded.PlayArrow; norm.contains("bike") || norm.contains("velo") || norm.contains("vélo") -> Icons.Rounded.Refresh; norm.contains("yoga") -> Icons.Rounded.Favorite; norm.contains("strength") || norm.contains("muscu") -> Icons.Rounded.Star; norm.contains("hike") || norm.contains("rando") -> Icons.Rounded.CheckCircle; else -> Icons.Rounded.PlayArrow } }
 @DrawableRes private fun resolveHeaderLogoRes(context: Context): Int = listOf("ic_cockpit_logo", "cockpit_logo", "illu_course", "illu_rando").firstNotNullOfOrNull { context.resources.getIdentifier(it, "drawable", context.packageName).takeIf { id -> id != 0 } } ?: 0
-@DrawableRes private fun resolveDisciplineIllustrationRes(context: Context, key: String, title: String): Int {
-    val norm = "${key.lowercase(Locale.FRANCE)} ${title.lowercase(Locale.FRANCE)}"
-    val candidates = when { norm.contains("run") || norm.contains("course") -> listOf("illu_course", "illu_run", "course", "ic_course"); norm.contains("bike") || norm.contains("velo") || norm.contains("vélo") -> listOf("illu_velo", "illu_bike", "velo", "ic_velo"); norm.contains("yoga") -> listOf("illu_yoga", "yoga", "ic_yoga"); norm.contains("strength") || norm.contains("muscu") -> listOf("illu_muscu", "illu_strength", "muscu", "ic_muscu"); norm.contains("hike") || norm.contains("rando") -> listOf("illu_rando", "illu_hike", "rando", "ic_rando"); else -> listOf("illu_course", "illu_velo", "illu_yoga", "illu_muscu", "illu_rando") }
-    return candidates.firstNotNullOfOrNull { context.resources.getIdentifier(it, "drawable", context.packageName).takeIf { id -> id != 0 } } ?: 0
-}
+@DrawableRes private fun resolveDisciplineIllustrationRes(context: Context, key: String, title: String): Int { val norm = "${key.lowercase(Locale.FRANCE)} ${title.lowercase(Locale.FRANCE)}"; val candidates = when { norm.contains("run") || norm.contains("course") -> listOf("illu_course", "illu_run", "course", "ic_course"); norm.contains("bike") || norm.contains("velo") || norm.contains("vélo") -> listOf("illu_velo", "illu_bike", "velo", "ic_velo"); norm.contains("yoga") -> listOf("illu_yoga", "yoga", "ic_yoga"); norm.contains("strength") || norm.contains("muscu") -> listOf("illu_muscu", "illu_strength", "muscu", "ic_muscu"); norm.contains("hike") || norm.contains("rando") -> listOf("illu_rando", "illu_hike", "rando", "ic_rando"); else -> listOf("illu_course", "illu_velo", "illu_yoga", "illu_muscu", "illu_rando") }; return candidates.firstNotNullOfOrNull { context.resources.getIdentifier(it, "drawable", context.packageName).takeIf { id -> id != 0 } } ?: 0 }
 private fun orderedDisciplines(disciplines: List<DisciplineSummary>): List<DisciplineSummary> = disciplines.sortedBy { d -> val norm = "${d.key.lowercase(Locale.FRANCE)} ${d.title.lowercase(Locale.FRANCE)}"; when { norm.contains("run") || norm.contains("course") -> 0; norm.contains("bike") || norm.contains("velo") || norm.contains("vélo") -> 1; norm.contains("yoga") -> 2; norm.contains("strength") || norm.contains("muscu") -> 3; norm.contains("hike") || norm.contains("rando") -> 4; else -> 5 } }
 
 @Composable private fun HeaderAppAvatar(palette: CockpitPalette, onClick: (() -> Unit)? = null, modifier: Modifier = Modifier) {
@@ -1653,7 +1347,6 @@ private fun orderedDisciplines(disciplines: List<DisciplineSummary>): List<Disci
     var medalRotationDeg by remember(race.id) { mutableIntStateOf(getMedalRotationDeg(context, race.id)) }
     var medalCropShape by remember(race.id) { mutableStateOf(getMedalCropShape(context, race.id)) }
     fun buildUpdated(newBib: String? = bibPhotoPath, newMedal: String? = medalPhotoPath) = race.copy(name = name.trim(), dateLabel = dateLabel.trim(), bibNumber = bibNumber.trim(), categoryRank = categoryRank.trim(), distanceLabel = distanceLabel.trim(), location = location.trim(), targetTime = targetTime.trim(), notes = notes.trim(), bibPhotoPath = newBib, medalPhotoPath = newMedal)
-
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         StyledSurfaceCard(modifier = Modifier.fillMaxWidth(), border = BorderStroke(1.5.dp, palette.borderColor), solidColor = palette.cardBg, gradient = palette.cardGradient) {
             Column(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -1678,107 +1371,13 @@ private fun orderedDisciplines(disciplines: List<DisciplineSummary>): List<Disci
         var cropRotationDeg by remember(race.id) { mutableIntStateOf(0) }
         var cropScale by remember(race.id) { mutableFloatStateOf(1f) }
         var cropOffset by remember(race.id) { mutableStateOf(Offset.Zero) }
-
-        val activeBitmap = remember(cropTarget, bibPhotoPath, medalPhotoPath) {
-            when (cropTarget) {
-                "bib" -> bibPhotoPath?.let { runCatching { BitmapFactory.decodeFile(it) }.getOrNull() }
-                "medal" -> medalPhotoPath?.let { runCatching { BitmapFactory.decodeFile(it) }.getOrNull() }
-                else -> null
-            }
-        }
-
-        RacePhotoSelectorCard(
-            title = "Photo du dossard",
-            photoPath = bibPhotoPath,
-            filePrefix = "dossard_${race.id}",
-            palette = palette,
-            titleFontFamily = titleFontFamily,
-            bodyFontFamily = bodyFontFamily,
-            onPhotoSelected = { path ->
-                bibPhotoPath = path
-                onSaveRace(buildUpdated(newBib = path))
-                cropMode = CropAspectMode.FREE
-                cropRotationDeg = 0
-                cropScale = 1f
-                cropOffset = Offset.Zero
-                cropTarget = "bib"
-            },
-            onRemovePhoto = {
-                bibPhotoPath = null
-                if (cropTarget == "bib") cropTarget = null
-                onSaveRace(buildUpdated(newBib = null))
-            }
-        )
-        if (!bibPhotoPath.isNullOrBlank()) {
-            OutlinedButton(
-                onClick = {
-                    playClick()
-                    cropMode = CropAspectMode.FREE
-                    cropRotationDeg = 0
-                    cropScale = 1f
-                    cropOffset = Offset.Zero
-                    cropTarget = "bib"
-                },
-                modifier = Modifier.fillMaxWidth()
-            ) { Text("Cadrer le dossard") }
-        }
-
-        RacePhotoSelectorCard(
-            title = "Photo de la médaille",
-            photoPath = medalPhotoPath,
-            filePrefix = "medaille_${race.id}",
-            palette = palette,
-            titleFontFamily = titleFontFamily,
-            bodyFontFamily = bodyFontFamily,
-            onPhotoSelected = { path ->
-                medalPhotoPath = path
-                medalRotationDeg = 0
-                setMedalRotationDeg(context, race.id, 0)
-                onMedalRotationChanged?.invoke(0)
-                onSaveRace(buildUpdated(newMedal = path))
-                cropMode = if (medalCropShape == MedalCropShape.SQUARE) CropAspectMode.SQUARE else CropAspectMode.CIRCLE
-                cropRotationDeg = 0
-                cropScale = 1f
-                cropOffset = Offset.Zero
-                cropTarget = "medal"
-            },
-            onRemovePhoto = {
-                medalPhotoPath = null
-                medalRotationDeg = 0
-                if (cropTarget == "medal") cropTarget = null
-                setMedalRotationDeg(context, race.id, 0)
-                onMedalRotationChanged?.invoke(0)
-                onSaveRace(buildUpdated(newMedal = null))
-            },
-            extraRotationDeg = medalRotationDeg,
-            onRotatePhoto = {
-                val next = (medalRotationDeg + 90) % 360
-                medalRotationDeg = next
-                setMedalRotationDeg(context, race.id, next)
-                onMedalRotationChanged?.invoke(next)
-            }
-        )
-        if (!medalPhotoPath.isNullOrBlank()) {
-            OutlinedButton(
-                onClick = {
-                    playClick()
-                    cropMode = if (medalCropShape == MedalCropShape.SQUARE) CropAspectMode.SQUARE else CropAspectMode.CIRCLE
-                    cropRotationDeg = medalRotationDeg
-                    cropScale = 1f
-                    cropOffset = Offset.Zero
-                    cropTarget = "medal"
-                },
-                modifier = Modifier.fillMaxWidth()
-            ) { Text(if (cropTarget == "medal") "Fermer le cadrage" else "Cadrer la médaille") }
-        }
-
+        val activeBitmap = remember(cropTarget, bibPhotoPath, medalPhotoPath) { when (cropTarget) { "bib" -> bibPhotoPath?.let { runCatching { BitmapFactory.decodeFile(it) }.getOrNull() }; "medal" -> medalPhotoPath?.let { runCatching { BitmapFactory.decodeFile(it) }.getOrNull() }; else -> null } }
+        RacePhotoSelectorCard("Photo du dossard", bibPhotoPath, "dossard_${race.id}", palette, titleFontFamily, bodyFontFamily, { path -> bibPhotoPath = path; onSaveRace(buildUpdated(newBib = path)); cropMode = CropAspectMode.FREE; cropRotationDeg = 0; cropScale = 1f; cropOffset = Offset.Zero; cropTarget = "bib" }, { bibPhotoPath = null; if (cropTarget == "bib") cropTarget = null; onSaveRace(buildUpdated(newBib = null)) })
+        if (!bibPhotoPath.isNullOrBlank()) OutlinedButton(onClick = { playClick(); cropMode = CropAspectMode.FREE; cropRotationDeg = 0; cropScale = 1f; cropOffset = Offset.Zero; cropTarget = "bib" }, modifier = Modifier.fillMaxWidth()) { Text("Cadrer le dossard") }
+        RacePhotoSelectorCard("Photo de la médaille", medalPhotoPath, "medaille_${race.id}", palette, titleFontFamily, bodyFontFamily, { path -> medalPhotoPath = path; medalRotationDeg = 0; setMedalRotationDeg(context, race.id, 0); onMedalRotationChanged?.invoke(0); onSaveRace(buildUpdated(newMedal = path)); cropMode = if (medalCropShape == MedalCropShape.SQUARE) CropAspectMode.SQUARE else CropAspectMode.CIRCLE; cropRotationDeg = 0; cropScale = 1f; cropOffset = Offset.Zero; cropTarget = "medal" }, { medalPhotoPath = null; medalRotationDeg = 0; if (cropTarget == "medal") cropTarget = null; setMedalRotationDeg(context, race.id, 0); onMedalRotationChanged?.invoke(0); onSaveRace(buildUpdated(newMedal = null)) }, extraRotationDeg = medalRotationDeg, onRotatePhoto = { val next = (medalRotationDeg + 90) % 360; medalRotationDeg = next; setMedalRotationDeg(context, race.id, next); onMedalRotationChanged?.invoke(next) })
+        if (!medalPhotoPath.isNullOrBlank()) OutlinedButton(onClick = { playClick(); cropMode = if (medalCropShape == MedalCropShape.SQUARE) CropAspectMode.SQUARE else CropAspectMode.CIRCLE; cropRotationDeg = medalRotationDeg; cropScale = 1f; cropOffset = Offset.Zero; cropTarget = "medal" }, modifier = Modifier.fillMaxWidth()) { Text(if (cropTarget == "medal") "Fermer le cadrage" else "Cadrer la médaille") }
         if (cropTarget != null && activeBitmap != null) {
-            StyledSurfaceCard(
-                modifier = Modifier.fillMaxWidth(),
-                border = BorderStroke(1.5.dp, Color(0xFFFBBF24)),
-                solidColor = palette.subCardBg,
-                gradient = palette.subCardGradient
-            ) {
+            StyledSurfaceCard(modifier = Modifier.fillMaxWidth(), border = BorderStroke(1.5.dp, Color(0xFFFBBF24)), solidColor = palette.subCardBg, gradient = palette.subCardGradient) {
                 Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                         FilterChip(selected = cropMode == CropAspectMode.CIRCLE, onClick = { cropMode = CropAspectMode.CIRCLE }, label = { Text("Rond") })
@@ -1786,83 +1385,22 @@ private fun orderedDisciplines(disciplines: List<DisciplineSummary>): List<Disci
                         FilterChip(selected = cropMode == CropAspectMode.FREE, onClick = { cropMode = CropAspectMode.FREE }, label = { Text("Libre") })
                         TextButton(onClick = { cropRotationDeg = (cropRotationDeg + 90) % 360 }) { Text("↻ 90°") }
                     }
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .aspectRatio(1f)
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(Color(0xFF1A0A0C))
-                            .pointerInput(cropTarget, cropMode) {
-                                detectTransformGestures { _, pan, zoom, _ ->
-                                    cropScale = (cropScale * zoom).coerceIn(1f, 4f)
-                                    cropOffset += pan
-                                }
-                            },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Image(
-                            bitmap = activeBitmap.asImageBitmap(),
-                            contentDescription = "Cadrage",
-                            contentScale = ContentScale.Fit,
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .graphicsLayer {
-                                    rotationZ = cropRotationDeg.toFloat()
-                                    scaleX = cropScale
-                                    scaleY = cropScale
-                                    translationX = cropOffset.x
-                                    translationY = cropOffset.y
-                                }
-                        )
+                    Box(modifier = Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(16.dp)).background(Color(0xFF1A0A0C)).pointerInput(cropTarget, cropMode) { detectTransformGestures { _, pan, zoom, _ -> cropScale = (cropScale * zoom).coerceIn(1f, 4f); cropOffset += pan } }, contentAlignment = Alignment.Center) {
+                        Image(bitmap = activeBitmap.asImageBitmap(), contentDescription = "Cadrage", contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize().graphicsLayer { rotationZ = cropRotationDeg.toFloat(); scaleX = cropScale; scaleY = cropScale; translationX = cropOffset.x; translationY = cropOffset.y })
                         Canvas(modifier = Modifier.fillMaxSize().graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }) {
-                            val guideW = if (cropMode == CropAspectMode.FREE) size.width * 0.86f else size.minDimension * 0.86f
-                            val guideH = size.minDimension * 0.86f
-                            val left = (size.width - guideW) / 2f
-                            val top = (size.height - guideH) / 2f
+                            val guideW = if (cropMode == CropAspectMode.FREE) size.width * 0.86f else size.minDimension * 0.86f; val guideH = size.minDimension * 0.86f
+                            val left = (size.width - guideW) / 2f; val top = (size.height - guideH) / 2f
                             drawRect(Color(0xAA000000))
                             when (cropMode) {
-                                CropAspectMode.CIRCLE -> {
-                                    val r = minOf(guideW, guideH) / 2f
-                                    drawCircle(Color.Transparent, r, center, blendMode = BlendMode.Clear)
-                                    drawCircle(Color(0xFFFBBF24), r, center, style = Stroke(3.dp.toPx()))
-                                }
-                                CropAspectMode.SQUARE, CropAspectMode.FREE -> {
-                                    drawRoundRect(Color.Transparent, Offset(left, top), Size(guideW, guideH), CornerRadius(12.dp.toPx()), blendMode = BlendMode.Clear)
-                                    drawRoundRect(Color(0xFFFBBF24), Offset(left, top), Size(guideW, guideH), CornerRadius(12.dp.toPx()), style = Stroke(3.dp.toPx()))
-                                }
+                                CropAspectMode.CIRCLE -> { val r = minOf(guideW, guideH) / 2f; drawCircle(Color.Transparent, r, center, blendMode = BlendMode.Clear); drawCircle(Color(0xFFFBBF24), r, center, style = Stroke(3.dp.toPx())) }
+                                CropAspectMode.SQUARE, CropAspectMode.FREE -> { drawRoundRect(Color.Transparent, Offset(left, top), Size(guideW, guideH), CornerRadius(12.dp.toPx()), blendMode = BlendMode.Clear); drawRoundRect(Color(0xFFFBBF24), Offset(left, top), Size(guideW, guideH), CornerRadius(12.dp.toPx()), style = Stroke(3.dp.toPx())) }
                             }
                         }
                     }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(String.format(Locale.FRANCE, "Zoom %.1fx", cropScale), modifier = Modifier.width(84.dp))
-                        Slider(value = cropScale, onValueChange = { cropScale = it }, valueRange = 1f..4f)
-                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) { Text(String.format(Locale.FRANCE, "Zoom %.1fx", cropScale), modifier = Modifier.width(84.dp)); Slider(value = cropScale, onValueChange = { cropScale = it }, valueRange = 1f..4f) }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(onClick = { cropTarget = null }, modifier = Modifier.weight(1f)) { Text("Annuler") }
-                        Button(
-                            onClick = {
-                                val cropped = renderCroppedBitmap(activeBitmap, cropMode, cropRotationDeg, cropScale, cropOffset)
-                                val outDir = File(context.filesDir, "medal_crops").apply { mkdirs() }
-                                val prefix = if (cropTarget == "bib") "dossard" else "medaille"
-                                val outFile = File(outDir, "${prefix}_${race.id}_${System.currentTimeMillis()}.png")
-                                outFile.outputStream().use { cropped.compress(Bitmap.CompressFormat.PNG, 95, it) }
-                                if (cropTarget == "bib") {
-                                    bibPhotoPath = outFile.absolutePath
-                                    onSaveRace(buildUpdated(newBib = outFile.absolutePath))
-                                } else {
-                                    val mappedShape = if (cropMode == CropAspectMode.SQUARE) MedalCropShape.SQUARE else MedalCropShape.CIRCLE
-                                    medalCropShape = mappedShape
-                                    setMedalCropShape(context, race.id, mappedShape)
-                                    medalPhotoPath = outFile.absolutePath
-                                    medalRotationDeg = 0
-                                    setMedalRotationDeg(context, race.id, 0)
-                                    onMedalRotationChanged?.invoke(0)
-                                    onSaveRace(buildUpdated(newMedal = outFile.absolutePath))
-                                }
-                                cropTarget = null
-                            },
-                            modifier = Modifier.weight(1f)
-                        ) { Text("Valider le cadrage") }
+                        Button(onClick = { val cropped = renderCroppedBitmap(activeBitmap, cropMode, cropRotationDeg, cropScale, cropOffset); val outDir = File(context.filesDir, "medal_crops").apply { mkdirs() }; val prefix = if (cropTarget == "bib") "dossard" else "medaille"; val outFile = File(outDir, "${prefix}_${race.id}_${System.currentTimeMillis()}.png"); outFile.outputStream().use { cropped.compress(Bitmap.CompressFormat.PNG, 95, it) }; if (cropTarget == "bib") { bibPhotoPath = outFile.absolutePath; onSaveRace(buildUpdated(newBib = outFile.absolutePath)) } else { val mappedShape = if (cropMode == CropAspectMode.SQUARE) MedalCropShape.SQUARE else MedalCropShape.CIRCLE; medalCropShape = mappedShape; setMedalCropShape(context, race.id, mappedShape); medalPhotoPath = outFile.absolutePath; medalRotationDeg = 0; setMedalRotationDeg(context, race.id, 0); onMedalRotationChanged?.invoke(0); onSaveRace(buildUpdated(newMedal = outFile.absolutePath)) }; cropTarget = null }, modifier = Modifier.weight(1f)) { Text("Valider le cadrage") }
                     }
                 }
             }
@@ -1872,8 +1410,7 @@ private fun orderedDisciplines(disciplines: List<DisciplineSummary>): List<Disci
 
 @Composable private fun OfficialRacesPage(officialActivities: List<ActivityItem>, savedRaces: List<OfficialRace>, palette: CockpitPalette, titleFontFamily: FontFamily, bodyFontFamily: FontFamily, onBack: () -> Unit, onSaveRace: (OfficialRace) -> Unit, onReplaceAllRaces: (List<OfficialRace>) -> Unit, modifier: Modifier = Modifier) {
     val context = LocalContext.current; val playClick = rememberCustomClickSound("clic_cockpit")
-    var expandedRaceId by rememberSaveable { mutableStateOf<String?>(null) }
-    var rotationVersion by remember { mutableIntStateOf(0) }
+    var expandedRaceId by rememberSaveable { mutableStateOf<String?>(null) }; var rotationVersion by remember { mutableIntStateOf(0) }
     Box(modifier = modifier.fillMaxSize().background(palette.screenGradient).statusBarsPadding().navigationBarsPadding()) {
         Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
@@ -1884,8 +1421,7 @@ private fun orderedDisciplines(disciplines: List<DisciplineSummary>): List<Disci
             for (act in officialActivities) {
                 val actKey = buildOfficialRaceKey(act)
                 val linkedRace = savedRaces.firstOrNull { it.id == actKey || (it.name.equals(act.title, true) && it.dateLabel.equals(act.date, true)) }
-                val targetId = linkedRace?.id ?: actKey
-                val isExpanded = expandedRaceId == targetId
+                val targetId = linkedRace?.id ?: actKey; val isExpanded = expandedRaceId == targetId
                 val currentRot = remember(targetId, rotationVersion) { getMedalRotationDeg(context, targetId) }
                 val bibBmp = rememberLocalPhotoBitmap(linkedRace?.bibPhotoPath); val medalBmp = rememberLocalPhotoBitmap(linkedRace?.medalPhotoPath, currentRot)
                 val fallbackTimeInfo = listOfNotNull(act.durationSec.trim().takeIf { it.isNotBlank() }, act.pace.trim().removeSuffix("/km").trim().takeIf { it.isNotBlank() }?.let { "$it/km" }).joinToString(" • ")
@@ -1899,27 +1435,9 @@ private fun orderedDisciplines(disciplines: List<DisciplineSummary>): List<Disci
                             val displayStats = editableRace.targetTime.ifBlank { fallbackTimeInfo }
                             if (displayStats.isNotBlank()) Text(displayStats, style = MaterialTheme.typography.labelMedium, fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = palette.accentBlue)
                         }
-                        Column(
-                            modifier = Modifier.weight(0.82f),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            if (bibBmp != null) {
-                                Image(
-                                    bibBmp,
-                                    "Dossard",
-                                    contentScale = ContentScale.Fit,
-                                    modifier = Modifier.fillMaxWidth().height(68.dp)
-                                )
-                            }
-                            if (medalBmp != null) {
-                                Image(
-                                    medalBmp,
-                                    "Médaille",
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier.size(72.dp).clip(CircleShape)
-                                )
-                            }
+                        Column(modifier = Modifier.weight(0.82f), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (bibBmp != null) Image(bibBmp, "Dossard", contentScale = ContentScale.Fit, modifier = Modifier.fillMaxWidth().height(68.dp))
+                            if (medalBmp != null) Image(medalBmp, "Médaille", contentScale = ContentScale.Crop, modifier = Modifier.size(72.dp).clip(CircleShape))
                         }
                     }
                 }
@@ -1930,49 +1448,20 @@ private fun orderedDisciplines(disciplines: List<DisciplineSummary>): List<Disci
 }
 
 enum class CockpitPage(val menuLabel: String) {
-    FETE_METEO("Fête, Objectif & Météo"),
-    JEUNE("Jeûne intermittent"),
-    CALENDRIER_JEUNE("Calendrier jeûnes"),
-    KM_ANNUELS("Km annuels (Run/Vélo/Rando)"),
-    SANTE("Santé & Biométrie"),
-    COURSE("Course à pied"),
-    VELO("Vélo"),
-    MUSCU("Musculation"),
-    YOGA("Yoga"),
-    RANDO("Randonnée"),
-    RESERVE("Micronutrition"),
-    PARAMETRES("Paramètres GitHub")
+    FETE_METEO("Fête, Objectif & Météo"), JEUNE("Jeûne intermittent"), CALENDRIER_JEUNE("Calendrier jeûnes"),
+    KM_ANNUELS("Km annuels (Run/Vélo/Rando)"), SANTE("Santé & Biométrie"), COURSE("Course à pied"),
+    VELO("Vélo"), MUSCU("Musculation"), YOGA("Yoga"), RANDO("Randonnée"),
+    RESERVE("Micronutrition"), PARAMETRES("Paramètres GitHub")
 }
 
 private fun pageEmoji(page: CockpitPage): String = when (page) {
-    CockpitPage.FETE_METEO -> "🎉"
-    CockpitPage.JEUNE -> "⏳"
-    CockpitPage.CALENDRIER_JEUNE -> "📅"
-    CockpitPage.KM_ANNUELS -> "📊"
-    CockpitPage.SANTE -> "❤️"
-    CockpitPage.COURSE -> "🏃"
-    CockpitPage.VELO -> "🚴"
-    CockpitPage.MUSCU -> "💪"
-    CockpitPage.YOGA -> "🧘"
-    CockpitPage.RANDO -> "🥾"
-    CockpitPage.RESERVE -> "🥗"
-    CockpitPage.PARAMETRES -> "⚙️"
+    CockpitPage.FETE_METEO -> "🎉"; CockpitPage.JEUNE -> "⏳"; CockpitPage.CALENDRIER_JEUNE -> "📅"
+    CockpitPage.KM_ANNUELS -> "📊"; CockpitPage.SANTE -> "❤️"; CockpitPage.COURSE -> "🏃"
+    CockpitPage.VELO -> "🚴"; CockpitPage.MUSCU -> "💪"; CockpitPage.YOGA -> "🧘"
+    CockpitPage.RANDO -> "🥾"; CockpitPage.RESERVE -> "🥗"; CockpitPage.PARAMETRES -> "⚙️"
 }
 
-private fun pageTitleText(page: CockpitPage): String = when (page) {
-    CockpitPage.FETE_METEO -> "Fête, Objectif & Météo"
-    CockpitPage.JEUNE -> "Jeûne intermittent"
-    CockpitPage.CALENDRIER_JEUNE -> "Calendrier jeûnes"
-    CockpitPage.KM_ANNUELS -> "Km annuels (Run/Vélo/Rando)"
-    CockpitPage.SANTE -> "Santé & Biométrie"
-    CockpitPage.COURSE -> "Course à pied"
-    CockpitPage.VELO -> "Vélo"
-    CockpitPage.MUSCU -> "Musculation"
-    CockpitPage.YOGA -> "Yoga"
-    CockpitPage.RANDO -> "Randonnée"
-    CockpitPage.RESERVE -> "Micronutrition"
-    CockpitPage.PARAMETRES -> "Paramètres GitHub"
-}
+private fun pageTitleText(page: CockpitPage): String = page.menuLabel
 
 @Composable
 fun CockpitScreen(viewModel: CockpitViewModel, endpointUrl: String, autoRefreshMinutes: Long = 15L, githubTokenStore: GitHubTokenStore? = null, githubSecretsUpdater: GitHubSecretsUpdater? = null, modifier: Modifier = Modifier) {
@@ -2001,63 +1490,19 @@ fun CockpitScreen(viewModel: CockpitViewModel, endpointUrl: String, autoRefreshM
     var editingFastingDay by remember { mutableStateOf<Int?>(null) }
     var fastingHoursInput by remember { mutableStateOf("") }
 
-    val drawerPages = remember {
-        listOf(
-            CockpitPage.FETE_METEO,
-            CockpitPage.JEUNE,
-            CockpitPage.CALENDRIER_JEUNE,
-            CockpitPage.KM_ANNUELS,
-            CockpitPage.SANTE,
-            CockpitPage.COURSE,
-            CockpitPage.VELO,
-            CockpitPage.MUSCU,
-            CockpitPage.YOGA,
-            CockpitPage.RANDO,
-            CockpitPage.RESERVE,
-            CockpitPage.PARAMETRES
-        )
-    }
-
-    fun navigatePageByOffset(delta: Int) {
-        val idx = drawerPages.indexOf(currentPage).coerceAtLeast(0)
-        val next = (idx + delta).coerceIn(0, drawerPages.lastIndex)
-        if (next != idx) { playClick(); currentPage = drawerPages[next] }
-    }
-
+    val drawerPages = remember { CockpitPage.entries }
+    fun navigatePageByOffset(delta: Int) { val idx = drawerPages.indexOf(currentPage).coerceAtLeast(0); val next = (idx + delta).coerceIn(0, drawerPages.lastIndex); if (next != idx) { playClick(); currentPage = drawerPages[next] } }
     if (!showOfficialRacePage && currentPage != CockpitPage.FETE_METEO) BackHandler(true) { playClick(); currentPage = CockpitPage.FETE_METEO }
 
     val officialActivities = remember(state.payload.activities) { state.payload.activities.filter(::isOfficialRaceActivity) }
-    LaunchedEffect(officialActivities) {
-        if (officialActivities.isNotEmpty()) {
-            val merged = mergeGarminOfficialRaces(officialRaces, officialActivities)
-            if (merged != officialRaces) { officialRaces = merged; saveOfficialRacesWithAutoBackup(context, merged, true) }
-        }
-    }
-    LaunchedEffect(state.payload.agenda, state.payload.weatherSaintMaurice, state.payload.weatherGrasse) {
-        saveAgendaAndWeatherCache(context, state.payload.agenda, state.payload.weatherSaintMaurice, state.payload.weatherGrasse)
-        val refreshed = loadAgendaAndWeatherCache(context)
-        if (refreshed.agenda.nameDay.isNotBlank() || refreshed.agenda.goals.isNotEmpty() || refreshed.weatherLeft.slots.isNotEmpty()) cachedAgendaWeather = refreshed
-    }
+    LaunchedEffect(officialActivities) { if (officialActivities.isNotEmpty()) { val merged = mergeGarminOfficialRaces(officialRaces, officialActivities); if (merged != officialRaces) { officialRaces = merged; saveOfficialRacesWithAutoBackup(context, merged, true) } } }
+    LaunchedEffect(state.payload.agenda, state.payload.weatherSaintMaurice, state.payload.weatherGrasse) { saveAgendaAndWeatherCache(context, state.payload.agenda, state.payload.weatherSaintMaurice, state.payload.weatherGrasse); val refreshed = loadAgendaAndWeatherCache(context); if (refreshed.agenda.nameDay.isNotBlank() || refreshed.agenda.goals.isNotEmpty() || refreshed.weatherLeft.slots.isNotEmpty()) cachedAgendaWeather = refreshed }
     suspend fun refreshWeekly() { val f = fetchWeeklyWeatherForDevice(context); if (f.isNotEmpty()) { weeklyDays = f; saveWeeklyWeatherToCache(context, f) } }
     suspend fun refreshTraces() { val f = fetchGarminTracesFromGitHub(context); if (f.isNotEmpty()) tracesByDiscipline = f }
-    fun triggerFullSync() {
-        viewModel.reloadFromCache()
-        loadTracesFromCache(context).takeIf { it.isNotEmpty() }?.let { tracesByDiscipline = it }
-        loadWeeklyWeatherFromCache(context).takeIf { it.isNotEmpty() }?.let { weeklyDays = it }
-        val restored = loadOrRestoreOfficialRaces(context)
-        if (restored.isNotEmpty()) officialRaces = mergeRacesParallel(officialRaces, restored)
-        if (endpointUrl.isNotBlank()) viewModel.refresh(endpointUrl)
-        coroutineScope.launch { refreshWeekly(); refreshTraces() }
-    }
+    fun triggerFullSync() { viewModel.reloadFromCache(); loadTracesFromCache(context).takeIf { it.isNotEmpty() }?.let { tracesByDiscipline = it }; loadWeeklyWeatherFromCache(context).takeIf { it.isNotEmpty() }?.let { weeklyDays = it }; val restored = loadOrRestoreOfficialRaces(context); if (restored.isNotEmpty()) officialRaces = mergeRacesParallel(officialRaces, restored); if (endpointUrl.isNotBlank()) viewModel.refresh(endpointUrl); coroutineScope.launch { refreshWeekly(); refreshTraces() } }
     LaunchedEffect(context) { triggerFullSync() }
-    DisposableEffect(lifecycleOwner, endpointUrl, context) {
-        val obs = LifecycleEventObserver { _, ev -> if (ev == Lifecycle.Event.ON_RESUME) triggerFullSync() }
-        lifecycleOwner.lifecycle.addObserver(obs); onDispose { lifecycleOwner.lifecycle.removeObserver(obs) }
-    }
-    LaunchedEffect(endpointUrl, autoRefreshMinutes) {
-        if (endpointUrl.isBlank() || autoRefreshMinutes <= 0L) return@LaunchedEffect
-        while (true) { delay(autoRefreshMinutes * 60_000L); viewModel.refresh(endpointUrl); refreshWeekly(); refreshTraces() }
-    }
+    DisposableEffect(lifecycleOwner, endpointUrl, context) { val obs = LifecycleEventObserver { _, ev -> if (ev == Lifecycle.Event.ON_RESUME) triggerFullSync() }; lifecycleOwner.lifecycle.addObserver(obs); onDispose { lifecycleOwner.lifecycle.removeObserver(obs) } }
+    LaunchedEffect(endpointUrl, autoRefreshMinutes) { if (endpointUrl.isBlank() || autoRefreshMinutes <= 0L) return@LaunchedEffect; while (true) { delay(autoRefreshMinutes * 60_000L); viewModel.refresh(endpointUrl); refreshWeekly(); refreshTraces() } }
 
     if (showOfficialRacePage) {
         BackHandler(true) { playClick(); showOfficialRacePage = false }
@@ -2067,15 +1512,8 @@ fun CockpitScreen(viewModel: CockpitViewModel, endpointUrl: String, autoRefreshM
 
     val payload = state.payload
     val effectiveAgenda = AgendaContext(payload.agenda.dateLabel.ifBlank { cachedAgendaWeather.agenda.dateLabel }, payload.agenda.nameDay.ifBlank { cachedAgendaWeather.agenda.nameDay }, payload.agenda.schoolHolidays.ifBlank { cachedAgendaWeather.agenda.schoolHolidays }, payload.agenda.goals.ifEmpty { cachedAgendaWeather.agenda.goals })
-    val effectiveWeatherLeft = WeatherLocationBlock(
-        city = payload.weatherSaintMaurice.city.ifBlank { cachedAgendaWeather.weatherLeft.city.ifBlank { "Saint-Maurice" } },
-        slots = payload.weatherSaintMaurice.slots.ifEmpty { cachedAgendaWeather.weatherLeft.slots }
-    )
-    val effectiveWeatherRight = WeatherLocationBlock(
-        city = payload.weatherGrasse.city.ifBlank { cachedAgendaWeather.weatherRight.city.ifBlank { "Grasse" } },
-        slots = payload.weatherGrasse.slots.ifEmpty { cachedAgendaWeather.weatherRight.slots }
-    )
-
+    val effectiveWeatherLeft = WeatherLocationBlock(city = payload.weatherSaintMaurice.city.ifBlank { cachedAgendaWeather.weatherLeft.city.ifBlank { "Saint-Maurice" } }, slots = payload.weatherSaintMaurice.slots.ifEmpty { cachedAgendaWeather.weatherLeft.slots })
+    val effectiveWeatherRight = WeatherLocationBlock(city = payload.weatherGrasse.city.ifBlank { cachedAgendaWeather.weatherRight.city.ifBlank { "Grasse" } }, slots = payload.weatherGrasse.slots.ifEmpty { cachedAgendaWeather.weatherRight.slots })
     val health = payload.health; val activities = payload.activities
     val sortedDisciplines = remember(payload.disciplines) { orderedDisciplines(payload.disciplines) }
     val hasAnyData = payload.rawJson.isNotBlank() || health.date.isNotBlank() || activities.isNotEmpty() || sortedDisciplines.isNotEmpty() || effectiveAgenda.nameDay.isNotBlank() || effectiveWeatherLeft.slots.isNotEmpty() || weeklyDays.isNotEmpty()
@@ -2086,17 +1524,7 @@ fun CockpitScreen(viewModel: CockpitViewModel, endpointUrl: String, autoRefreshM
     val hikeMonthlyKm = remember(activities, payload.disciplines, currentYear) { computeMonthlyDistancesByGroup(activities, payload.disciplines, "randonnee", currentYear) }
     val fastingState = remember(context, fastingCalendarVersion) { loadFastingState(context) }
     val fastingMonthRecords = remember(context, fastingMonth, fastingState, fastingCalendarVersion) { computeFastingMonthRecords(context, fastingState, fastingMonth) }
-    val microRows = remember(payload.rawJson) {
-        if (payload.rawJson.isBlank()) emptyList()
-        else runCatching {
-            val arr = JSONObject(payload.rawJson).optJSONArray("Micro") ?: return@runCatching emptyList()
-            buildList {
-                for (i in 0 until arr.length()) {
-                    arr.optJSONObject(i)?.let { add(parseMicroRow(it)) }
-                }
-            }
-        }.getOrDefault(emptyList())
-    }
+    val microRows = remember(payload.rawJson) { if (payload.rawJson.isBlank()) emptyList() else runCatching { val arr = JSONObject(payload.rawJson).optJSONArray("Micro") ?: return@runCatching emptyList(); buildList { for (i in 0 until arr.length()) arr.optJSONObject(i)?.let { add(parseMicroRow(it)) } } }.getOrDefault(emptyList()) }
 
     if (editingFastingDay != null) {
         val day = editingFastingDay!!
@@ -2116,80 +1544,17 @@ fun CockpitScreen(viewModel: CockpitViewModel, endpointUrl: String, autoRefreshM
                 NavigationDrawerItem(icon = { Icon(Icons.Rounded.Star, null, tint = palette.textPrimary) }, label = { Text("Courses officielles (${officialActivities.size})", fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = palette.textPrimary) }, selected = false, onClick = { playClick(); coroutineScope.launch { drawerState.close() }; showOfficialRacePage = true }, shape = RoundedCornerShape(50), colors = NavigationDrawerItemDefaults.colors(unselectedContainerColor = palette.subCardBg))
                 for (page in drawerPages) {
                     val isSelected = currentPage == page
-                    val emoji = pageEmoji(page)
-                    val label = pageTitleText(page)
-                    NavigationDrawerItem(
-                        icon = { Text(emoji, fontSize = 18.sp) },
-                        label = {
-                            Text(
-                                text = label,
-                                fontFamily = bodyFontFamily,
-                                fontWeight = FontWeight.Bold,
-                                color = if (isSelected) Color(0xFF141414) else palette.textPrimary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        },
-                        selected = isSelected,
-                        onClick = {
-                            playClick()
-                            currentPage = page
-                            coroutineScope.launch { drawerState.close() }
-                        },
-                        shape = RoundedCornerShape(50),
-                        colors = NavigationDrawerItemDefaults.colors(
-                            unselectedContainerColor = palette.subCardBg,
-                            selectedContainerColor = Color(0xFFFBBF24)
-                        )
-                    )
+                    NavigationDrawerItem(icon = { Text(pageEmoji(page), fontSize = 18.sp) }, label = { Text(pageTitleText(page), fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = if (isSelected) Color(0xFF141414) else palette.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis) }, selected = isSelected, onClick = { playClick(); currentPage = page; coroutineScope.launch { drawerState.close() } }, shape = RoundedCornerShape(50), colors = NavigationDrawerItemDefaults.colors(unselectedContainerColor = palette.subCardBg, selectedContainerColor = Color(0xFFFBBF24)))
                 }
                 NavigationDrawerItem(icon = { Icon(Icons.Rounded.Info, null, tint = palette.accentAmber) }, label = { Text(if (isDarkMode) "Passer en mode Clair" else "Passer en mode Sombre", fontFamily = bodyFontFamily, color = palette.textPrimary) }, selected = false, onClick = { playClick(); val next = !isDarkMode; isDarkMode = next; prefs.edit().putBoolean("cockpit_dark_mode", next).apply(); coroutineScope.launch { drawerState.close() } }, shape = RoundedCornerShape(50), colors = NavigationDrawerItemDefaults.colors(unselectedContainerColor = palette.subCardBg))
                 NavigationDrawerItem(icon = { Icon(Icons.Rounded.Refresh, null, tint = palette.accentGreen) }, label = { Text(if (state.isLoading) "Actualisation en cours..." else "Actualiser maintenant", fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = palette.textPrimary) }, selected = false, onClick = { playClick(); if (!state.isLoading) { viewModel.refresh(endpointUrl); coroutineScope.launch { refreshWeekly(); refreshTraces(); drawerState.close() } } }, shape = RoundedCornerShape(50), colors = NavigationDrawerItemDefaults.colors(unselectedContainerColor = Color(0xFFFBBF24)))
                 HorizontalDivider(color = Color(0xFF7F1D1D))
                 var showTokenField by remember { mutableStateOf(false) }
-
-                androidx.compose.material3.Surface(
-                    onClick = { showTokenField = !showTokenField },
-                    shape = RoundedCornerShape(50),
-                    color = Color(0xFFFFFBF2),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 4.dp, vertical = 2.dp)
-                ) {
-                    Text(
-                        text = if (githubToken.isBlank()) "Configurer le token Sync" else "Token Sync configuré ✓",
-                        fontFamily = bodyFontFamily,
-                        fontWeight = FontWeight.Bold,
-                        color = Color(0xFF161616),
-                        modifier = Modifier.padding(horizontal = 18.dp, vertical = 12.dp)
-                    )
+                Surface(onClick = { showTokenField = !showTokenField }, shape = RoundedCornerShape(50), color = Color(0xFFFFFBF2), modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp)) {
+                    Text(if (githubToken.isBlank()) "Configurer le token Sync" else "Token Sync configuré ✓", fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = Color(0xFF161616), modifier = Modifier.padding(horizontal = 18.dp, vertical = 12.dp))
                 }
-
                 if (showTokenField) {
-                    OutlinedTextField(
-                        value = githubToken,
-                        onValueChange = {
-                            githubToken = it.trim()
-                            syncPrefs.edit().putString("github_actions_token", githubToken).apply()
-                        },
-                        singleLine = true,
-                        textStyle = MaterialTheme.typography.bodyMedium.copy(
-                            fontFamily = bodyFontFamily,
-                            color = Color(0xFF161616)
-                        ),
-                        label = {
-                            Text(
-                                "Token GitHub (Actions)",
-                                fontFamily = bodyFontFamily,
-                                color = Color(0xFF5C554B)
-                            )
-                        },
-                        shape = RoundedCornerShape(16.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(Color(0xFFFFFBF2), RoundedCornerShape(16.dp))
-                            .padding(horizontal = 4.dp, vertical = 4.dp)
-                    )
+                    OutlinedTextField(value = githubToken, onValueChange = { githubToken = it.trim(); syncPrefs.edit().putString("github_actions_token", githubToken).apply() }, singleLine = true, textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = bodyFontFamily, color = Color(0xFF161616)), label = { Text("Token GitHub (Actions)", fontFamily = bodyFontFamily, color = Color(0xFF5C554B)) }, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth().background(Color(0xFFFFFBF2), RoundedCornerShape(16.dp)).padding(horizontal = 4.dp, vertical = 4.dp))
                 }
             }
         }
@@ -2201,71 +1566,14 @@ fun CockpitScreen(viewModel: CockpitViewModel, endpointUrl: String, autoRefreshM
                         HeaderAppAvatar(palette, onClick = { playClick(); coroutineScope.launch { drawerState.open() } })
                         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text("Cockpit suivie activités & biométrie", style = MaterialTheme.typography.titleMedium, fontFamily = titleFontFamily, fontWeight = FontWeight.Bold, color = Color(0xFFFFFBF2), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            val badgeLabel = if (state.isLoading) "Synchronisation en cours..." else pageTitleText(currentPage)
-                            val badgeColor = if (state.isLoading) palette.accentAmber else palette.accentRed
-                            SectionBadgePill(badgeLabel, badgeColor, bodyFontFamily)
+                            SectionBadgePill(if (state.isLoading) "Synchronisation en cours..." else pageTitleText(currentPage), if (state.isLoading) palette.accentAmber else palette.accentRed, bodyFontFamily)
                         }
-
-                        var isSyncing by remember { mutableStateOf(false) }
-                        var syncStatus by remember { mutableStateOf<String?>(null) }
-                        val scope = rememberCoroutineScope()
-
-                        val syncBg = when {
-                            isSyncing -> Color(0xFFFFF097)
-                            syncStatus == "OK" -> Color(0xFF2E7D32)
-                            syncStatus == "Erreur" -> Color(0xFFB71C1C)
-                            else -> Color(0xFFFFBF24)
-                        }
+                        var isSyncing by remember { mutableStateOf(false) }; var syncStatus by remember { mutableStateOf<String?>(null) }
+                        val syncBg = when { isSyncing -> Color(0xFFFFF097); syncStatus == "OK" -> Color(0xFF2E7D32); syncStatus == "Erreur" -> Color(0xFFB71C1C); else -> Color(0xFFFFBF24) }
                         val syncFg = if (syncStatus == "OK" || syncStatus == "Erreur") Color.White else Color(0xFF1A1A1A)
-
-                        androidx.compose.material3.Surface(
-                            onClick = {
-                                if (isSyncing) return@Surface
-                                scope.launch {
-                                    isSyncing = true
-                                    syncStatus = "Envoi..."
-                                    val okGarmin = triggerGitHubWorkflow(
-                                        owner = "stefsav",
-                                        repo = "garmin-sync",
-                                        workflowFile = "sync.yml",
-                                        token = githubToken
-                                    )
-                                    val okCockpit = triggerGitHubWorkflow(
-                                        owner = "stefsav",
-                                        repo = "CockpitGarminApp",
-                                        workflowFile = "cockpit.yml",
-                                        token = githubToken
-                                    )
-                                    syncStatus = when {
-                                        okGarmin && okCockpit -> "OK"
-                                        okGarmin || okCockpit -> "Partiel"
-                                        else -> "Erreur"
-                                    }
-                                    isSyncing = false
-                                }
-                            },
-                            enabled = !isSyncing,
-                            shape = RoundedCornerShape(50),
-                            color = syncBg,
-                            border = BorderStroke(1.dp, palette.borderColor.copy(alpha = 0.35f)),
-                            modifier = Modifier.height(34.dp)
-                        ) {
-                            Box(
-                                contentAlignment = Alignment.Center,
-                                modifier = Modifier.padding(horizontal = 12.dp)
-                            ) {
-                                Text(
-                                    text = if (isSyncing) "..." else (syncStatus ?: "Sync"),
-                                    fontFamily = bodyFontFamily,
-                                    fontWeight = FontWeight.SemiBold,
-                                    fontSize = 13.sp,
-                                    color = syncFg,
-                                    maxLines = 1,
-                                    softWrap = false
-                                )
-                            }
+                        Surface(onClick = { if (isSyncing) return@Surface; coroutineScope.launch { isSyncing = true; syncStatus = "Envoi..."; val okGarmin = triggerGitHubWorkflow("stefsav", "garmin-sync", "sync.yml", githubToken); val okCockpit = triggerGitHubWorkflow("stefsav", "CockpitGarminApp", "cockpit.yml", githubToken); syncStatus = when { okGarmin && okCockpit -> "OK"; okGarmin || okCockpit -> "Partiel"; else -> "Erreur" }; isSyncing = false } }, enabled = !isSyncing, shape = RoundedCornerShape(50), color = syncBg, border = BorderStroke(1.dp, palette.borderColor.copy(alpha = 0.35f)), modifier = Modifier.height(34.dp)) {
+                            Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 12.dp)) { Text(if (isSyncing) "..." else (syncStatus ?: "Sync"), fontFamily = bodyFontFamily, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = syncFg, maxLines = 1, softWrap = false) }
                         }
-
                         Box(modifier = Modifier.clip(RoundedCornerShape(50)).background(Color(0xFFFBBF24)).clickable { playClick(); coroutineScope.launch { drawerState.open() } }.padding(horizontal = 10.dp, vertical = 6.dp)) { Text("Menu", style = MaterialTheme.typography.labelSmall, fontFamily = titleFontFamily, fontWeight = FontWeight.ExtraBold, color = Color(0xFF141414)) }
                     }
                 }
@@ -2278,32 +1586,9 @@ fun CockpitScreen(viewModel: CockpitViewModel, endpointUrl: String, autoRefreshM
                         val todayIso = remember { LocalDate.now().toString() }
                         val microDuJour = microRows.firstOrNull { it.date == todayIso } ?: microRows.lastOrNull()
                         var showRefMicroForm by rememberSaveable { mutableStateOf(false) }
-
                         Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Button(
-                                onClick = { playClick(); showRefMicroForm = !showRefMicroForm },
-                                shape = RoundedCornerShape(50),
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = Color(0xFFFBBF24),
-                                    contentColor = Color(0xFF141414)
-                                ),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Text(
-                                    if (showRefMicroForm) "Masquer la saisie Ref_Micro" else "+ Saisir un aliment (Ref_Micro)",
-                                    fontFamily = bodyFontFamily,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-                            if (showRefMicroForm) {
-                                RefMicroEditorCard(
-                                    endpointUrl = endpointUrl,
-                                    palette = palette,
-                                    titleFontFamily = titleFontFamily,
-                                    bodyFontFamily = bodyFontFamily,
-                                    onSaved = { if (endpointUrl.isNotBlank()) viewModel.refresh(endpointUrl) }
-                                )
-                            }
+                            Button(onClick = { playClick(); showRefMicroForm = !showRefMicroForm }, shape = RoundedCornerShape(50), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFBBF24), contentColor = Color(0xFF141414)), modifier = Modifier.fillMaxWidth()) { Text(if (showRefMicroForm) "Masquer la saisie Ref_Micro" else "+ Saisir un aliment (Ref_Micro)", fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold) }
+                            if (showRefMicroForm) RefMicroEditorCard(endpointUrl, palette, titleFontFamily, bodyFontFamily) { if (endpointUrl.isNotBlank()) viewModel.refresh(endpointUrl) }
                             MicronutritionPage(palette, titleFontFamily, bodyFontFamily, Modifier.fillMaxWidth(), microRow = microDuJour)
                         }
                     }
@@ -2312,7 +1597,7 @@ fun CockpitScreen(viewModel: CockpitViewModel, endpointUrl: String, autoRefreshM
                     else -> {
                         if (currentPage == CockpitPage.FETE_METEO) {
                             TopFeteVacancesObjectifRow(effectiveAgenda, dateLabelText, palette, titleFontFamily, bodyFontFamily)
-                            WeatherSplitRow(effectiveWeatherLeft, effectiveWeatherRight, weeklyDays, palette, titleFontFamily, bodyFontFamily, onCitySelected = { if (endpointUrl.isNotBlank()) viewModel.refresh(endpointUrl) }, modifier = Modifier.fillMaxWidth())
+                            WeatherSplitRow(effectiveWeatherLeft, effectiveWeatherRight, weeklyDays, palette, titleFontFamily, bodyFontFamily, { if (endpointUrl.isNotBlank()) viewModel.refresh(endpointUrl) }, Modifier.fillMaxWidth())
                         }
                         if (currentPage == CockpitPage.SANTE) HealthHorizontalStrip(health, activities, palette, titleFontFamily, bodyFontFamily, Modifier.fillMaxWidth())
                         val visibleDisciplines = remember(sortedDisciplines, currentPage) {
@@ -2340,13 +1625,8 @@ fun CockpitScreen(viewModel: CockpitViewModel, endpointUrl: String, autoRefreshM
     val safeGoal = agenda.goals.getOrNull(goalIndex.coerceIn(0, (agenda.goals.size - 1).coerceAtLeast(0)))
     StyledSurfaceCard(modifier = modifier.fillMaxWidth(), border = BorderStroke(1.5.dp, palette.borderColor), solidColor = palette.cardBg, gradient = palette.cardGradient) {
         BoxWithConstraints(modifier = Modifier.fillMaxWidth().padding(10.dp)) {
-            if (maxWidth < 560.dp) Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                FeteEtVacancesGroupBox(dateDisplay, agenda.nameDay.ifBlank { "Non renseignée" }, agenda.schoolHolidays.ifBlank { "Hors période" }, true, palette, titleFontFamily, bodyFontFamily)
-                ObjectifDetailBox(safeGoal, agenda.goals.size, goalIndex, { playClick(); if (agenda.goals.isNotEmpty()) goalIndex = (goalIndex + 1) % agenda.goals.size }, palette, titleFontFamily, bodyFontFamily)
-            } else Row(modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Max), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                FeteEtVacancesGroupBox(dateDisplay, agenda.nameDay.ifBlank { "Non renseignée" }, agenda.schoolHolidays.ifBlank { "Hors période" }, false, palette, titleFontFamily, bodyFontFamily, Modifier.weight(1f).fillMaxHeight())
-                ObjectifDetailBox(safeGoal, agenda.goals.size, goalIndex, { playClick(); if (agenda.goals.isNotEmpty()) goalIndex = (goalIndex + 1) % agenda.goals.size }, palette, titleFontFamily, bodyFontFamily, Modifier.weight(1.25f).fillMaxHeight())
-            }
+            if (maxWidth < 560.dp) Column(verticalArrangement = Arrangement.spacedBy(10.dp)) { FeteEtVacancesGroupBox(dateDisplay, agenda.nameDay.ifBlank { "Non renseignée" }, agenda.schoolHolidays.ifBlank { "Hors période" }, true, palette, titleFontFamily, bodyFontFamily); ObjectifDetailBox(safeGoal, agenda.goals.size, goalIndex, { playClick(); if (agenda.goals.isNotEmpty()) goalIndex = (goalIndex + 1) % agenda.goals.size }, palette, titleFontFamily, bodyFontFamily) }
+            else Row(modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Max), horizontalArrangement = Arrangement.spacedBy(10.dp)) { FeteEtVacancesGroupBox(dateDisplay, agenda.nameDay.ifBlank { "Non renseignée" }, agenda.schoolHolidays.ifBlank { "Hors période" }, false, palette, titleFontFamily, bodyFontFamily, Modifier.weight(1f).fillMaxHeight()); ObjectifDetailBox(safeGoal, agenda.goals.size, goalIndex, { playClick(); if (agenda.goals.isNotEmpty()) goalIndex = (goalIndex + 1) % agenda.goals.size }, palette, titleFontFamily, bodyFontFamily, Modifier.weight(1.25f).fillMaxHeight()) }
         }
     }
 }
@@ -2383,7 +1663,7 @@ fun CockpitScreen(viewModel: CockpitViewModel, endpointUrl: String, autoRefreshM
     if (showCityDialog) AlertDialog(onDismissRequest = { showCityDialog = false }, title = { Text("Ville du 2e bloc météo", fontFamily = bodyFontFamily) }, text = { OutlinedTextField(cityInput, { cityInput = it }, singleLine = true, label = { Text("Nom de la ville") }) }, confirmButton = { TextButton(onClick = { playClick(); prefs.edit().putString("selected_weather_city", cityInput.trim().ifBlank { "Grasse" }).apply(); showCityDialog = false; onCitySelected() }) { Text("Valider") } }, dismissButton = { TextButton(onClick = { playClick(); showCityDialog = false }) { Text("Annuler") } })
     StyledSurfaceCard(modifier = modifier.fillMaxWidth(), border = BorderStroke(1.5.dp, palette.borderColor), solidColor = palette.cardBg, gradient = palette.cardGradient) {
         BoxWithConstraints(modifier = Modifier.fillMaxWidth().padding(10.dp)) {
-            if (maxWidth < 620.dp) Column(verticalArrangement = Arrangement.spacedBy(10.dp)) { TwoMeteoCard(weatherLeft, weatherRight, palette, titleFontFamily, bodyFontFamily, onEditCity2 = { playClick(); showCityDialog = true }); MeteoSemaineCard(weatherLeft.city.ifBlank { "POSITION" }, weeklyDays, palette, titleFontFamily, bodyFontFamily) }
+            if (maxWidth < 620.dp) Column(verticalArrangement = Arrangement.spacedBy(10.dp)) { TwoMeteoCard(weatherLeft, weatherRight, palette, titleFontFamily, bodyFontFamily, { playClick(); showCityDialog = true }); MeteoSemaineCard(weatherLeft.city.ifBlank { "POSITION" }, weeklyDays, palette, titleFontFamily, bodyFontFamily) }
             else Row(modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Max), horizontalArrangement = Arrangement.spacedBy(10.dp)) { TwoMeteoCard(weatherLeft, weatherRight, palette, titleFontFamily, bodyFontFamily, { playClick(); showCityDialog = true }, Modifier.weight(1.05f).fillMaxHeight()); MeteoSemaineCard(weatherLeft.city.ifBlank { "POSITION" }, weeklyDays, palette, titleFontFamily, bodyFontFamily, Modifier.weight(1.25f).fillMaxHeight()) }
         }
     }
@@ -2474,71 +1754,38 @@ private fun isStrengthDiscipline(key: String, title: String): Boolean = "${key.l
     }
 }
 
-suspend fun upsertRefMicroToAppsScript(
-    endpointUrl: String,
-    item: Map<String, Any?>
-): Pair<Boolean, String> = withContext(Dispatchers.IO) {
+suspend fun upsertRefMicroToAppsScript(endpointUrl: String, item: Map<String, Any?>): Pair<Boolean, String> = withContext(Dispatchers.IO) {
     if (endpointUrl.isBlank()) return@withContext false to "URL /exec manquante"
     try {
         val bodyJson = JSONObject().apply {
             put("action", "ref_micro_upsert")
-            put("item", JSONObject().apply {
-                item.forEach { (k, v) -> put(k, v ?: JSONObject.NULL) }
-            })
+            put("item", JSONObject().apply { item.forEach { (k, v) -> put(k, v ?: JSONObject.NULL) } })
         }.toString()
-
         val conn = (URL(endpointUrl).openConnection() as HttpURLConnection).apply {
-            requestMethod = "POST"
-            instanceFollowRedirects = true
-            connectTimeout = 10_000
-            readTimeout = 15_000
-            setRequestProperty("Content-Type", "text/plain; charset=UTF-8")
-            doOutput = true
+            requestMethod = "POST"; instanceFollowRedirects = true; connectTimeout = 10_000; readTimeout = 15_000
+            setRequestProperty("Content-Type", "text/plain; charset=UTF-8"); doOutput = true
             outputStream.use { it.write(bodyJson.toByteArray(Charsets.UTF_8)) }
         }
         val code = conn.responseCode
-        val respText = runCatching {
-            (if (code in 200..299) conn.inputStream else conn.errorStream)
-                ?.bufferedReader()?.use { it.readText() }.orEmpty()
-        }.getOrDefault("")
+        val respText = runCatching { (if (code in 200..299) conn.inputStream else conn.errorStream)?.bufferedReader()?.use { it.readText() }.orEmpty() }.getOrDefault("")
         conn.disconnect()
-
         if (code !in 200..299) return@withContext false to "HTTP $code"
         val parsed = runCatching { JSONObject(respText) }.getOrNull()
         if (parsed != null && parsed.optBoolean("ok", true)) {
             val act = parsed.optString("action", "saved")
             val cle = parsed.optString("cle", item["Cle"]?.toString().orEmpty())
             true to (if (act == "updated") "Mis à jour : $cle" else "Enregistré : $cle")
-        } else {
-            false to (parsed?.optString("error")?.ifBlank { null } ?: "Réponse invalide")
-        }
-    } catch (e: Exception) {
-        false to (e.message ?: "Erreur réseau")
-    }
+        } else false to (parsed?.optString("error")?.ifBlank { null } ?: "Réponse invalide")
+    } catch (e: Exception) { false to (e.message ?: "Erreur réseau") }
 }
 
-suspend fun triggerGitHubWorkflow(
-    owner: String,
-    repo: String,
-    workflowFile: String,
-    token: String
-): Boolean = withContext(Dispatchers.IO) {
+suspend fun triggerGitHubWorkflow(owner: String, repo: String, workflowFile: String, token: String): Boolean = withContext(Dispatchers.IO) {
     try {
-        val url = URL("https://api.github.com/repos/$owner/$repo/actions/workflows/$workflowFile/dispatches")
-        val conn = (url.openConnection() as HttpURLConnection).apply {
-            requestMethod = "POST"
-            setRequestProperty("Accept", "application/vnd.github+json")
-            setRequestProperty("Authorization", "Bearer $token")
-            setRequestProperty("X-GitHub-Api-Version", "2022-11-28")
-            setRequestProperty("Content-Type", "application/json")
-            doOutput = true
+        val conn = (URL("https://api.github.com/repos/$owner/$repo/actions/workflows/$workflowFile/dispatches").openConnection() as HttpURLConnection).apply {
+            requestMethod = "POST"; setRequestProperty("Accept", "application/vnd.github+json"); setRequestProperty("Authorization", "Bearer $token")
+            setRequestProperty("X-GitHub-Api-Version", "2022-11-28"); setRequestProperty("Content-Type", "application/json"); doOutput = true
             outputStream.use { it.write("""{"ref":"main"}""".toByteArray(Charsets.UTF_8)) }
         }
-        val code = conn.responseCode
-        conn.disconnect()
-        code == 204
-    } catch (_: Exception) {
-        false
-    }
+        val code = conn.responseCode; conn.disconnect(); code == 204
+    } catch (_: Exception) { false }
 }
-``` (e)
