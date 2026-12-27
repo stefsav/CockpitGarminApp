@@ -1936,11 +1936,17 @@ private suspend fun upsertRefMicroToAppsScript(endpointUrl: String, item: Map<St
         conn.disconnect()
         if (code !in 200..299) return@withContext false to "HTTP $code"
         val parsed = runCatching { JSONObject(respText) }.getOrNull()
-        if (parsed != null && parsed.optBoolean("ok", true)) {
-            val act = parsed.optString("action", "saved")
+        if (parsed != null && parsed.optBoolean("ok", false)) {
+            val act = parsed.optString("action", "")
             val cle = parsed.optString("cle", item["Cle"]?.toString().orEmpty())
-            true to (if (act == "updated") "Mis à jour : $cle" else "Enregistré : $cle")
-        } else false to (parsed?.optString("error")?.ifBlank { null } ?: "Réponse invalide")
+            when (act) {
+                "updated" -> true to "Mis à jour : $cle"
+                "saved" -> true to "Enregistré : $cle"
+                else -> false to "Réponse inattendue : $respText"
+            }
+        } else {
+            false to (parsed?.optString("error")?.ifBlank { null } ?: "Réponse invalide : $respText")
+        }
     } catch (e: Exception) { false to (e.message ?: "Erreur réseau") }
 }
 
