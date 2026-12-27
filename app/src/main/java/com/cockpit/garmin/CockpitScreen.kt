@@ -219,6 +219,7 @@ private data class OpenFoodFactsLookupResult(
     val productName: String = "",
     val notes: String = "",
     val microValues100g: Map<String, String> = emptyMap(),
+    val macroValues100g: Map<String, String> = emptyMap(),
     val error: String = ""
 )
 
@@ -315,6 +316,12 @@ private suspend fun fetchProductFromOpenFoodFacts(barcode: String): OpenFoodFact
                 "VitB9_ug" to extractScaled("vitamin-b9_100g", 1_000_000.0),
                 "VitE_mg" to extractScaled("vitamin-e_100g", 1000.0)
             )
+            val macroMap = mapOf(
+                "Kcal_100g" to extractScaled("energy-kcal_100g", 1.0),
+                "Glucides_100g" to extractScaled("carbohydrates_100g", 1.0),
+                "Proteines_100g" to extractScaled("proteins_100g", 1.0),
+                "Lipides_100g" to extractScaled("fat_100g", 1.0)
+            )
             val notes = listOfNotNull(
                 "EAN $cleanCode",
                 brands.takeIf { it.isNotBlank() }?.let { "OFF • $it" } ?: "Open Food Facts"
@@ -325,7 +332,8 @@ private suspend fun fetchProductFromOpenFoodFacts(barcode: String): OpenFoodFact
                 suggestedKey = slugifyKey(name).ifBlank { cleanCode },
                 productName = name.ifBlank { "Produit $cleanCode" },
                 notes = notes,
-                microValues100g = microMap
+                microValues100g = microMap,
+                macroValues100g = macroMap
             )
         } catch (e: Exception) {
             OpenFoodFactsLookupResult(found = false, error = e.message ?: "Erreur réseau")
@@ -943,6 +951,15 @@ private fun RefMicroEditorCard(
     var nom by remember { mutableStateOf("") }
     var notes by remember { mutableStateOf("") }
 
+    val macroFields = remember {
+        listOf(
+            "Kcal_100g" to "Kcal (/100g)",
+            "Glucides_100g" to "Glucides (g)",
+            "Proteines_100g" to "Protéines (g)",
+            "Lipides_100g" to "Lipides (g)"
+        )
+    }
+
     val fields = remember {
         listOf(
             "Mg_mg" to "Magnésium (mg)", "K_mg" to "Potassium (mg)",
@@ -954,6 +971,7 @@ private fun RefMicroEditorCard(
         )
     }
 
+    var macroValues by remember { mutableStateOf(macroFields.associate { it.first to "" }) }
     var values by remember { mutableStateOf(fields.associate { it.first to "" }) }
     var isSaving by remember { mutableStateOf(false) }
     var feedback by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
@@ -973,6 +991,9 @@ private fun RefMicroEditorCard(
                 if (cle.isBlank()) cle = res.suggestedKey
                 nom = res.productName
                 notes = res.notes
+                val mergedMacros = macroValues.toMutableMap()
+                res.macroValues100g.forEach { (k, v) -> if (v.isNotBlank()) mergedMacros[k] = v }
+                macroValues = mergedMacros
                 val merged = values.toMutableMap()
                 res.microValues100g.forEach { (k, v) -> if (v.isNotBlank()) merged[k] = v }
                 values = merged
@@ -1090,6 +1111,31 @@ private fun RefMicroEditorCard(
                 label = { Text("Nom affiché", fontFamily = bodyFontFamily) },
                 modifier = Modifier.fillMaxWidth()
             )
+            macroFields.chunked(2).forEach { pair ->
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    pair.forEach { (key, label) ->
+                        OutlinedTextField(
+                            value = macroValues[key].orEmpty(),
+                            onValueChange = { v -> macroValues = macroValues + (key to v) },
+                            singleLine = true,
+                            textStyle = MaterialTheme.typography.bodyMedium.copy(
+                                fontFamily = bodyFontFamily,
+                                color = palette.textPrimary
+                            ),
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            label = {
+                                Text(
+                                    label,
+                                    fontFamily = bodyFontFamily,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+            }
             fields.chunked(2).forEach { pair ->
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                     pair.forEach { (key, label) ->
@@ -1136,6 +1182,9 @@ private fun RefMicroEditorCard(
                             "Nom" to nom.trim(),
                             "Notes" to notes.trim()
                         )
+                        macroFields.forEach { (key, _) ->
+                            payloadMap[key] = macroValues[key]?.trim()?.replace(',', '.')?.toDoubleOrNull() ?: 0.0
+                        }
                         fields.forEach { (key, _) ->
                             payloadMap[key] = values[key]?.trim()?.replace(',', '.')?.toDoubleOrNull() ?: 0.0
                         }
@@ -1143,6 +1192,7 @@ private fun RefMicroEditorCard(
                         feedback = res; isSaving = false
                         if (res.first) {
                             barcodeInput = ""; cle = ""; nom = ""; notes = ""
+                            macroValues = macroValues.mapValues { "" }
                             values = values.mapValues { "" }
                             onSaved()
                         }
