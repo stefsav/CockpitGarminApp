@@ -256,7 +256,7 @@ private fun slugifyKey(raw: String): String =
         .replace("\\s+".toRegex(), " ")
         .take(40)
 
-suspend fun fetchProductFromOpenFoodFacts(barcode: String): OpenFoodFactsLookupResult =
+private suspend fun fetchProductFromOpenFoodFacts(barcode: String): OpenFoodFactsLookupResult =
     withContext(Dispatchers.IO) {
         val cleanCode = barcode.filter { it.isDigit() }
         if (cleanCode.length < 8) {
