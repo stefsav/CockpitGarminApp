@@ -201,8 +201,42 @@ private const val GARMIN_TRACES_RAW_URL =
 private val ATHLETE_BIRTH_DATE: LocalDate = LocalDate.of(1964, 10, 3)
 private const val ATHLETE_GENDER_CODE = "H"
 
+enum class CockpitPage(val menuLabel: String) {
+    FETE_METEO("Fête, Objectif & Météo"),
+    REPAS("Repas & Favoris"),
+    JEUNE("Jeûne intermittent"),
+    CALENDRIER_JEUNE("Calendrier jeûnes"),
+    KM_ANNUELS("Km annuels (Run/Vélo/Rando)"),
+    SANTE("Santé & Biométrie"),
+    COURSE("Course à pied"),
+    VELO("Vélo"),
+    MUSCU("Musculation"),
+    YOGA("Yoga"),
+    RANDO("Randonnée"),
+    RESERVE("Micronutrition"),
+    PARAMETRES("Paramètres GitHub")
+}
+
+private fun pageEmoji(page: CockpitPage): String = when (page) {
+    CockpitPage.FETE_METEO -> "🎉"
+    CockpitPage.REPAS -> "🍽️"
+    CockpitPage.JEUNE -> "⏳"
+    CockpitPage.CALENDRIER_JEUNE -> "📅"
+    CockpitPage.KM_ANNUELS -> "📊"
+    CockpitPage.SANTE -> "❤️"
+    CockpitPage.COURSE -> "🏃"
+    CockpitPage.VELO -> "🚴"
+    CockpitPage.MUSCU -> "💪"
+    CockpitPage.YOGA -> "🧘"
+    CockpitPage.RANDO -> "🥾"
+    CockpitPage.RESERVE -> "🥗"
+    CockpitPage.PARAMETRES -> "⚙️"
+}
+
 private data class MonthlyDistancePoint(val monthIndex: Int, val km: Float)
 private data class FastingDayRecord(val dayOfMonth: Int, val hours: Float?)
+private data class QuadMacros(val kcal: Double, val carbs: Double, val protein: Double, val fat: Double)
+
 data class MicroRow(
     val date: String,
     val source: String? = null,
@@ -1147,8 +1181,6 @@ private fun MealsCockpitPage(
     }
 }
 
-private data class QuadMacros(val kcal: Double, val carbs: Double, val protein: Double, val fat: Double)
-
 @Composable
 private fun CockpitMacroBar(label: String, current: Double, target: Double, color: Color, bodyFontFamily: FontFamily, modifier: Modifier = Modifier) {
     val ratio = if (target <= 0.0) 0f else (current / target).toFloat().coerceIn(0f, 1f)
@@ -1484,37 +1516,6 @@ private fun orderedDisciplines(disciplines: List<DisciplineSummary>): List<Disci
     }
 }
 
-enum class CockpitPage(val menuLabel: String) {
-    FETE_METEO("Fête, Objectif & Météo"),
-    REPAS("Repas & Favoris"),
-    JEUNE("Jeûne intermittent"),
-    CALENDRIER_JEUNE("Calendrier jeûnes"),
-    KM_ANNUELS("Km annuels (Run/Vélo/Rando)"),
-    SANTE("Santé & Biométrie"),
-    COURSE("Course à pied"),
-    VELO("Vélo"),
-    MUSCU("Musculation"),
-    YOGA("Yoga"),
-    RANDO("Randonnée"),
-    RESERVE("Micronutrition"),
-    PARAMETRES("Paramètres GitHub")
-}
-private fun pageEmoji(page: CockpitPage): String = when (page) {
-    CockpitPage.FETE_METEO -> "🎉"
-    CockpitPage.REPAS -> "🍽️"
-    CockpitPage.JEUNE -> "⏳"
-    CockpitPage.CALENDRIER_JEUNE -> "📅"
-    CockpitPage.KM_ANNUELS -> "📊"
-    CockpitPage.SANTE -> "❤️"
-    CockpitPage.COURSE -> "🏃"
-    CockpitPage.VELO -> "🚴"
-    CockpitPage.MUSCU -> "💪"
-    CockpitPage.YOGA -> "🧘"
-    CockpitPage.RANDO -> "🥾"
-    CockpitPage.RESERVE -> "🥗"
-    CockpitPage.PARAMETRES -> "⚙️"
-}
-
 @Composable
 fun CockpitScreen(viewModel: CockpitViewModel, endpointUrl: String, autoRefreshMinutes: Long = 15L, githubTokenStore: GitHubTokenStore? = null, githubSecretsUpdater: GitHubSecretsUpdater? = null, modifier: Modifier = Modifier) {
     val state by viewModel.uiState.collectAsState()
@@ -1535,16 +1536,19 @@ fun CockpitScreen(viewModel: CockpitViewModel, endpointUrl: String, autoRefreshM
     var cachedAgendaWeather by remember(context) { mutableStateOf(loadAgendaAndWeatherCache(context)) }
     var officialRaces by remember(context) { mutableStateOf(loadOrRestoreOfficialRaces(context)) }
     var showOfficialRacePage by rememberSaveable { mutableStateOf(false) }
-    var currentPage by rememberSaveable { mutableStateOf(CockpitPage.FETE_METEO) }
+    var currentPageName by rememberSaveable { mutableStateOf(CockpitPage.FETE_METEO.name) }
+    val currentPage = remember(currentPageName) {
+        CockpitPage.values().firstOrNull { it.name == currentPageName } ?: CockpitPage.FETE_METEO
+    }
 
     var fastingMonth by remember { mutableStateOf(YearMonth.now()) }
     var fastingCalendarVersion by remember { mutableIntStateOf(0) }
     var editingFastingDay by remember { mutableStateOf<Int?>(null) }
     var fastingHoursInput by remember { mutableStateOf("") }
 
-    val drawerPages = remember { CockpitPage.values().toList() }
-    fun navigatePageByOffset(delta: Int) { val idx = drawerPages.indexOf(currentPage).coerceAtLeast(0); val next = (idx + delta).coerceIn(0, drawerPages.lastIndex); if (next != idx) { playClick(); currentPage = drawerPages[next] } }
-    if (!showOfficialRacePage && currentPage != CockpitPage.FETE_METEO) BackHandler(true) { playClick(); currentPage = CockpitPage.FETE_METEO }
+    val drawerPages = remember { CockpitPage.values().asList() }
+    fun navigatePageByOffset(delta: Int) { val idx = drawerPages.indexOf(currentPage).coerceAtLeast(0); val next = (idx + delta).coerceIn(0, drawerPages.lastIndex); if (next != idx) { playClick(); currentPageName = drawerPages[next].name } }
+    if (!showOfficialRacePage && currentPage != CockpitPage.FETE_METEO) BackHandler(true) { playClick(); currentPageName = CockpitPage.FETE_METEO.name }
 
     val officialActivities = remember(state.payload.activities) { state.payload.activities.filter(::isOfficialRaceActivity) }
     LaunchedEffect(officialActivities) { if (officialActivities.isNotEmpty()) { val merged = mergeGarminOfficialRaces(officialRaces, officialActivities); if (merged != officialRaces) { officialRaces = merged; saveOfficialRacesWithAutoBackup(context, merged, true) } } }
@@ -1610,7 +1614,7 @@ fun CockpitScreen(viewModel: CockpitViewModel, endpointUrl: String, autoRefreshM
                 NavigationDrawerItem(icon = { Icon(Icons.Rounded.Star, null, tint = palette.textPrimary) }, label = { Text("Courses officielles (${officialActivities.size})", fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = palette.textPrimary) }, selected = false, onClick = { playClick(); coroutineScope.launch { drawerState.close() }; showOfficialRacePage = true }, shape = RoundedCornerShape(50), colors = NavigationDrawerItemDefaults.colors(unselectedContainerColor = palette.subCardBg))
                 for (page in drawerPages) {
                     val isSelected = currentPage == page
-                    NavigationDrawerItem(icon = { Text(pageEmoji(page), fontSize = 18.sp) }, label = { Text(page.menuLabel, fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = if (isSelected) Color(0xFF141414) else palette.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis) }, selected = isSelected, onClick = { playClick(); currentPage = page; coroutineScope.launch { drawerState.close() } }, shape = RoundedCornerShape(50), colors = NavigationDrawerItemDefaults.colors(unselectedContainerColor = palette.subCardBg, selectedContainerColor = Color(0xFFFBBF24)))
+                    NavigationDrawerItem(icon = { Text(pageEmoji(page), fontSize = 18.sp) }, label = { Text(page.menuLabel, fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = if (isSelected) Color(0xFF141414) else palette.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis) }, selected = isSelected, onClick = { playClick(); currentPageName = page.name; coroutineScope.launch { drawerState.close() } }, shape = RoundedCornerShape(50), colors = NavigationDrawerItemDefaults.colors(unselectedContainerColor = palette.subCardBg, selectedContainerColor = Color(0xFFFBBF24)))
                 }
                 NavigationDrawerItem(icon = { Icon(Icons.Rounded.Info, null, tint = palette.accentAmber) }, label = { Text(if (isDarkMode) "Passer en mode Clair" else "Passer en mode Sombre", fontFamily = bodyFontFamily, color = palette.textPrimary) }, selected = false, onClick = { playClick(); val next = !isDarkMode; isDarkMode = next; prefs.edit().putBoolean("cockpit_dark_mode", next).apply(); coroutineScope.launch { drawerState.close() } }, shape = RoundedCornerShape(50), colors = NavigationDrawerItemDefaults.colors(unselectedContainerColor = palette.subCardBg))
                 NavigationDrawerItem(icon = { Icon(Icons.Rounded.Refresh, null, tint = palette.accentGreen) }, label = { Text(if (state.isLoading) "Actualisation en cours..." else "Actualiser maintenant", fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = palette.textPrimary) }, selected = false, onClick = { playClick(); if (!state.isLoading) { viewModel.refresh(endpointUrl); coroutineScope.launch { refreshWeekly(); refreshTraces(); drawerState.close() } } }, shape = RoundedCornerShape(50), colors = NavigationDrawerItemDefaults.colors(unselectedContainerColor = Color(0xFFFBBF24)))
@@ -1658,9 +1662,9 @@ fun CockpitScreen(viewModel: CockpitViewModel, endpointUrl: String, autoRefreshM
                         playClick = playClick,
                         onSaved = { if (endpointUrl.isNotBlank()) viewModel.refresh(endpointUrl) }
                     )
-                    CockpitPage.JEUNE -> IntermittentFastingPage(palette, titleFontFamily, bodyFontFamily, playClick, { currentPage = CockpitPage.CALENDRIER_JEUNE }, Modifier.fillMaxWidth())
-                    CockpitPage.CALENDRIER_JEUNE -> FastingCalendarPage(fastingMonth, fastingMonthRecords, palette, titleFontFamily, bodyFontFamily, { fastingMonth = fastingMonth.minusMonths(1) }, { fastingMonth = fastingMonth.plusMonths(1) }, { day -> editingFastingDay = day; fastingHoursInput = fastingMonthRecords.firstOrNull { it.dayOfMonth == day }?.hours?.let { String.format(Locale.ROOT, "%.1f", it) } ?: "" }, { currentPage = CockpitPage.JEUNE }, Modifier.fillMaxWidth())
-                    CockpitPage.KM_ANNUELS -> AnnualVolumeStatsPage(currentYear, runMonthlyKm, bikeMonthlyKm, hikeMonthlyKm, palette, titleFontFamily, bodyFontFamily, { currentPage = CockpitPage.FETE_METEO }, activities.size, Modifier.fillMaxWidth())
+                    CockpitPage.JEUNE -> IntermittentFastingPage(palette, titleFontFamily, bodyFontFamily, playClick, { currentPageName = CockpitPage.CALENDRIER_JEUNE.name }, Modifier.fillMaxWidth())
+                    CockpitPage.CALENDRIER_JEUNE -> FastingCalendarPage(fastingMonth, fastingMonthRecords, palette, titleFontFamily, bodyFontFamily, { fastingMonth = fastingMonth.minusMonths(1) }, { fastingMonth = fastingMonth.plusMonths(1) }, { day -> editingFastingDay = day; fastingHoursInput = fastingMonthRecords.firstOrNull { it.dayOfMonth == day }?.hours?.let { String.format(Locale.ROOT, "%.1f", it) } ?: "" }, { currentPageName = CockpitPage.JEUNE.name }, Modifier.fillMaxWidth())
+                    CockpitPage.KM_ANNUELS -> AnnualVolumeStatsPage(currentYear, runMonthlyKm, bikeMonthlyKm, hikeMonthlyKm, palette, titleFontFamily, bodyFontFamily, { currentPageName = CockpitPage.FETE_METEO.name }, activities.size, Modifier.fillMaxWidth())
                     CockpitPage.RESERVE -> {
                         val microDuJour = microRows.firstOrNull { it.date == todayIso } ?: microRows.lastOrNull()
                         var showRefMicroForm by rememberSaveable { mutableStateOf(false) }
@@ -1819,4 +1823,3 @@ private suspend fun triggerGitHubWorkflow(owner: String, repo: String, workflowF
         val code = conn.responseCode; conn.disconnect(); code == 204
     } catch (_: Exception) { false }
 }
-
