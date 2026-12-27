@@ -236,7 +236,6 @@ private fun parseMicroRow(obj: org.json.JSONObject): MicroRow {
     )
 }
 
-
 private enum class FastingCalendarStatus {
     GREEN_18PLUS,
     ORANGE_12_TO_16,
@@ -817,8 +816,6 @@ private fun MicronutritionPage(
     }
 }
 
-
-
 @Composable
 private fun MicroGroupCard(
     title: String,
@@ -897,6 +894,124 @@ private fun MicroGroupCard(
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun RefMicroEditorCard(
+    endpointUrl: String,
+    palette: CockpitPalette,
+    titleFontFamily: FontFamily,
+    bodyFontFamily: FontFamily,
+    onSaved: () -> Unit = {}
+) {
+    val scope = rememberCoroutineScope()
+    var cle by remember { mutableStateOf("") }
+    var nom by remember { mutableStateOf("") }
+    var notes by remember { mutableStateOf("") }
+    var values by remember {
+        mutableStateOf(
+            mapOf(
+                "Mg_mg" to "", "K_mg" to "", "Ca_mg" to "", "Fe_mg" to "",
+                "Zn_mg" to "", "Na_mg" to "", "VitA_ug" to "", "VitC_mg" to "",
+                "VitD_ug" to "", "VitB12_ug" to "", "VitB9_ug" to "", "VitE_mg" to ""
+            )
+        )
+    }
+    var isSaving by remember { mutableStateOf(false) }
+    var feedback by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
+
+    StyledSurfaceCard(
+        modifier = Modifier.fillMaxWidth(),
+        border = BorderStroke(1.5.dp, Color(0xFFFBBF24)),
+        solidColor = palette.subCardBg,
+        gradient = palette.subCardGradient
+    ) {
+        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            SectionBadgePill("AJOUTER / MAINTENIR REF_MICRO (100G/ML)", palette.accentAmber, titleFontFamily)
+            OutlinedTextField(
+                value = cle,
+                onValueChange = { cle = it },
+                singleLine = true,
+                label = { Text("Clé Yazio (ex. germe de ble)") },
+                modifier = Modifier.fillMaxWidth()
+            )
+            OutlinedTextField(
+                value = nom,
+                onValueChange = { nom = it },
+                singleLine = true,
+                label = { Text("Nom affiché") },
+                modifier = Modifier.fillMaxWidth()
+            )
+            val keys = listOf(
+                "Mg_mg", "K_mg", "Ca_mg", "Fe_mg", "Zn_mg", "Na_mg",
+                "VitA_ug", "VitC_mg", "VitD_ug", "VitB12_ug", "VitB9_ug", "VitE_mg"
+            )
+            keys.chunked(2).forEach { pair ->
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    pair.forEach { k ->
+                        OutlinedTextField(
+                            value = values[k].orEmpty(),
+                            onValueChange = { v -> values = values + (k to v) },
+                            singleLine = true,
+                            label = { Text(k) },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+            }
+            OutlinedTextField(
+                value = notes,
+                onValueChange = { notes = it },
+                singleLine = true,
+                label = { Text("Notes (source / étiquette)") },
+                modifier = Modifier.fillMaxWidth()
+            )
+            Button(
+                enabled = !isSaving && cle.isNotBlank(),
+                onClick = {
+                    scope.launch {
+                        isSaving = true
+                        feedback = null
+                        val payloadMap = mutableMapOf<String, Any?>(
+                            "Cle" to cle.trim().lowercase(Locale.FRANCE),
+                            "Nom" to nom.trim(),
+                            "Notes" to notes.trim()
+                        )
+                        keys.forEach { k ->
+                            val num = values[k]?.trim()?.replace(',', '.')?.toDoubleOrNull()
+                            payloadMap[k] = num ?: 0.0
+                        }
+                        val res = upsertRefMicroToAppsScript(endpointUrl, payloadMap)
+                        feedback = res
+                        isSaving = false
+                        if (res.first) {
+                            cle = ""; nom = ""; notes = ""
+                            values = values.mapValues { "" }
+                            onSaved()
+                        }
+                    }
+                },
+                shape = RoundedCornerShape(50),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = Color(0xFFFBBF24),
+                    contentColor = Color(0xFF141414)
+                ),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(if (isSaving) "Envoi..." else "Enregistrer dans Ref_Micro", fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold)
+            }
+            feedback?.let { (ok, msg) ->
+                Text(
+                    text = msg,
+                    style = MaterialTheme.typography.bodySmall,
+                    fontFamily = bodyFontFamily,
+                    fontWeight = FontWeight.Bold,
+                    color = if (ok) palette.accentGreen else palette.accentRed
+                )
             }
         }
     }
@@ -1960,7 +2075,7 @@ fun CockpitScreen(viewModel: CockpitViewModel, endpointUrl: String, autoRefreshM
     val hikeMonthlyKm = remember(activities, payload.disciplines, currentYear) { computeMonthlyDistancesByGroup(activities, payload.disciplines, "randonnee", currentYear) }
     val fastingState = remember(context, fastingCalendarVersion) { loadFastingState(context) }
     val fastingMonthRecords = remember(context, fastingMonth, fastingState, fastingCalendarVersion) { computeFastingMonthRecords(context, fastingState, fastingMonth) }
-        val microRows = remember(payload.rawJson) {
+    val microRows = remember(payload.rawJson) {
         if (payload.rawJson.isBlank()) emptyList()
         else runCatching {
             val arr = JSONObject(payload.rawJson).optJSONArray("Micro") ?: return@runCatching emptyList()
@@ -1971,7 +2086,6 @@ fun CockpitScreen(viewModel: CockpitViewModel, endpointUrl: String, autoRefreshM
             }
         }.getOrDefault(emptyList())
     }
-
 
     if (editingFastingDay != null) {
         val day = editingFastingDay!!
@@ -2150,11 +2264,38 @@ fun CockpitScreen(viewModel: CockpitViewModel, endpointUrl: String, autoRefreshM
                     currentPage == CockpitPage.CALENDRIER_JEUNE -> FastingCalendarPage(fastingMonth, fastingMonthRecords, palette, titleFontFamily, bodyFontFamily, { fastingMonth = fastingMonth.minusMonths(1) }, { fastingMonth = fastingMonth.plusMonths(1) }, { day -> editingFastingDay = day; fastingHoursInput = fastingMonthRecords.firstOrNull { it.dayOfMonth == day }?.hours?.let { String.format(Locale.ROOT, "%.1f", it) } ?: "" }, { currentPage = CockpitPage.JEUNE }, Modifier.fillMaxWidth())
                     currentPage == CockpitPage.KM_ANNUELS -> AnnualVolumeStatsPage(currentYear, runMonthlyKm, bikeMonthlyKm, hikeMonthlyKm, palette, titleFontFamily, bodyFontFamily, { currentPage = CockpitPage.FETE_METEO }, activities.size, Modifier.fillMaxWidth())
                     currentPage == CockpitPage.RESERVE -> {
-                val todayIso = remember { LocalDate.now().toString() }
-                val microDuJour = microRows.firstOrNull { it.date == todayIso } ?: microRows.lastOrNull()
-                MicronutritionPage(palette, titleFontFamily, bodyFontFamily, Modifier.fillMaxWidth(), microRow = microDuJour)
-            }
+                        val todayIso = remember { LocalDate.now().toString() }
+                        val microDuJour = microRows.firstOrNull { it.date == todayIso } ?: microRows.lastOrNull()
+                        var showRefMicroForm by rememberSaveable { mutableStateOf(false) }
 
+                        Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Button(
+                                onClick = { playClick(); showRefMicroForm = !showRefMicroForm },
+                                shape = RoundedCornerShape(50),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = Color(0xFFFBBF24),
+                                    contentColor = Color(0xFF141414)
+                                ),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    if (showRefMicroForm) "Masquer la saisie Ref_Micro" else "+ Saisir un aliment (Ref_Micro)",
+                                    fontFamily = bodyFontFamily,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                            if (showRefMicroForm) {
+                                RefMicroEditorCard(
+                                    endpointUrl = endpointUrl,
+                                    palette = palette,
+                                    titleFontFamily = titleFontFamily,
+                                    bodyFontFamily = bodyFontFamily,
+                                    onSaved = { if (endpointUrl.isNotBlank()) viewModel.refresh(endpointUrl) }
+                                )
+                            }
+                            MicronutritionPage(palette, titleFontFamily, bodyFontFamily, Modifier.fillMaxWidth(), microRow = microDuJour)
+                        }
+                    }
                     state.isLoading && !hasAnyData -> Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { CircularProgressIndicator(color = Color(0xFFFBBF24)); Text("Récupération des données...", fontFamily = bodyFontFamily) }
                     !hasAnyData -> StyledSurfaceCard(modifier = Modifier.fillMaxWidth(), border = BorderStroke(1.5.dp, palette.borderColor), solidColor = palette.subCardBg, gradient = palette.subCardGradient) { Text("En attente de données", modifier = Modifier.padding(14.dp), fontFamily = bodyFontFamily, color = palette.textPrimary) }
                     else -> {
@@ -2319,6 +2460,49 @@ private fun isStrengthDiscipline(key: String, title: String): Boolean = "${key.l
                 }
             }
         }
+    }
+}
+
+suspend fun upsertRefMicroToAppsScript(
+    endpointUrl: String,
+    item: Map<String, Any?>
+): Pair<Boolean, String> = withContext(Dispatchers.IO) {
+    if (endpointUrl.isBlank()) return@withContext false to "URL /exec manquante"
+    try {
+        val bodyJson = JSONObject().apply {
+            put("action", "ref_micro_upsert")
+            put("item", JSONObject().apply {
+                item.forEach { (k, v) -> put(k, v ?: JSONObject.NULL) }
+            })
+        }.toString()
+
+        val conn = (URL(endpointUrl).openConnection() as HttpURLConnection).apply {
+            requestMethod = "POST"
+            instanceFollowRedirects = true
+            connectTimeout = 10_000
+            readTimeout = 15_000
+            setRequestProperty("Content-Type", "text/plain; charset=UTF-8")
+            doOutput = true
+            outputStream.use { it.write(bodyJson.toByteArray(Charsets.UTF_8)) }
+        }
+        val code = conn.responseCode
+        val respText = runCatching {
+            (if (code in 200..299) conn.inputStream else conn.errorStream)
+                ?.bufferedReader()?.use { it.readText() }.orEmpty()
+        }.getOrDefault("")
+        conn.disconnect()
+
+        if (code !in 200..299) return@withContext false to "HTTP $code"
+        val parsed = runCatching { JSONObject(respText) }.getOrNull()
+        if (parsed != null && parsed.optBoolean("ok", true)) {
+            val act = parsed.optString("action", "saved")
+            val cle = parsed.optString("cle", item["Cle"]?.toString().orEmpty())
+            true to (if (act == "updated") "Mis à jour : $cle" else "Enregistré : $cle")
+        } else {
+            false to (parsed?.optString("error")?.ifBlank { null } ?: "Réponse invalide")
+        }
+    } catch (e: Exception) {
+        false to (e.message ?: "Erreur réseau")
     }
 }
 
