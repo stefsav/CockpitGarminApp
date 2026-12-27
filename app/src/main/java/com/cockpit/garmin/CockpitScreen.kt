@@ -189,6 +189,53 @@ private const val ATHLETE_GENDER_CODE = "H"
 
 private data class MonthlyDistancePoint(val monthIndex: Int, val km: Float)
 private data class FastingDayRecord(val dayOfMonth: Int, val hours: Float?)
+data class MicroRow(
+    val date: String,
+    val source: String? = null,
+    val mgMg: Double? = null,
+    val kMg: Double? = null,
+    val caMg: Double? = null,
+    val feMg: Double? = null,
+    val znMg: Double? = null,
+    val naMg: Double? = null,
+    val vitAUg: Double? = null,
+    val vitCMg: Double? = null,
+    val vitDUg: Double? = null,
+    val vitB12Ug: Double? = null,
+    val vitB9Ug: Double? = null,
+    val vitEMg: Double? = null,
+    val notes: String? = null
+)
+
+private fun parseMicroRow(obj: org.json.JSONObject): MicroRow {
+    fun numOrNull(key: String): Double? {
+        if (!obj.has(key) || obj.isNull(key)) return null
+        val raw = obj.opt(key)?.toString()?.trim()?.replace(',', '.') ?: return null
+        return raw.toDoubleOrNull()
+    }
+    fun strOrNull(key: String): String? {
+        if (!obj.has(key) || obj.isNull(key)) return null
+        return obj.optString(key).trim().ifEmpty { null }
+    }
+    return MicroRow(
+        date = obj.optString("Date").take(10),
+        source = strOrNull("Source"),
+        mgMg = numOrNull("Mg_mg"),
+        kMg = numOrNull("K_mg"),
+        caMg = numOrNull("Ca_mg"),
+        feMg = numOrNull("Fe_mg"),
+        znMg = numOrNull("Zn_mg"),
+        naMg = numOrNull("Na_mg"),
+        vitAUg = numOrNull("VitA_ug"),
+        vitCMg = numOrNull("VitC_mg"),
+        vitDUg = numOrNull("VitD_ug"),
+        vitB12Ug = numOrNull("VitB12_ug"),
+        vitB9Ug = numOrNull("VitB9_ug"),
+        vitEMg = numOrNull("VitE_mg"),
+        notes = strOrNull("Notes")
+    )
+}
+
 
 private enum class FastingCalendarStatus {
     GREEN_18PLUS,
