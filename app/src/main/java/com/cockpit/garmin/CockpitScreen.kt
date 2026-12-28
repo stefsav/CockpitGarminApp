@@ -819,7 +819,10 @@ private fun loadAgendaAndWeatherCache(context: Context): CachedAgendaWeather {
                     }
                 }
             }
-            return WeatherLocationBlock(slots, o.optString("city"))
+            return WeatherLocationBlock(
+                city = o.optString("city"),
+                slots = slots
+            )
 
         }
         CachedAgendaWeather(
@@ -1591,12 +1594,12 @@ fun CockpitScreen(viewModel: CockpitViewModel, endpointUrl: String, autoRefreshM
     val payload = state.payload
     val effectiveAgenda = AgendaContext(payload.agenda.dateLabel.ifBlank { cachedAgendaWeather.agenda.dateLabel }, payload.agenda.nameDay.ifBlank { cachedAgendaWeather.agenda.nameDay }, payload.agenda.schoolHolidays.ifBlank { cachedAgendaWeather.agenda.schoolHolidays }, payload.agenda.goals.ifEmpty { cachedAgendaWeather.agenda.goals })
     val effectiveWeatherLeft = WeatherLocationBlock(
-    payload.weatherSaintMaurice.slots.ifEmpty { cachedAgendaWeather.weatherLeft.slots },
-    payload.weatherSaintMaurice.city.ifBlank { cachedAgendaWeather.weatherLeft.city.ifBlank { "Saint-Maurice" } }
+        city = payload.weatherSaintMaurice.city.ifBlank { cachedAgendaWeather.weatherLeft.city.ifBlank { "Saint-Maurice" } },
+        slots = payload.weatherSaintMaurice.slots.ifEmpty { cachedAgendaWeather.weatherLeft.slots }
     )
     val effectiveWeatherRight = WeatherLocationBlock(
-    payload.weatherGrasse.slots.ifEmpty { cachedAgendaWeather.weatherRight.slots },
-    payload.weatherGrasse.city.ifBlank { cachedAgendaWeather.weatherRight.city.ifBlank { "Grasse" } }
+        city = payload.weatherGrasse.city.ifBlank { cachedAgendaWeather.weatherRight.city.ifBlank { "Grasse" } },
+        slots = payload.weatherGrasse.slots.ifEmpty { cachedAgendaWeather.weatherRight.slots }
     )
     val health = payload.health; val activities = payload.activities
     val sortedDisciplines = remember(payload.disciplines) { orderedDisciplines(payload.disciplines) }
