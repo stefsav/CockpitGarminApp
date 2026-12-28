@@ -986,6 +986,8 @@ private fun MealsCockpitPage(
 
     var loggedByMeal by remember(initialLoggedByMeal, todayIso) { mutableStateOf(initialLoggedByMeal) }
     var waterMl by rememberSaveable { mutableIntStateOf(0) }
+    var showWaterDialog by remember { mutableStateOf(false) }
+    var customWaterInput by remember { mutableStateOf("") }
     var statusMessage by remember { mutableStateOf<String?>(null) }
     var isSaving by remember { mutableStateOf(false) }
     val context = LocalContext.current
@@ -1837,11 +1839,18 @@ fun CockpitScreen(viewModel: CockpitViewModel, endpointUrl: String, autoRefreshM
     val refMicroCatalog = remember(rawRootJson) { parseRefMicroCatalog(rawRootJson) }
     val mealTemplates = remember(rawRootJson) { parseRepasTypesFromRoot(rawRootJson) }
     val loggedMealsToday = remember(rawRootJson, todayIso) { parseRepasLogForDate(rawRootJson, todayIso) }
-    val activeBurnedToday = remember(health, activities) {
-        val fromHealth = parseNumberFrench(health.caloriesKcal)?.roundToInt() ?: 0
-        val fromActs = activities.filter { isTodayDateLabel(it.date, LocalDate.now()) }.sumOf { parseNumberFrench(it.caloriesKcal) ?: 0.0 }.roundToInt()
+    val activeBurnedToday = remember(health, activities, todayIso) {
+    val today = LocalDate.now()
+    val fromHealth = if (isTodayDateLabel(health.caloriesDate, today)) {
+            parseNumberFrench(health.caloriesKcal)?.roundToInt() ?: 0
+        } else 0
+        val fromActs = activities
+            .filter { isTodayDateLabel(it.date, today) }
+            .sumOf { parseNumberFrench(it.caloriesKcal) ?: 0.0 }
+            .roundToInt()
         max(fromHealth, fromActs)
     }
+
     val athleteWeightKg = remember(health.weightKg) { parseNumberFrench(health.weightKg) ?: 62.5 }
 
     if (editingFastingDay != null) {
