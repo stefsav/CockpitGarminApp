@@ -32,6 +32,7 @@ data class HealthSnapshot(
     val bodyFatDate: String = "",
     val caloriesKcal: String = "",
     val caloriesDate: String = "",
+    val activeCaloriesKcal: String = "",
     val restingHrBpm: String = "",
     val restingHrDate: String = "",
     val hrvMs: String = "",
