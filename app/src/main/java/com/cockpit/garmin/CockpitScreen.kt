@@ -1649,7 +1649,23 @@ private fun DrawScope.drawCompassFastingNeedle(center: Offset, radius: Float, an
     }
 }
 
-private fun isTodayDateLabel(rawDate: String, today: LocalDate): Boolean = parseFlexibleLocalDate(rawDate) == today || rawDate.contains(String.format(Locale.FRANCE, "%02d/%02d", today.dayOfMonth, today.monthValue))
+private fun isTodayDateLabel(rawDate: String, today: LocalDate): Boolean {
+    if (rawDate.isBlank()) return false
+    val parsed = parseFlexibleDateWithFrenchMonths(rawDate, today.year)
+    if (parsed == today) return true
+    val mmDd = String.format(Locale.FRANCE, "%02d/%02d", today.dayOfMonth, today.monthValue)
+    if (rawDate.contains(mmDd)) return true
+    val clean = Normalizer.normalize(rawDate.lowercase(Locale.FRANCE), Normalizer.Form.NFD)
+        .replace("\\p{Mn}+".toRegex(), "")
+    val monthShort = today.month.getDisplayName(TextStyle.SHORT, Locale.FRANCE)
+        .lowercase(Locale.FRANCE).removeSuffix(".")
+    val monthFull = today.month.getDisplayName(TextStyle.FULL, Locale.FRANCE)
+        .lowercase(Locale.FRANCE)
+    return Regex("\\b${today.dayOfMonth}\\b").containsMatchIn(clean) &&
+        (clean.contains(monthShort) || clean.contains(monthFull)) &&
+        (!Regex("\\b20\\d{2}\\b").containsMatchIn(clean) || clean.contains(today.year.toString()))
+}
+
 private fun formatFrenchDayMonthYear(date: LocalDate = LocalDate.now()): String = date.format(DateTimeFormatter.ofPattern("EEEE dd MMM yyyy", Locale.FRANCE))
 private fun formatSleepHoursMinutes(rawSleep: String): String { val trimmed = rawSleep.trim(); if (trimmed.isBlank()) return ""; val dec = trimmed.replace(",", ".").toDoubleOrNull(); return if (dec != null && dec > 0.0) String.format(Locale.FRANCE, "%dh%02d", (dec * 60.0).roundToInt() / 60, (dec * 60.0).roundToInt() % 60) else "${trimmed}h" }
 private fun computeCalorieTargetAndDiff(health: HealthSnapshot, activities: List<ActivityItem>): Pair<String, String> { val today = LocalDate.now(); val activeKcalToday = activities.filter { isTodayDateLabel(it.date, today) }.sumOf { parseNumberFrench(it.caloriesKcal) ?: 0.0 }.roundToInt(); val targetWithActivities = YAZIO_BASE_CALORIES_KCAL + activeKcalToday; val intakeKcal = parseNumberFrench(health.nutritionCaloriesKcal)?.roundToInt() ?: 0; val delta = intakeKcal - targetWithActivities; val signText = when { delta > 0 -> "+$delta kcal"; delta < 0 -> "$delta kcal"; else -> "0 kcal" }; val dateLabel = health.nutritionDate.ifBlank { String.format(Locale.FRANCE, "%02d/%02d", today.dayOfMonth, today.monthValue) }; return "$signText (cible $targetWithActivities)" to dateLabel }
