@@ -1201,12 +1201,11 @@ private fun MealsCockpitPage(
 
     if (showEditor) {
         val draftTotals = mealTotals(draftRows)
-        val filteredRef = remember(searchFilter, refMicro) {
-            val q = searchFilter.trim().lowercase(Locale.FRANCE)
-            refMicro.values.filter { q.isEmpty() || it.cle.contains(q) || it.nom.lowercase(Locale.FRANCE).contains(q) }.take(8)
-        }
         
-        var sourceTab by remember { mutableStateOf("Ref_Micro") }
+            
+        
+        
+        
 
         ModalBottomSheet(onDismissRequest = { if (!isSaving) showEditor = false }, containerColor = palette.subCardBg) {
             Column(modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -1237,101 +1236,108 @@ private fun MealsCockpitPage(
                     value = searchFilter,
                     onValueChange = { searchFilter = it },
                     singleLine = true,
-                    label = { Text("Rechercher dans Ref_Micro") },
+                    label = { Text("Rechercher (Ref_Micro → Ciqual)") },
                     modifier = Modifier.fillMaxWidth()
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-    FilterChip(
-        selected = sourceTab == "Ref_Micro",
-        onClick = { sourceTab = "Ref_Micro" },
-        label = { Text("Ref_Micro", fontFamily = bodyFontFamily) }
-    )
-    FilterChip(
-        selected = sourceTab == "Ciqual",
-        onClick = { sourceTab = "Ciqual" },
-        label = { Text("Ciqual (${ciqualCatalog.size})", fontFamily = bodyFontFamily) }
-    )
+                val qSlug = remember(searchFilter) { slugifyKey(searchFilter) }
+val refMatches = remember(qSlug, refMicro) {
+    refMicro.values.filter { entry ->
+        qSlug.isBlank() ||
+            slugifyKey(entry.cle).contains(qSlug) ||
+            slugifyKey(entry.nom).contains(qSlug)
+    }.take(8)
+}
+val refKeysSet = remember(refMicro) {
+    refMicro.keys.map { slugifyKey(it) }.toSet()
+}
+val ciqualMatches = remember(qSlug, ciqualCatalog, refKeysSet) {
+    ciqualCatalog.filter { entry ->
+        val k = slugifyKey(entry.cle)
+        k !in refKeysSet && (
+            qSlug.isBlank() ||
+                slugifyKey(entry.nom).contains(qSlug) ||
+                k.contains(qSlug) ||
+                entry.code.contains(searchFilter.trim(), ignoreCase = true)
+            )
+    }.take(8)
 }
 
-if (sourceTab == "Ref_Micro") {
-    if (searchFilter.isNotBlank() && filteredRef.isNotEmpty()) {
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            items(filteredRef) { entry ->
-                AssistChip(
-                    onClick = {
-                        draftRows = draftRows + MealDraftRowUi(entry.cle, "100", activeMeal)
-                        searchFilter = ""
-                    },
-                    label = { Text("${entry.nom} (${entry.cle})") }
-                )
-            }
+Text("Ref_Micro (${refMatches.size})", style = MaterialTheme.typography.labelLarge, fontFamily = bodyFontFamily, color = palette.accentGreen)
+if (refMatches.isEmpty()) {
+    Text("Aucun aliment dans Ref_Micro", style = MaterialTheme.typography.bodySmall, fontFamily = bodyFontFamily, color = palette.textMuted)
+} else {
+    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        items(refMatches) { entry ->
+            AssistChip(
+                onClick = {
+                    draftRows = draftRows + MealDraftRowUi(entry.cle, "100", activeMeal)
+                    searchFilter = ""
+                },
+                label = { Text("Ref_Micro • ${entry.nom}") }
+            )
         }
     }
-} else {
-    val q = searchFilter.trim().lowercase(Locale.FRANCE)
-    val filteredCiqual = remember(q, ciqualCatalog) {
-        ciqualCatalog.filter {
-            q.isEmpty() || it.nom.lowercase(Locale.FRANCE).contains(q) || it.cle.contains(q) || it.code.contains(q)
-        }.take(12)
-    }
-    filteredCiqual.forEach { entry ->
-        StyledSurfaceCard(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(12.dp),
-            border = BorderStroke(1.dp, palette.dividerColor),
-            solidColor = palette.deepSubCardBg,
-            gradient = palette.deepSubCardGradient
+}
+
+Text("Ciqual (${ciqualMatches.size})", style = MaterialTheme.typography.labelLarge, fontFamily = bodyFontFamily, color = palette.textPrimary)
+ciqualMatches.forEach { entry ->
+    StyledSurfaceCard(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(12.dp),
+        border = BorderStroke(1.dp, palette.dividerColor),
+        solidColor = palette.deepSubCardBg,
+        gradient = palette.deepSubCardGradient
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+            Column(
+                modifier = Modifier.weight(1f).clickable {
+                    draftRows = draftRows + MealDraftRowUi(entry.cle, "100", activeMeal, notes = "Ciqual ${entry.code}")
+                    searchFilter = ""
+                }
             ) {
-                Column(
-                    modifier = Modifier.weight(1f).clickable {
-                        draftRows = draftRows + MealDraftRowUi(entry.cle, "100", activeMeal, notes = "Ciqual ${entry.code}")
-                        searchFilter = ""
-                    }
-                ) {
-                    Text(entry.nom, fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = palette.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(
-                        "${entry.kcal100.roundToInt()} kcal • G ${entry.carbs100}g (sucre ${entry.sugars100}g) • Fibres ${entry.fiber100}g • P ${entry.protein100}g • L ${entry.fat100}g (AGS ${entry.satFat100}g)",
-                        style = MaterialTheme.typography.labelSmall,
-                        fontFamily = bodyFontFamily,
-                        color = palette.textSecondary
+                Text("Ciqual • ${entry.nom}", fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = palette.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    "${entry.kcal100.roundToInt()} kcal • G ${entry.carbs100}g (sucre ${entry.sugars100}g) • Fibres ${entry.fiber100}g • P ${entry.protein100}g • L ${entry.fat100}g (AGS ${entry.satFat100}g)",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontFamily = bodyFontFamily,
+                    color = palette.textSecondary
+                )
+            }
+            IconButton(
+                enabled = !isSaving,
+                onClick = {
+                    val payloadMap = mutableMapOf<String, Any?>(
+                        "Cle" to entry.cle,
+                        "Nom" to entry.nom,
+                        "Notes" to "Ciqual ${entry.code}",
+                        "Kcal_100g" to entry.kcal100,
+                        "Glucides_100g" to entry.carbs100,
+                        "Sucres_100g" to entry.sugars100,
+                        "Fibres_100g" to entry.fiber100,
+                        "Proteines_100g" to entry.protein100,
+                        "Lipides_100g" to entry.fat100,
+                        "AG_satures_100g" to entry.satFat100
                     )
-                }
-                IconButton(
-                    enabled = !isSaving,
-                    onClick = {
-                        val payloadMap = mutableMapOf<String, Any?>(
-                            "Cle" to entry.cle,
-                            "Nom" to entry.nom,
-                            "Notes" to "Ciqual ${entry.code}",
-                            "Kcal_100g" to entry.kcal100,
-                            "Glucides_100g" to entry.carbs100,
-                            "Sucres_100g" to entry.sugars100,
-                            "Fibres_100g" to entry.fiber100,
-                            "Proteines_100g" to entry.protein100,
-                            "Lipides_100g" to entry.fat100,
-                            "AG_satures_100g" to entry.satFat100
-                        )
-                        entry.micros100.forEach { (k, v) -> payloadMap[k] = v }
-                        isSaving = true
-                        scope.launch {
-                            val (ok, msg) = upsertRefMicroToAppsScript(endpointUrl, payloadMap)
-                            isSaving = false
-                            statusMessage = if (ok) "Favori Ref_Micro : ${entry.nom}" else "Erreur : $msg"
-                            if (ok) onSaved()
-                        }
+                    entry.micros100.forEach { (k, v) -> payloadMap[k] = v }
+                    isSaving = true
+                    scope.launch {
+                        val (ok, msg) = upsertRefMicroToAppsScript(endpointUrl, payloadMap)
+                        isSaving = false
+                        statusMessage = if (ok) "Favori Ref_Micro : ${entry.nom}" else "Erreur : $msg"
+                        if (ok) onSaved()
                     }
-                ) {
-                    Icon(Icons.Rounded.Star, contentDescription = "Mettre en favori", tint = Color(0xFFFBBF24))
                 }
+            ) {
+                Icon(Icons.Rounded.Star, contentDescription = "Mettre en favori", tint = Color(0xFFFBBF24))
             }
         }
     }
 }
+
 
 
                 draftRows.forEachIndexed { idx, row ->
