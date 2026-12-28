@@ -1412,7 +1412,7 @@ private fun RefMicroEditorCard(endpointUrl: String, palette: CockpitPalette, tit
     value = barcodeInput,
     onValueChange = { barcodeInput = it.filter { ch -> ch.isDigit() } },
     singleLine = true,
-    textStyle = TextStyle(fontFamily = bodyFontFamily),
+    textStyle =  MaterialTheme.typography.bodyMedium.copy(fontFamily = bodyFontFamily),
     label = { Text("EAN / Code", fontFamily = bodyFontFamily) },
     modifier = Modifier.weight(1f)
 )
@@ -1425,7 +1425,9 @@ private fun RefMicroEditorCard(endpointUrl: String, palette: CockpitPalette, tit
                 }, shape = RoundedCornerShape(50), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF141414), contentColor = Color(0xFFFBBF24))) { Text("Scanner", fontWeight = FontWeight.Bold) }
                 Button(enabled = !isLookingUp && barcodeInput.length >= 8, onClick = { lookupBarcode(barcodeInput, false) }, shape = RoundedCornerShape(50), colors = ButtonDefaults.buttonColors(containerColor = palette.accentBlue, contentColor = Color.White)) { Text(if (isLookingUp) "..." else "Chercher", fontWeight = FontWeight.Bold) }
             }
-            OutlinedTextField(value = cle, onValueChange = { cle = it }, singleLine = true, textStyle = TextStyle(fontFamily = bodyFontFamily), label = { Text("Clé (ex. germe de ble)", fontFamily = bodyFontFamily) }, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(value = cle, onValueChange = { cle = it }, singleLine = true,
+            textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = bodyFontFamily),
+            label = { Text("Clé (ex. germe de ble)", fontFamily = bodyFontFamily) }, modifier = Modifier.fillMaxWidth())
             OutlinedTextField(value = nom, onValueChange = { nom = it }, singleLine = true, textStyle = TextStyle(fontFamily = bodyFontFamily), label = { Text("Nom affiché", fontFamily = bodyFontFamily) }, modifier = Modifier.fillMaxWidth())
             macroFields.chunked(2).forEach { pair ->
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
@@ -1437,7 +1439,13 @@ private fun RefMicroEditorCard(endpointUrl: String, palette: CockpitPalette, tit
                     pair.forEach { (k, l) -> OutlinedTextField(values[k].orEmpty(), { v -> values = values + (k to v) }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), label = { Text(l, maxLines = 1, overflow = TextOverflow.Ellipsis) }, modifier = Modifier.weight(1f)) }
                 }
             }
-            OutlinedTextField(value = notes, onValueChange = { notes = it }, singleLine = true, textStyle = TextStyle(fontFamily = bodyFontFamily), label = { Text("Notes (optionnel)", fontFamily = bodyFontFamily) }, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(
+            value = nom,
+            onValueChange = { nom = it },
+            singleLine = true,
+            textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = bodyFontFamily),
+            label = { Text("Nom affiché", fontFamily = bodyFontFamily) },
+            modifier = Modifier.fillMaxWidth())
             Button(enabled = !isSaving && cle.isNotBlank(), onClick = {
                 scope.launch {
                     isSaving = true; feedback = null
