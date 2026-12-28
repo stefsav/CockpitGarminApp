@@ -1428,7 +1428,6 @@ private fun RefMicroEditorCard(endpointUrl: String, palette: CockpitPalette, tit
             OutlinedTextField(value = cle, onValueChange = { cle = it }, singleLine = true,
             textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = bodyFontFamily),
             label = { Text("Clé (ex. germe de ble)", fontFamily = bodyFontFamily) }, modifier = Modifier.fillMaxWidth())
-            OutlinedTextField(value = nom, onValueChange = { nom = it }, singleLine = true, textStyle = TextStyle(fontFamily = bodyFontFamily), label = { Text("Nom affiché", fontFamily = bodyFontFamily) }, modifier = Modifier.fillMaxWidth())
             macroFields.chunked(2).forEach { pair ->
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                     pair.forEach { (k, l) -> OutlinedTextField(macroValues[k].orEmpty(), { v -> macroValues = macroValues + (k to v) }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), label = { Text(l, maxLines = 1, overflow = TextOverflow.Ellipsis) }, modifier = Modifier.weight(1f)) }
