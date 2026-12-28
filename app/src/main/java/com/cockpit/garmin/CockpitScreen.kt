@@ -988,17 +988,36 @@ private fun MealsCockpitPage(
     var waterMl by rememberSaveable { mutableIntStateOf(0) }
     var statusMessage by remember { mutableStateOf<String?>(null) }
     var isSaving by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    val ciqualCatalog = remember(context) { loadCiqualCatalog(context) }
+    val ciqualByKey = remember(ciqualCatalog) {
+        ciqualCatalog.associateBy { slugifyKey(it.cle) }
+    }
 
-    fun mealTotals(rows: List<MealDraftRowUi>): QuadMacros {
+        fun mealTotals(rows: List<MealDraftRowUi>): QuadMacros {
         var kcal = 0.0; var carbs = 0.0; var prot = 0.0; var fat = 0.0
         rows.forEach { r ->
             val g = r.grammesText.replace(",", ".").toDoubleOrNull() ?: 0.0
-            val e = refMicro[r.cle.trim().lowercase(Locale.FRANCE)] ?: return@forEach
+            val rawKey = r.cle.trim().lowercase(Locale.FRANCE)
+            val slugKey = slugifyKey(rawKey)
+            val ref = refMicro[rawKey] ?: refMicro[slugKey]
             val ratio = g / 100.0
-            kcal += e.kcal100 * ratio; carbs += e.carbs100 * ratio; prot += e.protein100 * ratio; fat += e.fat100 * ratio
+            if (ref != null) {
+                kcal += ref.kcal100 * ratio
+                carbs += ref.carbs100 * ratio
+                prot += ref.protein100 * ratio
+                fat += ref.fat100 * ratio
+            } else {
+                val ciq = ciqualByKey[slugKey] ?: return@forEach
+                kcal += ciq.kcal100 * ratio
+                carbs += ciq.carbs100 * ratio
+                prot += ciq.protein100 * ratio
+                fat += ciq.fat100 * ratio
+            }
         }
         return QuadMacros(kcal, carbs, prot, fat)
     }
+
 
     val allRows = loggedByMeal.values.flatten()
     val dayTotals = mealTotals(allRows)
@@ -1130,9 +1149,37 @@ private fun MealsCockpitPage(
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(onClick = { playClick(); waterMl += 250 }, shape = RoundedCornerShape(50), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFBBF24), contentColor = Color(0xFF141414))) { Text("+250") }
                     Button(onClick = { playClick(); waterMl += 500 }, shape = RoundedCornerShape(50), colors = ButtonDefaults.buttonColors(containerColor = palette.accentBlue, contentColor = Color.White)) { Text("+500") }
+                    OutlinedButton(onClick = { playClick(); customWaterInput = ""; showWaterDialog = true },shape = RoundedCornerShape(50)) { Text("+", fontWeight = FontWeight.Bold, color = palette.textPrimary) }
+
                 }
             }
         }
+    }
+        if (showWaterDialog) {
+        AlertDialog(
+            onDismissRequest = { showWaterDialog = false },
+            title = { Text("Ajouter de l'eau (ml)", fontFamily = bodyFontFamily) },
+            text = {
+                OutlinedTextField(
+                    value = customWaterInput,
+                    onValueChange = { customWaterInput = it.filter { ch -> ch.isDigit() } },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    label = { Text("Quantité en ml (ex. 330)") },
+                    modifier = Modifier.fillMaxWidth()
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val add = customWaterInput.toIntOrNull() ?: 0
+                    if (add > 0) waterMl += add
+                    showWaterDialog = false
+                }) { Text("Ajouter") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showWaterDialog = false }) { Text("Annuler") }
+            }
+        )
     }
 
     if (showEditor) {
@@ -1142,8 +1189,6 @@ private fun MealsCockpitPage(
             refMicro.values.filter { q.isEmpty() || it.cle.contains(q) || it.nom.lowercase(Locale.FRANCE).contains(q) }.take(8)
         }
         
-        val context = LocalContext.current
-        val ciqualCatalog = remember(context) { loadCiqualCatalog(context) }
         var sourceTab by remember { mutableStateOf("Ref_Micro") }
 
         ModalBottomSheet(onDismissRequest = { if (!isSaving) showEditor = false }, containerColor = palette.subCardBg) {
