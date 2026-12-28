@@ -1839,17 +1839,21 @@ fun CockpitScreen(viewModel: CockpitViewModel, endpointUrl: String, autoRefreshM
     val refMicroCatalog = remember(rawRootJson) { parseRefMicroCatalog(rawRootJson) }
     val mealTemplates = remember(rawRootJson) { parseRepasTypesFromRoot(rawRootJson) }
     val loggedMealsToday = remember(rawRootJson, todayIso) { parseRepasLogForDate(rawRootJson, todayIso) }
-    val activeBurnedToday = remember(health, activities, todayIso) {
-    val today = LocalDate.now()
-    val fromHealth = if (isTodayDateLabel(health.caloriesDate, today)) {
-            parseNumberFrench(health.caloriesKcal)?.roundToInt() ?: 0
+        val activeBurnedToday = remember(health, activities, todayIso) {
+        val today = LocalDate.now()
+        val fromHealthActive = if (
+            health.activeCaloriesKcal.isNotBlank() &&
+            (health.caloriesDate.isBlank() || isTodayDateLabel(health.caloriesDate, today))
+        ) {
+            parseNumberFrench(health.activeCaloriesKcal)?.roundToInt() ?: 0
         } else 0
         val fromActs = activities
             .filter { isTodayDateLabel(it.date, today) }
             .sumOf { parseNumberFrench(it.caloriesKcal) ?: 0.0 }
             .roundToInt()
-        max(fromHealth, fromActs)
+        max(fromHealthActive, fromActs)
     }
+
 
     val athleteWeightKg = remember(health.weightKg) { parseNumberFrench(health.weightKg) ?: 62.5 }
 
