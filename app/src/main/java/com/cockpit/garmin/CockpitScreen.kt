@@ -2024,4 +2024,29 @@ private suspend fun upsertRefMicroToAppsScript(endpointUrl: String, item: Map<St
         false to (e.message ?: "Erreur réseau")
     }
 }
+private suspend fun triggerGitHubWorkflow(
+    owner: String,
+    repo: String,
+    workflowFile: String,
+    token: String
+): Boolean = withContext(Dispatchers.IO) {
+    if (token.isBlank()) return@withContext false
+    try {
+        val conn = (URL("https://api.github.com/repos/$owner/$repo/actions/workflows/$workflowFile/dispatches")
+            .openConnection() as HttpURLConnection).apply {
+            requestMethod = "POST"
+            setRequestProperty("Accept", "application/vnd.github+json")
+            setRequestProperty("Authorization", "Bearer $token")
+            setRequestProperty("X-GitHub-Api-Version", "2022-11-28")
+            setRequestProperty("Content-Type", "application/json")
+            doOutput = true
+            outputStream.use { it.write("""{"ref":"main"}""".toByteArray(Charsets.UTF_8)) }
+        }
+        val code = conn.responseCode
+        conn.disconnect()
+        code == 204
+    } catch (_: Exception) {
+        false
+    }
+}
 
