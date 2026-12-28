@@ -1034,6 +1034,29 @@ private fun MealsCockpitPage(
         }
         return QuadMacros(kcal, carbs, prot, fat)
     }
+fun mealMicroTotals(rows: List<MealDraftRowUi>): Map<String, Double> {
+    val totals = mutableMapOf<String, Double>()
+    rows.forEach { row ->
+        val grams = row.grammesText.replace(',', '.').toDoubleOrNull() ?: 0.0
+        if (grams <= 0.0) return@forEach
+        val factor = grams / 100.0
+        val keySlug = slugifyKey(row.cle)
+        val refEntry = refMicro[row.cle.trim().lowercase(Locale.FRANCE)]
+            ?: refMicro.entries.firstOrNull { slugifyKey(it.key) == keySlug }?.value
+        if (refEntry != null) {
+            refEntry.micros100.forEach { (k, v) ->
+                totals[k] = (totals[k] ?: 0.0) + v * factor
+            }
+        } else {
+            val ciqualEntry = ciqualByKey[keySlug]
+                ?: ciqualCatalog.firstOrNull { it.code.equals(row.cle, ignoreCase = true) }
+            ciqualEntry?.micros100?.forEach { (k, v) ->
+                totals[k] = (totals[k] ?: 0.0) + v * factor
+            }
+        }
+    }
+    return totals
+}
 
 
     val allRows = loggedByMeal.values.flatten()
@@ -1201,11 +1224,13 @@ private fun MealsCockpitPage(
 
     if (showEditor) {
         val draftTotals = mealTotals(draftRows)
-        
-            
-        
-        
-        
+        val draftMicros = remember(draftRows, refMicro, ciqualCatalog) {
+    mealMicroTotals(draftRows)
+    }
+        val microSummary = MICRO_KEYS.mapNotNull { key ->
+        val v = draftMicros[key] ?: 0.0
+        if (v <= 0.0) null else "$key ${String.format(Locale.FRANCE, "%.1f", v)}"
+    }.joinToString(" • ")
 
         ModalBottomSheet(onDismissRequest = { if (!isSaving) showEditor = false }, containerColor = palette.subCardBg) {
             Column(modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -1213,6 +1238,14 @@ private fun MealsCockpitPage(
                     Text("$activeMeal • $todayIso", style = MaterialTheme.typography.titleMedium, fontFamily = titleFontFamily, fontWeight = FontWeight.Bold, color = palette.textPrimary)
                     Text("${draftTotals.kcal.roundToInt()} kcal", style = MaterialTheme.typography.labelLarge, fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = palette.accentGreen)
                 }
+                if (microSummary.isNotBlank()) {
+    Text(
+        text = "Micros : $microSummary",
+        style = MaterialTheme.typography.labelSmall,
+        fontFamily = bodyFontFamily,
+        color = palette.textSecondary
+    )
+}
 
                 if (templates.isNotEmpty()) {
                     Text("Favoris (Repas_Types)", style = MaterialTheme.typography.labelLarge, fontFamily = bodyFontFamily, color = palette.textPrimary)
