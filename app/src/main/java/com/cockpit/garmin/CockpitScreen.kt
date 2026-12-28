@@ -1368,7 +1368,18 @@ private fun RefMicroEditorCard(endpointUrl: String, palette: CockpitPalette, tit
     val context = LocalContext.current; val scope = rememberCoroutineScope()
     var barcodeInput by remember { mutableStateOf("") }; var isLookingUp by remember { mutableStateOf(false) }
     var cle by remember { mutableStateOf("") }; var nom by remember { mutableStateOf("") }; var notes by remember { mutableStateOf("") }
-    val macroFields = remember { listOf("Kcal_100g" to "Kcal (/100g)", "Glucides_100g" to "Glucides (g)", "Proteines_100g" to "Protéines (g)", "Lipides_100g" to "Lipides (g)") }
+    val macroFields = remember {
+    listOf(
+        "Kcal_100g" to "Kcal (/100g)",
+        "Glucides_100g" to "Glucides (g)",
+        "Proteines_100g" to "Protéines (g)",
+        "Lipides_100g" to "Lipides (g)",
+        "Sucres_100g" to "Sucres (g)",
+        "Fibres_100g" to "Fibres (g)",
+        "AG_satures_100g" to "AGS (g)"
+    )
+}
+
     val fields = remember {
         listOf("Mg_mg" to "Magnésium (mg)", "K_mg" to "Potassium (mg)", "Ca_mg" to "Calcium (mg)", "Fe_mg" to "Fer (mg)", "Zn_mg" to "Zinc (mg)", "Na_mg" to "Sodium (mg)",
             "VitA_ug" to "Vitamine A (µg)", "VitC_mg" to "Vitamine C (mg)", "VitD_ug" to "Vitamine D (µg)", "VitB12_ug" to "Vitamine B12 (µg)", "VitB9_ug" to "Vitamine B9 (µg)", "VitE_mg" to "Vitamine E (mg)")
@@ -1397,7 +1408,15 @@ private fun RefMicroEditorCard(endpointUrl: String, palette: CockpitPalette, tit
         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             SectionBadgePill("AJOUTER / MAINTENIR REF_MICRO (100G/ML)", palette.accentAmber, titleFontFamily)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                OutlinedTextField(barcodeInput, { barcodeInput = it.filter { ch -> ch.isDigit() } }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), label = { Text("Code-barres EAN", maxLines = 1, overflow = TextOverflow.Ellipsis) }, modifier = Modifier.weight(1f))
+                OutlinedTextField(
+    value = barcodeInput,
+    onValueChange = { barcodeInput = it.filter { ch -> ch.isDigit() } },
+    singleLine = true,
+    textStyle = LocalTextStyle.current.copy(fontFamily = bodyFontFamily),
+    label = { Text("EAN / Code", fontFamily = bodyFontFamily) },
+    modifier = Modifier.weight(1f)
+)
+
                 Button(enabled = !isLookingUp, onClick = {
                     val options = GmsBarcodeScannerOptions.Builder().setBarcodeFormats(Barcode.FORMAT_EAN_13, Barcode.FORMAT_EAN_8, Barcode.FORMAT_UPC_A).build()
                     GmsBarcodeScanning.getClient(context, options).startScan()
@@ -1406,8 +1425,8 @@ private fun RefMicroEditorCard(endpointUrl: String, palette: CockpitPalette, tit
                 }, shape = RoundedCornerShape(50), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF141414), contentColor = Color(0xFFFBBF24))) { Text("Scanner", fontWeight = FontWeight.Bold) }
                 Button(enabled = !isLookingUp && barcodeInput.length >= 8, onClick = { lookupBarcode(barcodeInput, false) }, shape = RoundedCornerShape(50), colors = ButtonDefaults.buttonColors(containerColor = palette.accentBlue, contentColor = Color.White)) { Text(if (isLookingUp) "..." else "Chercher", fontWeight = FontWeight.Bold) }
             }
-            OutlinedTextField(cle, { cle = it }, singleLine = true, label = { Text("Clé (ex. germe de ble)") }, modifier = Modifier.fillMaxWidth())
-            OutlinedTextField(nom, { nom = it }, singleLine = true, label = { Text("Nom affiché") }, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(value = cle, onValueChange = { cle = it }, singleLine = true, textStyle = LocalTextStyle.current.copy(fontFamily = bodyFontFamily), label = { Text("Clé (ex. germe de ble)", fontFamily = bodyFontFamily) }, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(value = nom, onValueChange = { nom = it }, singleLine = true, textStyle = LocalTextStyle.current.copy(fontFamily = bodyFontFamily), label = { Text("Nom affiché", fontFamily = bodyFontFamily) }, modifier = Modifier.fillMaxWidth())
             macroFields.chunked(2).forEach { pair ->
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                     pair.forEach { (k, l) -> OutlinedTextField(macroValues[k].orEmpty(), { v -> macroValues = macroValues + (k to v) }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), label = { Text(l, maxLines = 1, overflow = TextOverflow.Ellipsis) }, modifier = Modifier.weight(1f)) }
@@ -1418,7 +1437,7 @@ private fun RefMicroEditorCard(endpointUrl: String, palette: CockpitPalette, tit
                     pair.forEach { (k, l) -> OutlinedTextField(values[k].orEmpty(), { v -> values = values + (k to v) }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), label = { Text(l, maxLines = 1, overflow = TextOverflow.Ellipsis) }, modifier = Modifier.weight(1f)) }
                 }
             }
-            OutlinedTextField(notes, { notes = it }, singleLine = true, label = { Text("Notes") }, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(value = notes, onValueChange = { notes = it }, singleLine = true, textStyle = LocalTextStyle.current.copy(fontFamily = bodyFontFamily), label = { Text("Notes (optionnel)", fontFamily = bodyFontFamily) }, modifier = Modifier.fillMaxWidth())
             Button(enabled = !isSaving && cle.isNotBlank(), onClick = {
                 scope.launch {
                     isSaving = true; feedback = null
