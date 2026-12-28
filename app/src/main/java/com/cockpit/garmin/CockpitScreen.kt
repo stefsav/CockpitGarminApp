@@ -405,6 +405,58 @@ private fun slugifyKey(raw: String): String =
         .trim()
         .replace("\\s+".toRegex(), " ")
         .take(40)
+data class CiqualEntry(
+    val code: String,
+    val cle: String,
+    val nom: String,
+    val kcal100: Double,
+    val carbs100: Double,
+    val sugars100: Double,
+    val fiber100: Double,
+    val protein100: Double,
+    val fat100: Double,
+    val satFat100: Double,
+    val micros100: Map<String, Double> = emptyMap()
+)
+
+private fun loadCiqualCatalog(context: Context): List<CiqualEntry> = runCatching {
+    val raw = context.assets.open("ciqual_mini.json").bufferedReader().use { it.readText() }
+    val arr = JSONArray(raw)
+    buildList {
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            val nom = o.optString("nom").trim()
+            if (nom.isEmpty()) continue
+            val cle = o.optString("cle").trim().ifBlank { slugifyKey(nom) }
+            val mObj = o.optJSONObject("micros")
+            val micros = buildMap {
+                if (mObj != null) {
+                    val keys = mObj.keys()
+                    while (keys.hasNext()) {
+                        val k = keys.next()
+                        val v = mObj.opt(k)?.toString()?.replace(',', '.')?.toDoubleOrNull()
+                        if (v != null) put(k, v)
+                    }
+                }
+            }
+            add(
+                CiqualEntry(
+                    code = o.optString("code"),
+                    cle = cle,
+                    nom = nom,
+                    kcal100 = o.optDoubleFlexible("kcal", "Kcal_100g"),
+                    carbs100 = o.optDoubleFlexible("glucides", "Glucides_100g"),
+                    sugars100 = o.optDoubleFlexible("sucres", "Sucres_100g"),
+                    fiber100 = o.optDoubleFlexible("fibres", "Fibres_100g"),
+                    protein100 = o.optDoubleFlexible("proteines", "Proteines_100g"),
+                    fat100 = o.optDoubleFlexible("lipides", "Lipides_100g"),
+                    satFat100 = o.optDoubleFlexible("ags", "AG_satures_100g", "graisses_saturees"),
+                    micros100 = micros
+                )
+            )
+        }
+    }
+}.getOrDefault(emptyList())
 
 private suspend fun fetchProductFromOpenFoodFacts(barcode: String): OpenFoodFactsLookupResult =
     withContext(Dispatchers.IO) {
@@ -500,11 +552,17 @@ private suspend fun postActionJson(endpointUrl: String, payload: JSONObject): Pa
             conn.disconnect()
             if (code !in 200..299) return@withContext false to "HTTP $code"
             val parsed = runCatching { JSONObject(respText) }.getOrNull()
-            if (parsed != null && parsed.optBoolean("ok", false)) {
-                true to "Enregistré (${parsed.optInt("count", 1)} ligne(s))"
+                        val isOk = parsed != null && (
+                parsed.optBoolean("ok", false) ||
+                    parsed.optString("status").equals("ok", ignoreCase = true)
+                )
+            if (isOk) {
+                val count = parsed.optInt("count", parsed.optInt("updated", parsed.optInt("inserted", 1)))
+                true to "Enregistré ($count ligne(s))"
             } else {
                 false to (parsed?.optString("error")?.ifBlank { null } ?: "Réponse invalide : $respText")
             }
+
         } catch (e: Exception) {
             false to (e.message ?: "Erreur réseau")
         }
@@ -1083,6 +1141,11 @@ private fun MealsCockpitPage(
             val q = searchFilter.trim().lowercase(Locale.FRANCE)
             refMicro.values.filter { q.isEmpty() || it.cle.contains(q) || it.nom.lowercase(Locale.FRANCE).contains(q) }.take(8)
         }
+        
+        val context = LocalContext.current
+        val ciqualCatalog = remember(context) { loadCiqualCatalog(context) }
+        var sourceTab by remember { mutableStateOf("Ref_Micro") }
+
         ModalBottomSheet(onDismissRequest = { if (!isSaving) showEditor = false }, containerColor = palette.subCardBg) {
             Column(modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -1115,16 +1178,99 @@ private fun MealsCockpitPage(
                     label = { Text("Rechercher dans Ref_Micro") },
                     modifier = Modifier.fillMaxWidth()
                 )
-                if (searchFilter.isNotBlank() && filteredRef.isNotEmpty()) {
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        items(filteredRef) { entry ->
-                            AssistChip(
-                                onClick = { draftRows = draftRows + MealDraftRowUi(entry.cle, "100", activeMeal); searchFilter = "" },
-                                label = { Text("${entry.nom} (${entry.cle})") }
-                            )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    FilterChip(
+        selected = sourceTab == "Ref_Micro",
+        onClick = { sourceTab = "Ref_Micro" },
+        label = { Text("Ref_Micro", fontFamily = bodyFontFamily) }
+    )
+    FilterChip(
+        selected = sourceTab == "Ciqual",
+        onClick = { sourceTab = "Ciqual" },
+        label = { Text("Ciqual (${ciqualCatalog.size})", fontFamily = bodyFontFamily) }
+    )
+}
+
+if (sourceTab == "Ref_Micro") {
+    if (searchFilter.isNotBlank() && filteredRef.isNotEmpty()) {
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            items(filteredRef) { entry ->
+                AssistChip(
+                    onClick = {
+                        draftRows = draftRows + MealDraftRowUi(entry.cle, "100", activeMeal)
+                        searchFilter = ""
+                    },
+                    label = { Text("${entry.nom} (${entry.cle})") }
+                )
+            }
+        }
+    }
+} else {
+    val q = searchFilter.trim().lowercase(Locale.FRANCE)
+    val filteredCiqual = remember(q, ciqualCatalog) {
+        ciqualCatalog.filter {
+            q.isEmpty() || it.nom.lowercase(Locale.FRANCE).contains(q) || it.cle.contains(q) || it.code.contains(q)
+        }.take(12)
+    }
+    filteredCiqual.forEach { entry ->
+        StyledSurfaceCard(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(12.dp),
+            border = BorderStroke(1.dp, palette.dividerColor),
+            solidColor = palette.deepSubCardBg,
+            gradient = palette.deepSubCardGradient
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(
+                    modifier = Modifier.weight(1f).clickable {
+                        draftRows = draftRows + MealDraftRowUi(entry.cle, "100", activeMeal, notes = "Ciqual ${entry.code}")
+                        searchFilter = ""
+                    }
+                ) {
+                    Text(entry.nom, fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = palette.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        "${entry.kcal100.roundToInt()} kcal • G ${entry.carbs100}g (sucre ${entry.sugars100}g) • Fibres ${entry.fiber100}g • P ${entry.protein100}g • L ${entry.fat100}g (AGS ${entry.satFat100}g)",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontFamily = bodyFontFamily,
+                        color = palette.textSecondary
+                    )
+                }
+                IconButton(
+                    enabled = !isSaving,
+                    onClick = {
+                        val payloadMap = mutableMapOf<String, Any?>(
+                            "Cle" to entry.cle,
+                            "Nom" to entry.nom,
+                            "Notes" to "Ciqual ${entry.code}",
+                            "Kcal_100g" to entry.kcal100,
+                            "Glucides_100g" to entry.carbs100,
+                            "Sucres_100g" to entry.sugars100,
+                            "Fibres_100g" to entry.fiber100,
+                            "Proteines_100g" to entry.protein100,
+                            "Lipides_100g" to entry.fat100,
+                            "AG_satures_100g" to entry.satFat100
+                        )
+                        entry.micros100.forEach { (k, v) -> payloadMap[k] = v }
+                        isSaving = true
+                        scope.launch {
+                            val (ok, msg) = upsertRefMicroToAppsScript(endpointUrl, payloadMap)
+                            isSaving = false
+                            statusMessage = if (ok) "Favori Ref_Micro : ${entry.nom}" else "Erreur : $msg"
+                            if (ok) onSaved()
                         }
                     }
+                ) {
+                    Icon(Icons.Rounded.Star, contentDescription = "Mettre en favori", tint = Color(0xFFFBBF24))
                 }
+            }
+        }
+    }
+}
+
 
                 draftRows.forEachIndexed { idx, row ->
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -1837,20 +1983,45 @@ private fun isStrengthDiscipline(key: String, title: String): Boolean = "${key.l
 private suspend fun upsertRefMicroToAppsScript(endpointUrl: String, item: Map<String, Any?>): Pair<Boolean, String> = withContext(Dispatchers.IO) {
     if (endpointUrl.isBlank()) return@withContext false to "URL /exec manquante"
     try {
-        val bodyJson = JSONObject().apply { put("action", "ref_micro_upsert"); put("item", JSONObject().apply { item.forEach { (k, v) -> put(k, v ?: JSONObject.NULL) } }) }.toString()
-        val conn = (URL(endpointUrl).openConnection() as HttpURLConnection).apply { requestMethod = "POST"; instanceFollowRedirects = true; connectTimeout = 10_000; readTimeout = 15_000; setRequestProperty("Content-Type", "text/plain; charset=UTF-8"); doOutput = true; outputStream.use { it.write(bodyJson.toByteArray(Charsets.UTF_8)) } }
-        val code = conn.responseCode; val respText = runCatching { (if (code in 200..299) conn.inputStream else conn.errorStream)?.bufferedReader()?.use { it.readText() }.orEmpty() }.getOrDefault(""); conn.disconnect()
+        val bodyJson = JSONObject().apply {
+            put("action", "ref_micro_upsert")
+            put("item", JSONObject().apply {
+                item.forEach { (k, v) -> put(k, v ?: JSONObject.NULL) }
+            })
+        }.toString()
+        val conn = (URL(endpointUrl).openConnection() as HttpURLConnection).apply {
+            requestMethod = "POST"
+            instanceFollowRedirects = true
+            connectTimeout = 10_000
+            readTimeout = 15_000
+            setRequestProperty("Content-Type", "text/plain; charset=UTF-8")
+            doOutput = true
+            outputStream.use { it.write(bodyJson.toByteArray(Charsets.UTF_8)) }
+        }
+        val code = conn.responseCode
+        val respText = runCatching {
+            (if (code in 200..299) conn.inputStream else conn.errorStream)?.bufferedReader()?.use { it.readText() }.orEmpty()
+        }.getOrDefault("")
+        conn.disconnect()
         if (code !in 200..299) return@withContext false to "HTTP $code"
         val parsed = runCatching { JSONObject(respText) }.getOrNull()
-        if (parsed != null && parsed.optBoolean("ok", false)) {
-            val act = parsed.optString("action", ""); val cle = parsed.optString("cle", item["Cle"]?.toString().orEmpty())
-            when (act) { "updated" -> true to "Mis à jour : $cle"; "saved" -> true to "Enregistré : $cle"; else -> false to "Réponse inattendue : $respText" }
-        } else false to (parsed?.optString("error")?.ifBlank { null } ?: "Réponse invalide : $respText")
-    } catch (e: Exception) { false to (e.message ?: "Erreur réseau") }
+        val isOk = parsed != null && (
+            parsed.optBoolean("ok", false) ||
+                parsed.optString("status").equals("ok", ignoreCase = true)
+            )
+        if (isOk) {
+            val act = parsed.optString("action", "")
+            val cle = parsed.optString("cle", item["Cle"]?.toString().orEmpty())
+            when (act) {
+                "updated" -> true to "Mis à jour : $cle"
+                "saved" -> true to "Enregistré : $cle"
+                else -> true to if (cle.isNotBlank()) "Enregistré : $cle" else "OK"
+            }
+        } else {
+            false to (parsed?.optString("error")?.ifBlank { null } ?: "Réponse invalide : $respText")
+        }
+    } catch (e: Exception) {
+        false to (e.message ?: "Erreur réseau")
+    }
 }
-private suspend fun triggerGitHubWorkflow(owner: String, repo: String, workflowFile: String, token: String): Boolean = withContext(Dispatchers.IO) {
-    try {
-        val conn = (URL("https://api.github.com/repos/$owner/$repo/actions/workflows/$workflowFile/dispatches").openConnection() as HttpURLConnection).apply { requestMethod = "POST"; setRequestProperty("Accept", "application/vnd.github+json"); setRequestProperty("Authorization", "Bearer $token"); setRequestProperty("X-GitHub-Api-Version", "2022-11-28"); setRequestProperty("Content-Type", "application/json"); doOutput = true; outputStream.use { it.write("""{"ref":"main"}""".toByteArray(Charsets.UTF_8)) } }
-        val code = conn.responseCode; conn.disconnect(); code == 204
-    } catch (_: Exception) { false }
-}
+
