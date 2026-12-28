@@ -255,14 +255,21 @@ data class MicroRow(
     val notes: String? = null
 )
 
+private val MICRO_KEYS = listOf(
+    "Mg_mg", "K_mg", "Ca_mg", "Fe_mg", "Zn_mg", "Na_mg",
+    "VitA_ug", "VitC_mg", "VitD_ug", "VitB12_ug", "VitB9_ug", "VitE_mg"
+)
+
 data class RefMicroCatalogEntry(
     val cle: String,
     val nom: String,
     val kcal100: Double = 0.0,
     val carbs100: Double = 0.0,
     val protein100: Double = 0.0,
-    val fat100: Double = 0.0
+    val fat100: Double = 0.0,
+    val micros100: Map<String, Double> = emptyMap()
 )
+
 
 data class MealTemplateItemUi(
     val cle: String,
@@ -339,17 +346,25 @@ private fun parseRefMicroCatalog(root: JSONObject?): Map<String, RefMicroCatalog
         val cle = obj.optString("Cle", obj.optString("cle")).trim().lowercase(Locale.FRANCE)
         if (cle.isEmpty()) continue
         val nom = obj.optString("Nom", obj.optString("nom", cle)).trim().ifBlank { cle }
+        val micros = buildMap {
+            MICRO_KEYS.forEach { k ->
+                val v = obj.optDoubleFlexible(k, k.lowercase(Locale.FRANCE))
+                if (v > 0.0) put(k, v)
+            }
+        }
         map[cle] = RefMicroCatalogEntry(
             cle = cle,
             nom = nom,
             kcal100 = obj.optDoubleFlexible("Kcal_100g", "kcal_100g", "Kcal", "kcal"),
             carbs100 = obj.optDoubleFlexible("Glucides_100g", "glucides_100g", "Glucides", "glucides"),
             protein100 = obj.optDoubleFlexible("Proteines_100g", "proteines_100g", "Proteines", "proteines"),
-            fat100 = obj.optDoubleFlexible("Lipides_100g", "lipides_100g", "Lipides", "lipides")
+            fat100 = obj.optDoubleFlexible("Lipides_100g", "lipides_100g", "Lipides", "lipides"),
+            micros100 = micros
         )
     }
     return map
 }
+
 
 private fun parseRepasTypesFromRoot(root: JSONObject?): List<MealTemplateUi> {
     val arr = root?.optJSONArray("repasTypes") ?: root?.optJSONArray("RepasTypes") ?: return emptyList()
