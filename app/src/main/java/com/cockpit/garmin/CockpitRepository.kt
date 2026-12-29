@@ -260,7 +260,7 @@ class CockpitRepository(private val context: Context) {
             val resolvedHolidays = buildSchoolHolidaysWithCountdown(
                 refDate = refDate,
                 rawHolidays = baseAgenda.schoolHolidays,
-                academie = "Créteil"
+                academie = resolveAcademieFromLocation()
             )
             baseAgenda.copy(
                 dateLabel = formatFrenchDayMonthYear(refDate),
@@ -308,6 +308,23 @@ class CockpitRepository(private val context: Context) {
         )
     }
 
+    // Académie de la position GPS : reverse geocode api-adresse.data.gouv.fr
+    // -> code département -> académie. Repli Créteil (Saint-Maurice) si la
+    // localisation est absente, refusée ou hors de France.
+    private fun resolveAcademieFromLocation(): String {
+        val loc = getBestDeviceLocation() ?: return "Créteil"
+        val url = "https://api-adresse.data.gouv.fr/reverse/?lat=${loc.latitude}&lon=${loc.longitude}"
+        val jsonText = httpGetText(url) ?: return "Créteil"
+        val root = runCatching { JSONObject(jsonText) }.getOrNull() ?: return "Créteil"
+        val features = root.optJSONArray("features") ?: return "Créteil"
+        if (features.length() == 0) return "Créteil"
+        val props = features.optJSONObject(0)?.optJSONObject("properties") ?: return "Créteil"
+        // context = "94, Val-de-Marne, Île-de-France" ; postcode en secours
+        val dept = props.optCleanString("context").substringBefore(",").trim()
+            .ifBlank { props.optCleanString("postcode").take(2) }
+        return ACADEMIE_PAR_DEPARTEMENT[dept] ?: "Créteil"
+    }
+
     private fun fetchNameDayLabel(date: LocalDate): String? {
         val url = "https://fetedujour.fr/api/${date.monthValue}/${date.dayOfMonth}"
         val text = httpGetText(url) ?: return null
@@ -334,7 +351,9 @@ class CockpitRepository(private val context: Context) {
         rawHolidays: String,
         academie: String
     ): String {
-        val periods = fetchAcademyHolidayPeriods(academie).ifEmpty { fallbackZoneCHolidays() }
+        val periods = fetchAcademyHolidayPeriods(academie)
+            .ifEmpty { if (academie == "Créteil") fallbackZoneCHolidays() else emptyList() }
+        val academieSuffix = " • Académie : $academie"
         val activePeriod = periods.firstOrNull { !refDate.isBefore(it.startDate) && !refDate.isAfter(it.endDate) }
 
         if (rawHolidays.isNotBlank() || activePeriod != null) {
@@ -344,7 +363,7 @@ class CockpitRepository(private val context: Context) {
                 val daysLeft = ChronoUnit.DAYS.between(refDate, end).coerceAtLeast(0L)
                 " (reprise dans $daysLeft j)"
             }.orEmpty()
-            return "$label$remainingText"
+            return "$label$remainingText$academieSuffix"
         }
 
         val nextHoliday = periods
@@ -358,9 +377,9 @@ class CockpitRepository(private val context: Context) {
                 1L -> "demain"
                 else -> "dans $daysUntil j"
             }
-            "Hors période scolaire • Prochaines : ${nextHoliday.label} $whenText"
+            "Hors période scolaire • Prochaines : ${nextHoliday.label} $whenText$academieSuffix"
         } else {
-            "Hors période scolaire"
+            "Hors période scolaire$academieSuffix"
         }
     }
 
@@ -1230,7 +1249,44 @@ class CockpitRepository(private val context: Context) {
     }
 
     companion object {
-        private val FRENCH_NAME_DAYS = mapOf(
+
+        val ACADEMIE_PAR_DEPARTEMENT: Map<String, String> = mapOf(
+            "01" to "Lyon", "02" to "Amiens", "03" to "Clermont-Ferrand",
+            "04" to "Aix-Marseille", "05" to "Aix-Marseille", "06" to "Nice",
+            "07" to "Grenoble", "08" to "Reims", "09" to "Toulouse",
+            "10" to "Reims", "11" to "Montpellier", "12" to "Toulouse",
+            "13" to "Aix-Marseille", "14" to "Normandie", "15" to "Clermont-Ferrand",
+            "16" to "Poitiers", "17" to "Poitiers", "18" to "Orléans-Tours",
+            "19" to "Limoges", "2A" to "Corse", "2B" to "Corse",
+            "21" to "Dijon", "22" to "Rennes", "23" to "Limoges",
+            "24" to "Bordeaux", "25" to "Besançon", "26" to "Grenoble",
+            "27" to "Normandie", "28" to "Orléans-Tours", "29" to "Rennes",
+            "30" to "Montpellier", "31" to "Toulouse", "32" to "Toulouse",
+            "33" to "Bordeaux", "34" to "Montpellier", "35" to "Rennes",
+            "36" to "Orléans-Tours", "37" to "Orléans-Tours", "38" to "Grenoble",
+            "39" to "Besançon", "40" to "Bordeaux", "41" to "Orléans-Tours",
+            "42" to "Lyon", "43" to "Clermont-Ferrand", "44" to "Nantes",
+            "45" to "Orléans-Tours", "46" to "Toulouse", "47" to "Bordeaux",
+            "48" to "Montpellier", "49" to "Nantes", "50" to "Normandie",
+            "51" to "Reims", "52" to "Reims", "53" to "Nantes",
+            "54" to "Nancy-Metz", "55" to "Nancy-Metz", "56" to "Rennes",
+            "57" to "Nancy-Metz", "58" to "Dijon", "59" to "Lille",
+            "60" to "Amiens", "61" to "Normandie", "62" to "Lille",
+            "63" to "Clermont-Ferrand", "64" to "Bordeaux", "65" to "Toulouse",
+            "66" to "Montpellier", "67" to "Strasbourg", "68" to "Strasbourg",
+            "69" to "Lyon", "70" to "Besançon", "71" to "Dijon",
+            "72" to "Nantes", "73" to "Grenoble", "74" to "Grenoble",
+            "75" to "Paris", "76" to "Normandie", "77" to "Créteil",
+            "78" to "Versailles", "79" to "Poitiers", "80" to "Amiens",
+            "81" to "Toulouse", "82" to "Toulouse", "83" to "Nice",
+            "84" to "Aix-Marseille", "85" to "Nantes", "86" to "Poitiers",
+            "87" to "Limoges", "88" to "Nancy-Metz", "89" to "Dijon",
+            "90" to "Besançon", "91" to "Versailles", "92" to "Versailles",
+            "93" to "Créteil", "94" to "Créteil", "95" to "Versailles",
+            "971" to "Guadeloupe", "972" to "Martinique", "973" to "Guyane",
+            "974" to "La Réunion", "976" to "Mayotte"
+        )
+            private val FRENCH_NAME_DAYS = mapOf(
             "01-01" to "Jour de l'An • Marie", "01-02" to "Basile", "01-03" to "Geneviève", "01-04" to "Odilon",
             "01-05" to "Édouard", "01-06" to "Mélanie", "01-07" to "Raymond", "01-08" to "Lucien",
             "01-09" to "Alix", "01-10" to "Guillaume", "01-11" to "Paulin", "01-12" to "Tatiana",
