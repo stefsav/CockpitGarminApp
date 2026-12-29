@@ -197,7 +197,7 @@ import kotlin.math.tan
 private const val GARMIN_BASE_CALORIES_KCAL = 2148
 private const val YAZIO_BASE_CALORIES_KCAL = 2148
 private const val GARMIN_TRACES_RAW_URL =
-    "https://raw.githubusercontent.com/stefsav/CockpitGarminApp/main/garmin_traces.json"
+    "https://raw.githubusercontent.com/stefsav/CockpitGarminApp/main/data/garmin_traces.json"
 private val ATHLETE_BIRTH_DATE: LocalDate = LocalDate.of(1964, 10, 3)
 private const val ATHLETE_GENDER_CODE = "H"
 
@@ -1972,7 +1972,7 @@ fun CockpitScreen(viewModel: CockpitViewModel, endpointUrl: String, autoRefreshM
                         var isSyncing by remember { mutableStateOf(false) }; var syncStatus by remember { mutableStateOf<String?>(null) }
                         val syncBg = when { isSyncing -> Color(0xFFFFF097); syncStatus == "OK" -> Color(0xFF2E7D32); syncStatus == "Erreur" -> Color(0xFFB71C1C); else -> Color(0xFFFFBF24) }
                         val syncFg = if (syncStatus == "OK" || syncStatus == "Erreur") Color.White else Color(0xFF1A1A1A)
-                        Surface(onClick = { if (isSyncing) return@Surface; coroutineScope.launch { isSyncing = true; syncStatus = "Envoi..."; val okGarmin = triggerGitHubWorkflow("stefsav", "garmin-sync", "sync.yml", githubToken); val okCockpit = triggerGitHubWorkflow("stefsav", "CockpitGarminApp", "cockpit.yml", githubToken); syncStatus = when { okGarmin && okCockpit -> "OK"; okGarmin || okCockpit -> "Partiel"; else -> "Erreur" }; isSyncing = false } }, enabled = !isSyncing, shape = RoundedCornerShape(50), color = syncBg, border = BorderStroke(1.dp, palette.borderColor.copy(alpha = 0.35f)), modifier = Modifier.height(34.dp)) {
+                        Surface(onClick = { if (isSyncing) return@Surface; coroutineScope.launch { isSyncing = true; syncStatus = "Envoi..."; val okGarmin = triggerGitHubWorkflow("stefsav", "garmin-sync", "sync.yml", githubToken); val okCockpit = triggerGitHubWorkflow("stefsav", "CockpitGarminApp", "sync.yml", githubToken); syncStatus = when { okGarmin && okCockpit -> "OK"; okGarmin || okCockpit -> "Partiel"; else -> "Erreur" }; isSyncing = false } }, enabled = !isSyncing, shape = RoundedCornerShape(50), color = syncBg, border = BorderStroke(1.dp, palette.borderColor.copy(alpha = 0.35f)), modifier = Modifier.height(34.dp)) {
                             Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 12.dp)) { Text(if (isSyncing) "..." else (syncStatus ?: "Sync"), fontFamily = bodyFontFamily, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = syncFg, maxLines = 1, softWrap = false) }
                         }
                         Box(modifier = Modifier.clip(RoundedCornerShape(50)).background(Color(0xFFFBBF24)).clickable { playClick(); coroutineScope.launch { drawerState.open() } }.padding(horizontal = 10.dp, vertical = 6.dp)) { Text("Menu", style = MaterialTheme.typography.labelSmall, fontFamily = titleFontFamily, fontWeight = FontWeight.ExtraBold, color = Color(0xFF141414)) }
