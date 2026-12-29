@@ -3,8 +3,8 @@ from datetime import date, timedelta
 import requests
 
 YAZIO_BASE = "https://yzapi.yazio.com/v22"
-CLIENT_ID = "3_5rbw4kehpugw8ogsc8ck8oo4ogswgckcskc04gcg8kk8k48ssw"
-CLIENT_SECRET = "25gdtt1hvdi8gwowoww4oo88sgsw0oo04o0og0kkgwwks8k0k"
+CLIENT_ID = os.environ["YAZIO_CLIENT_ID"]
+CLIENT_SECRET = os.environ["YAZIO_CLIENT_SECRET"]
 USER_AGENT = "YAZIO/26.30.1 (com.yazio.ios.YAZIO; build:2607271240; iOS 27.0.0) Ktor"
 
 YAZIO_EMAIL = os.environ["YAZIO_EMAIL"]
