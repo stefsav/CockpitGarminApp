@@ -799,7 +799,7 @@ private fun computeFastingMonthRecords(context: Context, state: FastingPersisted
 private data class WeekDayFastingCell(val shortLetter: String, val durationMs: Long)
 private fun computeAlignedWeekDayCells(context: Context, state: FastingPersistedState, nowEpochMs: Long, weekOffset: Int = 0): List<WeekDayFastingCell> {
     val zone = ZoneId.systemDefault(); val weekStart = Instant.ofEpochMilli(nowEpochMs).atZone(zone).toLocalDate().with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)).plusWeeks(weekOffset.toLong())
-    val letters = listOf("L", "M", "M", "J", "V", "S", "D"); val totals = LongArray(7)
+    val letters = listOf("Lun", "Mar", "Mer", "Jeu", "Ven", "Sam", "Dim"); val totals = LongArray(7)
     fun addSession(startMs: Long, endMs: Long) { val idx = ChronoUnit.DAYS.between(weekStart, Instant.ofEpochMilli(startMs).atZone(zone).toLocalDate()).toInt(); if (idx in 0..6) totals[idx] += max(0L, endMs - startMs) }
     for (rec in state.history) addSession(rec.startEpochMs, rec.endEpochMs)
     // Jeûne en cours : compter le temps déjà écoulé, comme le calendrier mensuel
@@ -1447,7 +1447,7 @@ private fun parseHydrationForDate(root: JSONObject?, dateIso: String): Map<Strin
     }
 
     Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        StyledSurfaceCard(modifier = Modifier.fillMaxWidth(), border = BorderStroke(1.5.dp, palette.borderColor), solidColor = palette.cardBg, gradient = palette.cardGradient) {
+        StyledSurfaceCard(modifier = Modifier.fillMaxWidth(), border = BorderStroke(1.5.dp, palette.borderColor), solidColor = palette.subCardBg, gradient = palette.subCardGradient) {
             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 SectionBadgePill("HYDRATATION • $todayIso", palette.accentBlue, titleFontFamily)
                 Text("$totalMl / $goalMl ml", style = MaterialTheme.typography.headlineMedium, fontFamily = titleFontFamily, fontWeight = FontWeight.ExtraBold, color = palette.textPrimary)
@@ -1477,7 +1477,7 @@ private fun parseHydrationForDate(root: JSONObject?, dateIso: String): Map<Strin
                     Text(label, fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = palette.textPrimary)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                         amounts.forEach { ml ->
-                            Button(onClick = { addDrink(type, ml) }, shape = RoundedCornerShape(50), colors = ButtonDefaults.buttonColors(containerColor = typeColors[type] ?: palette.accentBlue, contentColor = Color.White), modifier = Modifier.weight(1f)) { Text("+$ml", fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold) }
+                            Button(onClick = { addDrink(type, ml) }, shape = RoundedCornerShape(50), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 2.dp, vertical = 8.dp), colors = ButtonDefaults.buttonColors(containerColor = typeColors[type] ?: palette.accentBlue, contentColor = Color.White), modifier = Modifier.weight(1f)) { Text("+$ml", fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, fontSize = 15.sp, maxLines = 1) }
                         }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
@@ -2349,7 +2349,7 @@ private fun MuscleMapCard(root: JSONObject?, palette: CockpitPalette, titleFontF
     val primary = remember(session) { layers("Muscles_principaux") }
     val secondary = remember(session) { layers("Muscles_secondaires").filter { it !in primary } }
     fun resId(name: String): Int = context.resources.getIdentifier(name, "drawable", context.packageName)
-    StyledSurfaceCard(modifier = modifier, border = BorderStroke(1.5.dp, palette.borderColor), solidColor = palette.cardBg, gradient = palette.cardGradient) {
+    StyledSurfaceCard(modifier = modifier, border = BorderStroke(1.5.dp, palette.borderColor), solidColor = palette.subCardBg, gradient = palette.subCardGradient) {
         Column(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             SectionBadgePill("CARTE MUSCULAIRE", palette.accentRed, titleFontFamily)
             val dateLabel = session?.optString("Date")?.take(10).orEmpty()
@@ -2424,14 +2424,14 @@ private fun MealCalendarPage(root: JSONObject?, refMicro: Map<String, RefMicroCa
     val daysInMonth = month.lengthOfMonth()
     val monthDays = totals.filterKeys { YearMonth.from(it) == month }
     val respected = monthDays.count { (date, t) -> t.kcal <= budgetFor(date) }
-    StyledSurfaceCard(modifier = modifier, border = BorderStroke(1.5.dp, palette.borderColor), solidColor = palette.cardBg, gradient = palette.cardGradient) {
-        Column(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    StyledSurfaceCard(modifier = modifier, border = BorderStroke(1.5.dp, palette.borderColor), solidColor = palette.subCardBg, gradient = palette.subCardGradient) {
+        Column(modifier = Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Text("‹", style = MaterialTheme.typography.titleLarge, fontFamily = titleFontFamily, color = palette.textPrimary, modifier = Modifier.clickable { month = month.minusMonths(1) }.padding(horizontal = 10.dp))
-                Text(month.month.getDisplayName(TextStyle.FULL, Locale.FRANCE).replaceFirstChar { it.uppercase(Locale.FRANCE) } + " " + month.year, style = MaterialTheme.typography.titleMedium, fontFamily = titleFontFamily, fontWeight = FontWeight.Bold, color = palette.textPrimary)
+                Text("Repas • " + month.month.getDisplayName(TextStyle.FULL, Locale.FRANCE).replaceFirstChar { it.uppercase(Locale.FRANCE) } + " " + month.year, style = MaterialTheme.typography.titleMedium, fontFamily = titleFontFamily, fontWeight = FontWeight.Bold, color = palette.textPrimary)
                 Text("›", style = MaterialTheme.typography.titleLarge, fontFamily = titleFontFamily, color = palette.textPrimary, modifier = Modifier.clickable { month = month.plusMonths(1) }.padding(horizontal = 10.dp))
             }
-            Text("Jours respectés : $respected / ${monthDays.size} jours saisis", style = MaterialTheme.typography.bodySmall, fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = palette.accentGreen)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { LegendBadge(Color(0xFF16A34A), "Respecté ($respected)", bodyFontFamily, palette); LegendBadge(Color(0xFFF59E0B), "Léger dépassement", bodyFontFamily, palette); LegendBadge(Color(0xFFDC2626), "Dépassé", bodyFontFamily, palette) }
             Row(modifier = Modifier.fillMaxWidth()) {
                 listOf("L", "M", "M", "J", "V", "S", "D").forEach { Text(it, modifier = Modifier.weight(1f), style = MaterialTheme.typography.labelSmall, fontFamily = bodyFontFamily, color = palette.textMuted, textAlign = androidx.compose.ui.text.style.TextAlign.Center) }
             }
@@ -2448,9 +2448,10 @@ private fun MealCalendarPage(root: JSONObject?, refMicro: Map<String, RefMicroCa
                             val date = month.atDay(dayNum)
                             val t = totals[date]
                             val bg = when {
-                                t == null -> palette.deepSubCardBg
-                                t.kcal <= budgetFor(date) -> Color(0xFF14532D)
-                                else -> Color(0xFF7F1D1D)
+                                t == null -> Color(0xFFEAE2D3)
+                                t.kcal <= budgetFor(date) -> Color(0xFF16A34A)
+                                t.kcal <= budgetFor(date) * 1.1 -> Color(0xFFF59E0B)
+                                else -> Color(0xFFDC2626)
                             }
                             Column(
                                 modifier = Modifier.weight(1f).aspectRatio(0.8f).clip(RoundedCornerShape(8.dp)).background(bg)
@@ -2458,8 +2459,8 @@ private fun MealCalendarPage(root: JSONObject?, refMicro: Map<String, RefMicroCa
                                     .clickable { selected = date }.padding(2.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center
                             ) {
-                                Text("$dayNum", style = MaterialTheme.typography.labelMedium, fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = palette.textPrimary)
-                                if (t != null) Text("${t.kcal.roundToInt()}", fontSize = 9.sp, fontFamily = bodyFontFamily, color = palette.textSecondary)
+                                Text("$dayNum", style = MaterialTheme.typography.bodySmall, fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = if (t != null) Color.White else palette.textPrimary)
+                                if (t != null) Text("${t.kcal.roundToInt()}", style = MaterialTheme.typography.labelSmall, fontFamily = bodyFontFamily, color = Color.White)
                             }
                         }
                     }
