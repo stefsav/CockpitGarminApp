@@ -1,4 +1,5 @@
 import json
+import sys
 from datetime import datetime, timezone
 from pathlib import Path
 from garminconnect import Garmin
@@ -76,16 +77,42 @@ def main() -> None:
         if len(traces) == 3:
             break
 
+    # Ne jamais écraser de bonnes données par du vide : si Garmin ne
+    # renvoie aucune trace exploitable, on échoue sans toucher au fichier.
+    if not traces:
+        print("[ERREUR] Aucune trace récupérée, fichier existant conservé.")
+        sys.exit(1)
+
+    # Fusionner avec l'existant : une discipline absente de cette réponse
+    # (ex. pas de rando récente) garde son ancienne trace au lieu de
+    # disparaître du fichier.
+    existing_traces: dict[str, dict] = {}
+    if OUTPUT_PATH.exists():
+        try:
+            existing = json.loads(OUTPUT_PATH.read_text(encoding="utf-8"))
+            if isinstance(existing.get("traces"), dict):
+                existing_traces = existing["traces"]
+        except (ValueError, OSError) as exc:
+            print(f"[WARN] Ancien fichier illisible, il sera régénéré: {exc}")
+
+    merged_traces = {**existing_traces, **traces}
+    if merged_traces == existing_traces:
+        # Rien n'a changé : ne pas réécrire le fichier, donc generatedAt
+        # ne bouge pas et le workflow ne crée pas de commit inutile.
+        print("[OK] Traces inchangées, fichier non réécrit.")
+        return
+
     OUTPUT_PATH.parent.mkdir(parents=True, exist_ok=True)
     payload = {
         "generatedAt": datetime.now(timezone.utc).isoformat(),
-        "traces": traces,
+        "traces": merged_traces,
     }
 
     OUTPUT_PATH.write_text(
         json.dumps(payload, ensure_ascii=False, indent=2),
         encoding="utf-8",
     )
+    print(f"[OK] {OUTPUT_PATH} mis à jour ({len(merged_traces)} discipline(s)).")
 
 
 if __name__ == "__main__":
