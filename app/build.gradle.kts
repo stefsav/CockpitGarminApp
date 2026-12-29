@@ -12,8 +12,11 @@ android {
         applicationId = "com.cockpit.garmin"
         minSdk = 26
         targetSdk = 35
-        versionCode = 3
-        versionName = "1.1"
+        // En CI, build.yml fournit VERSION_CODE/VERSION_NAME à partir du
+        // numéro de run GitHub : chaque APK est une vraie mise à jour.
+        // En local, valeurs de repli inchangées.
+        versionCode = System.getenv("VERSION_CODE")?.toIntOrNull() ?: 3
+        versionName = System.getenv("VERSION_NAME") ?: "1.1"
     }
 
     signingConfigs {
