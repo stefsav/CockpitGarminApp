@@ -33,7 +33,6 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -203,7 +202,8 @@ private val ATHLETE_BIRTH_DATE: LocalDate = LocalDate.of(1964, 10, 3)
 private const val ATHLETE_GENDER_CODE = "H"
 
 enum class CockpitPage(val menuLabel: String) {
-    FETE_METEO("Fête, Objectif & Météo"),
+    FETE_METEO("Fête, Lune & Météo"),
+    AGENDA("Agenda"),
     SANTE("Santé & Biométrie"),
     REPAS("Repas & Favoris"),
     CALENDRIER_REPAS("Calendrier repas"),
@@ -222,6 +222,7 @@ enum class CockpitPage(val menuLabel: String) {
 
 private fun pageEmoji(page: CockpitPage): String = when (page) {
     CockpitPage.FETE_METEO -> "🎉"
+    CockpitPage.AGENDA -> "🗓️"
     CockpitPage.REPAS -> "🍽️"
     CockpitPage.CALENDRIER_REPAS -> "📆"
     CockpitPage.HYDRATATION -> "💧"
@@ -1989,7 +1990,6 @@ fun CockpitScreen(viewModel: CockpitViewModel, endpointUrl: String, autoRefreshM
     val health = payload.health; val activities = payload.activities
     val sortedDisciplines = remember(payload.disciplines) { orderedDisciplines(payload.disciplines) }
     val hasAnyData = payload.rawJson.isNotBlank() || health.date.isNotBlank() || activities.isNotEmpty() || sortedDisciplines.isNotEmpty() || effectiveAgenda.nameDay.isNotBlank() || effectiveWeatherLeft.slots.isNotEmpty() || weeklyDays.isNotEmpty()
-    val dateLabelText = effectiveAgenda.dateLabel.ifBlank { formatFrenchDayMonthYear() }
     val currentYear = remember { LocalDate.now().year }
     val todayIso = remember { LocalDate.now().toString() }
     val runMonthlyKm = remember(activities, payload.disciplines, currentYear) { computeMonthlyDistancesByGroup(activities, payload.disciplines, "course", currentYear) }
@@ -2092,6 +2092,7 @@ fun CockpitScreen(viewModel: CockpitViewModel, endpointUrl: String, autoRefreshM
                         playClick = playClick,
                         onSaved = { if (endpointUrl.isNotBlank()) viewModel.refresh(endpointUrl) }
                     )
+                    CockpitPage.AGENDA -> AgendaPage(effectiveAgenda, rawRootJson, activities, palette, titleFontFamily, bodyFontFamily, Modifier.fillMaxWidth())
                     CockpitPage.CALENDRIER_REPAS -> MealCalendarPage(rawRootJson, refMicroCatalog, activities, athleteWeightKg, palette, titleFontFamily, bodyFontFamily, Modifier.fillMaxWidth())
                     CockpitPage.HYDRATATION -> HydrationPage(endpointUrl, todayIso, hydrationToday, activeBurnedToday, palette, titleFontFamily, bodyFontFamily, playClick) { if (endpointUrl.isNotBlank()) viewModel.refresh(endpointUrl) }
                     CockpitPage.JEUNE -> IntermittentFastingPage(palette, titleFontFamily, bodyFontFamily, playClick, { currentPageName = CockpitPage.CALENDRIER_JEUNE.name }, Modifier.fillMaxWidth())
@@ -2112,8 +2113,7 @@ fun CockpitScreen(viewModel: CockpitViewModel, endpointUrl: String, autoRefreshM
                             !hasAnyData -> StyledSurfaceCard(modifier = Modifier.fillMaxWidth(), border = BorderStroke(1.5.dp, palette.borderColor), solidColor = palette.subCardBg, gradient = palette.subCardGradient) { Text("En attente de données", modifier = Modifier.padding(14.dp), fontFamily = bodyFontFamily, color = palette.textPrimary) }
                             else -> {
                                 if (currentPage == CockpitPage.FETE_METEO) {
-                                    TopFeteVacancesObjectifRow(effectiveAgenda, dateLabelText, palette, titleFontFamily, bodyFontFamily)
-                                    WeatherSplitRow(effectiveWeatherLeft, effectiveWeatherRight, weeklyDays, palette, titleFontFamily, bodyFontFamily, { if (endpointUrl.isNotBlank()) viewModel.refresh(endpointUrl) }, Modifier.fillMaxWidth())
+                                    FeteLuneMeteoPage(effectiveAgenda, effectiveWeatherLeft, effectiveWeatherRight, weeklyDays, palette, titleFontFamily, bodyFontFamily, { if (endpointUrl.isNotBlank()) viewModel.refresh(endpointUrl) }, Modifier.fillMaxWidth())
                                 }
                                 if (currentPage == CockpitPage.SANTE) HealthHorizontalStrip(health, activities, rawRootJson, refMicroCatalog, palette, titleFontFamily, bodyFontFamily, Modifier.fillMaxWidth())
                                 val visibleDisciplines = remember(sortedDisciplines, currentPage) {
@@ -2138,26 +2138,181 @@ fun CockpitScreen(viewModel: CockpitViewModel, endpointUrl: String, autoRefreshM
     }
 }
 
-@Composable private fun TopFeteVacancesObjectifRow(agenda: AgendaContext, dateDisplay: String, palette: CockpitPalette, titleFontFamily: FontFamily, bodyFontFamily: FontFamily, modifier: Modifier = Modifier) {
-    val playClick = rememberCustomClickSound("clic_cockpit"); var goalIndex by rememberSaveable { mutableIntStateOf(0) }
-    val safeGoal = agenda.goals.getOrNull(goalIndex.coerceIn(0, (agenda.goals.size - 1).coerceAtLeast(0)))
-    StyledSurfaceCard(modifier = modifier.fillMaxWidth(), border = BorderStroke(1.5.dp, palette.borderColor), solidColor = palette.cardBg, gradient = palette.cardGradient) {
-        BoxWithConstraints(modifier = Modifier.fillMaxWidth().padding(10.dp)) {
-            if (maxWidth < 560.dp) Column(verticalArrangement = Arrangement.spacedBy(10.dp)) { FeteEtVacancesGroupBox(dateDisplay, agenda.nameDay.ifBlank { "Non renseignée" }, agenda.schoolHolidays.ifBlank { "Hors période" }, true, palette, titleFontFamily, bodyFontFamily); ObjectifDetailBox(safeGoal, agenda.goals.size, goalIndex, { playClick(); if (agenda.goals.isNotEmpty()) goalIndex = (goalIndex + 1) % agenda.goals.size }, palette, titleFontFamily, bodyFontFamily) }
-            else Row(modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Max), horizontalArrangement = Arrangement.spacedBy(10.dp)) { FeteEtVacancesGroupBox(dateDisplay, agenda.nameDay.ifBlank { "Non renseignée" }, agenda.schoolHolidays.ifBlank { "Hors période" }, false, palette, titleFontFamily, bodyFontFamily, Modifier.weight(1f).fillMaxHeight()); ObjectifDetailBox(safeGoal, agenda.goals.size, goalIndex, { playClick(); if (agenda.goals.isNotEmpty()) goalIndex = (goalIndex + 1) % agenda.goals.size }, palette, titleFontFamily, bodyFontFamily, Modifier.weight(1.25f).fillMaxHeight()) }
+// ---------- Page Fête, Lune & Météo ----------
+@Composable private fun FeteLuneMeteoPage(agenda: AgendaContext, weatherLeft: WeatherLocationBlock, weatherRight: WeatherLocationBlock, weeklyDays: List<WeeklyDayWeather>, palette: CockpitPalette, titleFontFamily: FontFamily, bodyFontFamily: FontFamily, onCitySelected: () -> Unit, modifier: Modifier = Modifier) {
+    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        DateHeureCard(palette, titleFontFamily, bodyFontFamily)
+        MoonWeekCard(palette, titleFontFamily, bodyFontFamily)
+        FeteSaintCard(agenda.nameDay, palette, titleFontFamily, bodyFontFamily)
+        VacancesCard(agenda.schoolHolidays, palette, titleFontFamily, bodyFontFamily)
+        WeatherSplitRow(weatherLeft, weatherRight, weeklyDays, palette, titleFontFamily, bodyFontFamily, onCitySelected, Modifier.fillMaxWidth())
+    }
+}
+@Composable private fun DateHeureCard(palette: CockpitPalette, titleFontFamily: FontFamily, bodyFontFamily: FontFamily, modifier: Modifier = Modifier) {
+    var now by remember { mutableStateOf(LocalDateTime.now()) }
+    LaunchedEffect(Unit) { while (true) { delay(60_000L - (System.currentTimeMillis() % 60_000L) + 250L); now = LocalDateTime.now() } }
+    val dateText = remember(now.toLocalDate()) { now.format(DateTimeFormatter.ofPattern("EEEE d MMMM yyyy", Locale.FRANCE)).replaceFirstChar { it.uppercase(Locale.FRANCE) } }
+    StyledSurfaceCard(modifier = modifier.fillMaxWidth(), border = BorderStroke(1.5.dp, palette.borderColor), solidColor = palette.subCardBg, gradient = palette.subCardGradient) {
+        Column(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            SectionBadgePill("DATE & HEURE", palette.accentBlue, titleFontFamily, Icons.Rounded.DateRange)
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Text(dateText, style = MaterialTheme.typography.titleMedium, fontFamily = titleFontFamily, fontWeight = FontWeight.Bold, color = palette.textPrimary, modifier = Modifier.weight(1f))
+                Text(now.format(DateTimeFormatter.ofPattern("HH:mm", Locale.FRANCE)), style = MaterialTheme.typography.headlineMedium, fontFamily = titleFontFamily, fontWeight = FontWeight.ExtraBold, color = palette.accentRed)
+            }
         }
     }
 }
-@Composable private fun FeteEtVacancesGroupBox(dateDisplay: String, nameDay: String, holidays: String, stackVertically: Boolean, palette: CockpitPalette, titleFontFamily: FontFamily, bodyFontFamily: FontFamily, modifier: Modifier = Modifier) {
-    val safeDateText = dateDisplay.ifBlank { formatFrenchDayMonthYear() }; val moonPhase = remember(safeDateText) { computeMoonPhaseForDate(parseFlexibleLocalDate(safeDateText) ?: LocalDate.now()) }
-    StyledSurfaceCard(modifier = modifier, border = BorderStroke(1.5.dp, palette.borderColor), solidColor = palette.subCardBg, gradient = palette.subCardGradient) {
-        Column(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(modifier = Modifier.fillMaxWidth().then(if (!stackVertically) Modifier.weight(1f) else Modifier), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) { SectionBadgePill("FÊTE", palette.accentPurple, titleFontFamily, Icons.Rounded.Star); Text(safeDateText, style = MaterialTheme.typography.labelSmall, fontFamily = bodyFontFamily, color = palette.textMuted); Text(nameDay, style = MaterialTheme.typography.bodyMedium, fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = palette.textPrimary) }
-                StyledSurfaceCard(modifier = Modifier.width(92.dp), shape = RoundedCornerShape(14.dp), border = BorderStroke(1.dp, palette.borderColor), solidColor = palette.deepSubCardBg, gradient = palette.deepSubCardGradient) { Column(modifier = Modifier.fillMaxWidth().padding(6.dp), horizontalAlignment = Alignment.CenterHorizontally) { Text(moonPhase.emoji, fontSize = 28.sp); Text(moonPhase.label, fontSize = 10.sp, fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = palette.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis); Text("${moonPhase.illuminationPct}%", fontSize = 9.sp, fontFamily = bodyFontFamily, color = palette.textMuted) } }
+@Composable private fun MoonWeekCard(palette: CockpitPalette, titleFontFamily: FontFamily, bodyFontFamily: FontFamily, modifier: Modifier = Modifier) {
+    val today = remember { LocalDate.now() }
+    StyledSurfaceCard(modifier = modifier.fillMaxWidth(), border = BorderStroke(1.5.dp, palette.borderColor), solidColor = palette.subCardBg, gradient = palette.subCardGradient) {
+        Column(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            SectionBadgePill("LUNE • 7 JOURS", palette.accentPurple, titleFontFamily, Icons.Rounded.Star)
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                for (offset in 0..6) {
+                    val day = today.plusDays(offset.toLong()); val moon = computeMoonPhaseForDate(day)
+                    StyledSurfaceCard(modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp), border = BorderStroke(if (offset == 0) 1.5.dp else 1.dp, if (offset == 0) Color(0xFFFBBF24) else palette.dividerColor), solidColor = palette.deepSubCardBg, gradient = palette.deepSubCardGradient) {
+                        Column(modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp, horizontal = 2.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(day.format(DateTimeFormatter.ofPattern("EEE", Locale.FRANCE)).replace(".", "").replaceFirstChar { it.uppercase(Locale.FRANCE) }, fontSize = 10.sp, fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = palette.textPrimary, maxLines = 1)
+                            Text(String.format(Locale.FRANCE, "%02d/%02d", day.dayOfMonth, day.monthValue), fontSize = 9.sp, fontFamily = bodyFontFamily, color = palette.textMuted, maxLines = 1)
+                            Text(moon.emoji, fontSize = 20.sp)
+                            Text("${moon.illuminationPct}%", fontSize = 10.sp, fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = palette.accentPurple, maxLines = 1)
+                            Text(moon.label, fontSize = 8.sp, fontFamily = bodyFontFamily, color = palette.textSecondary, maxLines = 2, textAlign = TextAlign.Center)
+                        }
+                    }
+                }
             }
-            HorizontalDivider(color = palette.dividerColor)
-            Column(modifier = Modifier.fillMaxWidth().then(if (!stackVertically) Modifier.weight(1f) else Modifier), verticalArrangement = Arrangement.spacedBy(4.dp)) { SectionBadgePill("VACANCES", palette.accentAmber, titleFontFamily, Icons.Rounded.DateRange); Text(holidays, style = MaterialTheme.typography.bodySmall, fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = palette.textPrimary) }
+        }
+    }
+}
+@Composable private fun FeteSaintCard(nameDay: String, palette: CockpitPalette, titleFontFamily: FontFamily, bodyFontFamily: FontFamily, modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    var histoire by remember(nameDay) { mutableStateOf("") }
+    LaunchedEffect(nameDay) { if (nameDay.isNotBlank()) histoire = fetchSaintHistoire(context, nameDay) }
+    StyledSurfaceCard(modifier = modifier.fillMaxWidth(), border = BorderStroke(1.5.dp, palette.borderColor), solidColor = palette.subCardBg, gradient = palette.subCardGradient) {
+        Column(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            SectionBadgePill("FÊTE DU JOUR", palette.accentPurple, titleFontFamily, Icons.Rounded.Star)
+            Text(nameDay.ifBlank { "Non renseignée" }, style = MaterialTheme.typography.titleMedium, fontFamily = titleFontFamily, fontWeight = FontWeight.Bold, color = palette.textPrimary)
+            if (histoire.isNotBlank()) Text(histoire, style = MaterialTheme.typography.bodySmall, fontFamily = bodyFontFamily, color = palette.textSecondary)
+        }
+    }
+}
+@Composable private fun VacancesCard(holidays: String, palette: CockpitPalette, titleFontFamily: FontFamily, bodyFontFamily: FontFamily, modifier: Modifier = Modifier) {
+    StyledSurfaceCard(modifier = modifier.fillMaxWidth(), border = BorderStroke(1.5.dp, palette.borderColor), solidColor = palette.subCardBg, gradient = palette.subCardGradient) {
+        Column(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            SectionBadgePill("VACANCES SCOLAIRES", palette.accentAmber, titleFontFamily, Icons.Rounded.DateRange)
+            Text(holidays.ifBlank { "Hors période" }, style = MaterialTheme.typography.bodyMedium, fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = palette.textPrimary)
+        }
+    }
+}
+// Petit historique du saint : résumé Wikipédia FR, mis en cache par jour + nom
+// pour ne pas refaire la requête à chaque ouverture. Échec = texte vide.
+private suspend fun fetchSaintHistoire(context: Context, nameDay: String): String = withContext(Dispatchers.IO) {
+    val cacheFile = File(context.filesDir, "saint_histoire_cache.json")
+    val todayStr = LocalDate.now().toString()
+    runCatching {
+        if (cacheFile.exists()) {
+            val cached = JSONObject(cacheFile.readText())
+            if (cached.optString("date") == todayStr && cached.optString("name") == nameDay) return@withContext cached.optString("text")
+        }
+    }
+    val clean = nameDay.trim()
+    val prenom = clean.removePrefix("Saint ").removePrefix("Sainte ").removePrefix("St ").removePrefix("Ste ")
+        .substringBefore(",").substringBefore(" et ").trim().substringBefore(" ")
+    if (prenom.isBlank()) return@withContext ""
+    val candidates = when {
+        clean.startsWith("Sainte") || clean.startsWith("Ste ") -> listOf("Sainte $prenom", prenom)
+        clean.startsWith("Saint") || clean.startsWith("St ") -> listOf("Saint $prenom", prenom)
+        else -> listOf("Saint $prenom", "Sainte $prenom", prenom)
+    }
+    var result = ""
+    for (title in candidates) {
+        val extract = runCatching {
+            val encoded = URLEncoder.encode(title, "UTF-8")
+            val url = "https://fr.wikipedia.org/w/api.php?action=query&prop=extracts&exintro=1&explaintext=1&redirects=1&format=json&titles=$encoded"
+            val conn = (URL(url).openConnection() as HttpURLConnection).apply { requestMethod = "GET"; connectTimeout = 8000; readTimeout = 10000; setRequestProperty("User-Agent", "CockpitGarminApp/1.0 (Android)") }
+            val text = conn.inputStream.bufferedReader().use { it.readText() }; conn.disconnect()
+            val pages = JSONObject(text).optJSONObject("query")?.optJSONObject("pages") ?: return@runCatching ""
+            val keys = pages.keys(); if (!keys.hasNext()) return@runCatching ""
+            pages.optJSONObject(keys.next())?.optString("extract").orEmpty()
+        }.getOrDefault("")
+        val flat = extract.replace("\n", " ").replace(Regex("\\s+"), " ").trim()
+        // Écarter pages d'homonymie et résumés sans rapport avec un saint
+        if (flat.length < 40 || flat.contains("peut désigner") || flat.contains("peut faire référence")) continue
+        val lower = flat.lowercase(Locale.FRANCE)
+        if (!lower.contains("saint") && !lower.contains("sainte") && !lower.contains("martyr") && !lower.contains("évêque") && !lower.contains("abbé") && !lower.contains("religie")) continue
+        // 2 à 3 phrases maximum
+        val sentences = flat.split(Regex("(?<=[.!?])\\s+")).filter { it.isNotBlank() }
+        result = sentences.take(3).joinToString(" ").take(420).trim()
+        break
+    }
+    runCatching { cacheFile.writeText(JSONObject().put("date", todayStr).put("name", nameDay).put("text", result).toString()) }
+    result
+}
+
+// ---------- Page Agenda : Objectifs + séances Campus de la semaine ----------
+private data class CampusSeance(val date: LocalDate, val titre: String, val detail: String, val duree: String, val distance: String)
+private fun parseCampusSeances(rawRootJson: JSONObject?): List<CampusSeance> {
+    val arr = rawRootJson?.optJSONArray("Entrainements") ?: rawRootJson?.optJSONArray("entrainements") ?: return emptyList()
+    fun normKey(k: String): String = Normalizer.normalize(k.lowercase(Locale.FRANCE).trim(), Normalizer.Form.NFD).replace("\\p{Mn}+".toRegex(), "").replace(Regex("[^a-z0-9]"), "")
+    fun field(obj: JSONObject, vararg names: String): String {
+        val keys = obj.keys(); val byNorm = mutableMapOf<String, String>()
+        while (keys.hasNext()) { val k = keys.next(); byNorm[normKey(k)] = obj.opt(k)?.toString()?.trim().orEmpty() }
+        for (n in names) { val v = byNorm[normKey(n)]; if (!v.isNullOrBlank() && v != "null") return v }
+        return ""
+    }
+    return buildList {
+        for (i in 0 until arr.length()) {
+            val obj = arr.optJSONObject(i) ?: continue
+            val date = parseFlexibleDateWithFrenchMonths(field(obj, "Date", "Jour", "date_seance"), LocalDate.now().year) ?: continue
+            val titre = field(obj, "Titre", "Title", "Nom", "Seance", "Name", "Type").ifBlank { "Séance" }
+            add(CampusSeance(date, titre, field(obj, "Detail", "Description", "Contenu", "Consignes"), field(obj, "Duree", "Duration", "Temps"), field(obj, "Distance", "Km", "Distance_km")))
+        }
+    }.sortedBy { it.date }
+}
+@Composable private fun AgendaPage(agenda: AgendaContext, rawRootJson: JSONObject?, activities: List<ActivityItem>, palette: CockpitPalette, titleFontFamily: FontFamily, bodyFontFamily: FontFamily, modifier: Modifier = Modifier) {
+    val playClick = rememberCustomClickSound("clic_cockpit"); var goalIndex by rememberSaveable { mutableIntStateOf(0) }
+    val safeGoal = agenda.goals.getOrNull(goalIndex.coerceIn(0, (agenda.goals.size - 1).coerceAtLeast(0)))
+    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        ObjectifDetailBox(safeGoal, agenda.goals.size, goalIndex, { playClick(); if (agenda.goals.isNotEmpty()) goalIndex = (goalIndex + 1) % agenda.goals.size }, palette, titleFontFamily, bodyFontFamily, Modifier.fillMaxWidth())
+        CampusWeekCard(rawRootJson, activities, palette, titleFontFamily, bodyFontFamily)
+    }
+}
+@Composable private fun CampusWeekCard(rawRootJson: JSONObject?, activities: List<ActivityItem>, palette: CockpitPalette, titleFontFamily: FontFamily, bodyFontFamily: FontFamily, modifier: Modifier = Modifier) {
+    val today = remember { LocalDate.now() }
+    val monday = remember(today) { today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)) }
+    val seances = remember(rawRootJson) { parseCampusSeances(rawRootJson) }
+    val weekSeances = seances.filter { !it.date.isBefore(monday) && !it.date.isAfter(monday.plusDays(6)) }
+    StyledSurfaceCard(modifier = modifier.fillMaxWidth(), border = BorderStroke(1.5.dp, palette.borderColor), solidColor = palette.subCardBg, gradient = palette.subCardGradient) {
+        Column(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                SectionBadgePill("AGENDA CAMPUS • SEMAINE", palette.accentGreen, titleFontFamily, Icons.Rounded.PlayArrow)
+                Text("${String.format(Locale.FRANCE, "%02d/%02d", monday.dayOfMonth, monday.monthValue)} → ${String.format(Locale.FRANCE, "%02d/%02d", monday.plusDays(6).dayOfMonth, monday.plusDays(6).monthValue)}", style = MaterialTheme.typography.labelSmall, fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = palette.textMuted)
+            }
+            if (seances.isEmpty()) {
+                Text("Aucune séance Campus synchronisée — exporte tes séances de la semaine vers Garmin puis lance une synchro", style = MaterialTheme.typography.bodySmall, fontFamily = bodyFontFamily, color = palette.textSecondary)
+            } else if (weekSeances.isEmpty()) {
+                Text("Aucune séance Campus cette semaine — exporte tes séances de la semaine vers Garmin puis lance une synchro", style = MaterialTheme.typography.bodySmall, fontFamily = bodyFontFamily, color = palette.textSecondary)
+            } else {
+                for (offset in 0..6) {
+                    val day = monday.plusDays(offset.toLong())
+                    val daySeances = weekSeances.filter { it.date == day }
+                    val done = activities.any { disciplineGroupKey(it.eventType, it.title) == "course" && (parseFlexibleDateWithFrenchMonths(it.date, day.year) == day || isTodayDateLabel(it.date, day)) }
+                    StyledSurfaceCard(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp), border = BorderStroke(if (day == today) 1.5.dp else 1.dp, if (day == today) Color(0xFFFBBF24) else palette.dividerColor), solidColor = palette.deepSubCardBg, gradient = palette.deepSubCardGradient) {
+                        Column(modifier = Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                Text(day.format(DateTimeFormatter.ofPattern("EEEE d MMM", Locale.FRANCE)).replaceFirstChar { it.uppercase(Locale.FRANCE) } + if (day == today) " • aujourd'hui" else "", style = MaterialTheme.typography.bodySmall, fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = palette.textPrimary)
+                                if (daySeances.isNotEmpty() && done) Text("✅ Fait", style = MaterialTheme.typography.labelSmall, fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = palette.accentGreen)
+                            }
+                            if (daySeances.isEmpty()) Text("Repos", style = MaterialTheme.typography.bodySmall, fontFamily = bodyFontFamily, color = palette.textMuted)
+                            else daySeances.forEach { seance ->
+                                Text((if (done) "✅ " else "🏃 ") + seance.titre, style = MaterialTheme.typography.bodyMedium, fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = palette.textPrimary)
+                                val meta = listOf(seance.detail, seance.duree, seance.distance).filter { it.isNotBlank() }.joinToString(" • ")
+                                if (meta.isNotBlank()) Text(meta, style = MaterialTheme.typography.bodySmall, fontFamily = bodyFontFamily, color = palette.textSecondary)
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }
@@ -2174,9 +2329,9 @@ fun CockpitScreen(viewModel: CockpitViewModel, endpointUrl: String, autoRefreshM
     var showCityDialog by remember { mutableStateOf(false) }; var cityInput by remember { mutableStateOf(prefs.getString("selected_weather_city", "Grasse") ?: "Grasse") }
     if (showCityDialog) AlertDialog(onDismissRequest = { showCityDialog = false }, title = { Text("Ville du 2e bloc météo", fontFamily = bodyFontFamily) }, text = { OutlinedTextField(cityInput, { cityInput = it }, singleLine = true, textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = bodyFontFamily), label = { Text("Nom de la ville", fontFamily = bodyFontFamily) }) }, confirmButton = { TextButton(onClick = { playClick(); prefs.edit().putString("selected_weather_city", cityInput.trim().ifBlank { "Grasse" }).apply(); showCityDialog = false; onCitySelected() }) { Text("Valider") } }, dismissButton = { TextButton(onClick = { playClick(); showCityDialog = false }) { Text("Annuler") } })
     StyledSurfaceCard(modifier = modifier.fillMaxWidth(), border = BorderStroke(1.5.dp, palette.borderColor), solidColor = palette.cardBg, gradient = palette.cardGradient) {
-        BoxWithConstraints(modifier = Modifier.fillMaxWidth().padding(10.dp)) {
-            if (maxWidth < 620.dp) Column(verticalArrangement = Arrangement.spacedBy(10.dp)) { TwoMeteoCard(weatherLeft, weatherRight, palette, titleFontFamily, bodyFontFamily, { playClick(); showCityDialog = true }); MeteoSemaineCard(weatherLeft.city.ifBlank { "POSITION" }, weeklyDays, palette, titleFontFamily, bodyFontFamily) }
-            else Row(modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Max), horizontalArrangement = Arrangement.spacedBy(10.dp)) { TwoMeteoCard(weatherLeft, weatherRight, palette, titleFontFamily, bodyFontFamily, { playClick(); showCityDialog = true }, Modifier.weight(1.05f).fillMaxHeight()); MeteoSemaineCard(weatherLeft.city.ifBlank { "POSITION" }, weeklyDays, palette, titleFontFamily, bodyFontFamily, Modifier.weight(1.25f).fillMaxHeight()) }
+        Column(modifier = Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            TwoMeteoCard(weatherLeft, weatherRight, palette, titleFontFamily, bodyFontFamily, { playClick(); showCityDialog = true })
+            MeteoSemaineCard(weatherLeft.city.ifBlank { "POSITION" }, weeklyDays, palette, titleFontFamily, bodyFontFamily, Modifier.fillMaxWidth())
         }
     }
 }
@@ -2206,16 +2361,16 @@ fun CockpitScreen(viewModel: CockpitViewModel, endpointUrl: String, autoRefreshM
 }
 @Composable private fun HealthHorizontalStrip(health: HealthSnapshot, activities: List<ActivityItem>, rawRootJson: JSONObject?, refMicroCatalog: Map<String, RefMicroCatalogEntry>, palette: CockpitPalette, titleFontFamily: FontFamily, bodyFontFamily: FontFamily, modifier: Modifier = Modifier) {
     val context = LocalContext.current; val fastingState = remember(context) { loadFastingState(context) }; val todayFastingLabel = remember(fastingState) { computeTodayFastingSummary(fastingState, System.currentTimeMillis()) }; val todayShortDate = remember { val now = LocalDate.now(); String.format(Locale.FRANCE, "%02d/%02d", now.dayOfMonth, now.monthValue) }
-        val todayIso = remember { LocalDate.now().toString() }
+    val todayIso = remember { LocalDate.now().toString() }
     val todayMeals = remember(rawRootJson, refMicroCatalog) { parseMealMonthTotals(rawRootJson, refMicroCatalog)[LocalDate.now()] }
     val todayIntakeKcal = todayMeals?.kcal?.roundToInt() ?: 0
     val todayHydrationMl = remember(rawRootJson) { val arr = rawRootJson?.optJSONArray("Hydratation_Log"); var sum = 0; if (arr != null) for (i in 0 until arr.length()) { val o = arr.optJSONObject(i) ?: continue; if (o.optString("Date").take(10) == todayIso) sum += o.optInt("Ml", 0) }; sum }
     val groups = listOf(
         HealthBlockGroup("sleep", "SOMMEIL", palette.accentPurple, Icons.Rounded.Refresh, buildList { if (health.sleepHours.isNotBlank()) add(HealthMetricEntry("Sommeil", formatSleepHoursMinutes(health.sleepHours), health.sleepDate)); if (health.hrvMs.isNotBlank()) add(HealthMetricEntry("VFC", "${health.hrvMs} ms", health.hrvDate)); if (health.bodyBattery.isNotBlank()) add(HealthMetricEntry("Body Battery", health.bodyBattery, health.bodyBatteryDate)); if (health.stress.isNotBlank()) add(HealthMetricEntry("Stress", health.stress, health.stressDate)) }),
         HealthBlockGroup("cardio", "CARDIO", palette.accentRed, Icons.Rounded.Favorite, buildList { if (health.restingHrBpm.isNotBlank()) add(HealthMetricEntry("FC repos", "${health.restingHrBpm} bpm", health.restingHrDate)); if (health.bloodPressure.isNotBlank()) add(HealthMetricEntry("Tension", health.bloodPressure, health.bloodPressureDate)); if (health.spo2Pct.isNotBlank()) add(HealthMetricEntry("SpO2", "${health.spo2Pct} %", health.spo2Date)) }),
-        HealthBlockGroup("activities", "ACTIVITÉS", palette.accentAmber, Icons.Rounded.PlayArrow, buildList { if (health.steps.isNotBlank()) add(HealthMetricEntry("Pas", health.steps, health.stepsDate)); if (health.caloriesKcal.isNotBlank()) add(HealthMetricEntry("Dépense", "${health.caloriesKcal} kcal", health.caloriesDate)); if (todayHydrationMl > 0) add(HealthMetricEntry("Hydratation", String.format(Locale.FRANCE, "%.2f L", todayHydrationMl / 1000.0), todayShortDate)) else if (health.hydrationL.isNotBlank()) add(HealthMetricEntry("Hydratation", "${health.hydrationL} L", health.hydrationDate))}),
+        HealthBlockGroup("activities", "ACTIVITÉS", palette.accentAmber, Icons.Rounded.PlayArrow, buildList { if (health.steps.isNotBlank()) add(HealthMetricEntry("Pas", health.steps, health.stepsDate)); if (health.caloriesKcal.isNotBlank()) add(HealthMetricEntry("Dépense", "${health.caloriesKcal} kcal", health.caloriesDate)); if (todayHydrationMl > 0) add(HealthMetricEntry("Hydratation", String.format(Locale.FRANCE, "%.2f L", todayHydrationMl / 1000.0), todayShortDate)) else if (health.hydrationL.isNotBlank()) add(HealthMetricEntry("Hydratation", "${health.hydrationL} L", health.hydrationDate)) }),
         HealthBlockGroup("performance", "PERFORMANCE", palette.accentBlue, Icons.Rounded.Star, buildList { if (health.vo2Max.isNotBlank()) add(HealthMetricEntry("VO2 max", health.vo2Max, health.vo2MaxDate)); if (health.enduranceScore.isNotBlank()) add(HealthMetricEntry("Endurance", health.enduranceScore, health.enduranceScoreDate)); if (health.fitnessAge.isNotBlank()) add(HealthMetricEntry("Âge physique", "${health.fitnessAge} ans", health.fitnessAgeDate)) }),
-                HealthBlockGroup("nutrition", "COMPOSITION & NUTRITION", palette.accentGreen, Icons.Rounded.CheckCircle, buildList { if (health.weightKg.isNotBlank()) add(HealthMetricEntry("Poids", "${health.weightKg} kg", health.weightDate)); add(HealthMetricEntry("Apports repas", "$todayIntakeKcal kcal", todayShortDate)); val activeToday = activities.filter { isTodayDateLabel(it.date, LocalDate.now()) }.sumOf { parseNumberFrench(it.caloriesKcal) ?: 0.0 }.roundToInt(); val cible = GARMIN_BASE_CALORIES_KCAL + activeToday; val delta = todayIntakeKcal - cible; add(HealthMetricEntry("Écart cible", "${if (delta > 0) "+" else ""}$delta kcal (cible $cible)", todayShortDate)); add(HealthMetricEntry("Jeûne du jour", todayFastingLabel, todayShortDate)); listOf("Petit-déjeuner", "Déjeuner", "En-cas", "Dîner").forEach { label -> add(HealthMetricEntry(label, "${todayMeals?.repas?.get(label)?.kcal?.roundToInt() ?: 0}", isMealRow = true)) } })
+        HealthBlockGroup("nutrition", "COMPOSITION & NUTRITION", palette.accentGreen, Icons.Rounded.CheckCircle, buildList { if (health.weightKg.isNotBlank()) add(HealthMetricEntry("Poids", "${health.weightKg} kg", health.weightDate)); add(HealthMetricEntry("Apports repas", "$todayIntakeKcal kcal", todayShortDate)); val activeToday = activities.filter { isTodayDateLabel(it.date, LocalDate.now()) }.sumOf { parseNumberFrench(it.caloriesKcal) ?: 0.0 }.roundToInt(); val cible = GARMIN_BASE_CALORIES_KCAL + activeToday; val delta = todayIntakeKcal - cible; add(HealthMetricEntry("Écart cible", "${if (delta > 0) "+" else ""}$delta kcal (cible $cible)", todayShortDate)); add(HealthMetricEntry("Jeûne du jour", todayFastingLabel, todayShortDate)); listOf("Petit-déjeuner", "Déjeuner", "En-cas", "Dîner").forEach { label -> add(HealthMetricEntry(label, "${todayMeals?.repas?.get(label)?.kcal?.roundToInt() ?: 0}", isMealRow = true)) } })
     ).filter { it.items.isNotEmpty() }
     StyledSurfaceCard(modifier = modifier, border = BorderStroke(1.5.dp, palette.borderColor), solidColor = palette.cardBg, gradient = palette.cardGradient) {
         Column(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
