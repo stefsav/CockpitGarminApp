@@ -59,7 +59,7 @@ class CockpitSyncWorker(
 
     private fun syncTracesCache(): Boolean {
         return runCatching {
-            val url = "https://raw.githubusercontent.com/stefsav/CockpitGarminApp/main/garmin_traces.json?t=${System.currentTimeMillis()}"
+            val url = "https://raw.githubusercontent.com/stefsav/CockpitGarminApp/main/data/garmin_traces.json?t=${System.currentTimeMillis()}"
             val conn = (URL(url).openConnection() as HttpURLConnection).apply {
                 requestMethod = "GET"
                 connectTimeout = 8000
