@@ -420,59 +420,6 @@ private fun slugifyKey(raw: String): String =
         .trim()
         .replace("\\s+".toRegex(), " ")
         .take(40)
-data class CiqualEntry(
-    val code: String,
-    val cle: String,
-    val nom: String,
-    val kcal100: Double,
-    val carbs100: Double,
-    val sugars100: Double,
-    val fiber100: Double,
-    val protein100: Double,
-    val fat100: Double,
-    val satFat100: Double,
-    val micros100: Map<String, Double> = emptyMap()
-)
-
-private fun loadCiqualCatalog(context: Context): List<CiqualEntry> = runCatching {
-    val raw = context.assets.open("ciqual_mini.json").bufferedReader().use { it.readText() }
-    val arr = JSONArray(raw)
-    buildList {
-        for (i in 0 until arr.length()) {
-            val o = arr.optJSONObject(i) ?: continue
-            val nom = o.optString("nom").trim()
-            if (nom.isEmpty()) continue
-            val cle = o.optString("cle").trim().ifBlank { slugifyKey(nom) }
-            val mObj = o.optJSONObject("micros")
-            val micros = buildMap {
-                if (mObj != null) {
-                    val keys = mObj.keys()
-                    while (keys.hasNext()) {
-                        val k = keys.next()
-                        val v = mObj.opt(k)?.toString()?.replace(',', '.')?.toDoubleOrNull()
-                        if (v != null) put(k, v)
-                    }
-                }
-            }
-            add(
-                CiqualEntry(
-                    code = o.optString("code"),
-                    cle = cle,
-                    nom = nom,
-                    kcal100 = o.optDoubleFlexible("kcal", "Kcal_100g"),
-                    carbs100 = o.optDoubleFlexible("glucides", "Glucides_100g"),
-                    sugars100 = o.optDoubleFlexible("sucres", "Sucres_100g"),
-                    fiber100 = o.optDoubleFlexible("fibres", "Fibres_100g"),
-                    protein100 = o.optDoubleFlexible("proteines", "Proteines_100g"),
-                    fat100 = o.optDoubleFlexible("lipides", "Lipides_100g"),
-                    satFat100 = o.optDoubleFlexible("ags", "AG_satures_100g", "graisses_saturees"),
-                    micros100 = micros
-                )
-            )
-        }
-    }
-}.getOrDefault(emptyList())
-
 private suspend fun fetchProductFromOpenFoodFacts(barcode: String): OpenFoodFactsLookupResult =
     withContext(Dispatchers.IO) {
         val cleanCode = barcode.filter { it.isDigit() }
@@ -1005,11 +952,6 @@ private fun MealsCockpitPage(
     var customWaterInput by remember { mutableStateOf("") }
     var statusMessage by remember { mutableStateOf<String?>(null) }
     var isSaving by remember { mutableStateOf(false) }
-    val context = LocalContext.current
-    val ciqualCatalog = remember(context) { loadCiqualCatalog(context) }
-    val ciqualByKey = remember(ciqualCatalog) {
-        ciqualCatalog.associateBy { slugifyKey(it.cle) }
-    }
 
         fun mealTotals(rows: List<MealDraftRowUi>): QuadMacros {
         var kcal = 0.0; var carbs = 0.0; var prot = 0.0; var fat = 0.0
@@ -1024,12 +966,6 @@ private fun MealsCockpitPage(
                 carbs += ref.carbs100 * ratio
                 prot += ref.protein100 * ratio
                 fat += ref.fat100 * ratio
-            } else {
-                val ciq = ciqualByKey[slugKey] ?: return@forEach
-                kcal += ciq.kcal100 * ratio
-                carbs += ciq.carbs100 * ratio
-                prot += ciq.protein100 * ratio
-                fat += ciq.fat100 * ratio
             }
         }
         return QuadMacros(kcal, carbs, prot, fat)
@@ -1045,12 +981,6 @@ fun mealMicroTotals(rows: List<MealDraftRowUi>): Map<String, Double> {
             ?: refMicro.entries.firstOrNull { slugifyKey(it.key) == keySlug }?.value
         if (refEntry != null) {
             refEntry.micros100.forEach { (k, v) ->
-                totals[k] = (totals[k] ?: 0.0) + v * factor
-            }
-        } else {
-            val ciqualEntry = ciqualByKey[keySlug]
-                ?: ciqualCatalog.firstOrNull { it.code.equals(row.cle, ignoreCase = true) }
-            ciqualEntry?.micros100?.forEach { (k, v) ->
                 totals[k] = (totals[k] ?: 0.0) + v * factor
             }
         }
@@ -1224,7 +1154,7 @@ fun mealMicroTotals(rows: List<MealDraftRowUi>): Map<String, Double> {
 
     if (showEditor) {
         val draftTotals = mealTotals(draftRows)
-        val draftMicros = remember(draftRows, refMicro, ciqualCatalog) {
+        val draftMicros = remember(draftRows, refMicro) {
     mealMicroTotals(draftRows)
     }
         val microSummary = MICRO_KEYS.mapNotNull { key ->
@@ -1269,7 +1199,7 @@ fun mealMicroTotals(rows: List<MealDraftRowUi>): Map<String, Double> {
                     value = searchFilter,
                     onValueChange = { searchFilter = it },
                     singleLine = true,
-                    label = { Text("Rechercher (Ref_Micro → Ciqual)") },
+                    label = { Text("Rechercher dans ma base (Ref_Micro)") },
                     modifier = Modifier.fillMaxWidth()
                 )
                 val qSlug = remember(searchFilter) { slugifyKey(searchFilter) }
@@ -1278,20 +1208,6 @@ val refMatches = remember(qSlug, refMicro) {
         qSlug.isBlank() ||
             slugifyKey(entry.cle).contains(qSlug) ||
             slugifyKey(entry.nom).contains(qSlug)
-    }.take(8)
-}
-val refKeysSet = remember(refMicro) {
-    refMicro.keys.map { slugifyKey(it) }.toSet()
-}
-val ciqualMatches = remember(qSlug, ciqualCatalog, refKeysSet) {
-    ciqualCatalog.filter { entry ->
-        val k = slugifyKey(entry.cle)
-        k !in refKeysSet && (
-            qSlug.isBlank() ||
-                slugifyKey(entry.nom).contains(qSlug) ||
-                k.contains(qSlug) ||
-                entry.code.contains(searchFilter.trim(), ignoreCase = true)
-            )
     }.take(8)
 }
 
@@ -1312,64 +1228,6 @@ if (refMatches.isEmpty()) {
     }
 }
 
-Text("Ciqual (${ciqualMatches.size})", style = MaterialTheme.typography.labelLarge, fontFamily = bodyFontFamily, color = palette.textPrimary)
-ciqualMatches.forEach { entry ->
-    StyledSurfaceCard(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(12.dp),
-        border = BorderStroke(1.dp, palette.dividerColor),
-        solidColor = palette.deepSubCardBg,
-        gradient = palette.deepSubCardGradient
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(
-                modifier = Modifier.weight(1f).clickable {
-                    draftRows = draftRows + MealDraftRowUi(entry.cle, "100", activeMeal, notes = "Ciqual ${entry.code}")
-                    searchFilter = ""
-                }
-            ) {
-                Text("Ciqual • ${entry.nom}", fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = palette.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(
-                    "${entry.kcal100.roundToInt()} kcal • G ${entry.carbs100}g (sucre ${entry.sugars100}g) • Fibres ${entry.fiber100}g • P ${entry.protein100}g • L ${entry.fat100}g (AGS ${entry.satFat100}g)",
-                    style = MaterialTheme.typography.labelSmall,
-                    fontFamily = bodyFontFamily,
-                    color = palette.textSecondary
-                )
-            }
-            IconButton(
-                enabled = !isSaving,
-                onClick = {
-                    val payloadMap = mutableMapOf<String, Any?>(
-                        "Cle" to entry.cle,
-                        "Nom" to entry.nom,
-                        "Notes" to "Ciqual ${entry.code}",
-                        "Kcal_100g" to entry.kcal100,
-                        "Glucides_100g" to entry.carbs100,
-                        "Sucres_100g" to entry.sugars100,
-                        "Fibres_100g" to entry.fiber100,
-                        "Proteines_100g" to entry.protein100,
-                        "Lipides_100g" to entry.fat100,
-                        "AG_satures_100g" to entry.satFat100
-                    )
-                    entry.micros100.forEach { (k, v) -> payloadMap[k] = v }
-                    isSaving = true
-                    scope.launch {
-                        val (ok, msg) = upsertRefMicroToAppsScript(endpointUrl, payloadMap)
-                        isSaving = false
-                        statusMessage = if (ok) "Favori Ref_Micro : ${entry.nom}" else "Erreur : $msg"
-                        if (ok) onSaved()
-                    }
-                }
-            ) {
-                Icon(Icons.Rounded.Star, contentDescription = "Mettre en favori", tint = Color(0xFFFBBF24))
-            }
-        }
-    }
-}
 
 
 
