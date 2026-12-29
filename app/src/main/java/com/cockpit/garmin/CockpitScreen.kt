@@ -880,10 +880,19 @@ private fun mergeGarminOfficialRaces(existingRaces: List<OfficialRace>, garminRa
 private fun computeMoonPhaseForDate(date: LocalDate = LocalDate.now()): MoonPhaseInfo {
     val cyclePos = ((((date.toEpochDay() + 2440587.5 + 0.5 - 2451550.26) % 29.53058867) + 29.53058867) % 29.53058867)
     val illumination = (((1.0 - cos(2.0 * Math.PI * (cyclePos / 29.53058867))) / 2.0) * 100.0).roundToInt().coerceIn(0, 100)
+    // Croissant/décroissant selon l'âge lunaire (avant/après la pleine lune),
+    // quartier/gibbeuse selon l'illumination : après le dernier quartier
+    // (~50 %), c'est un croissant décroissant, pas un "dernier croissant".
+    val croissante = cyclePos < 29.53058867 / 2.0
     val (emoji, label) = when {
-        cyclePos < 1.85 -> "🌑" to "Nouvelle lune"; cyclePos < 5.54 -> "🌒" to "Premier croissant"; cyclePos < 9.23 -> "🌓" to "Premier quartier"
-        cyclePos < 12.92 -> "🌔" to "Gibbeuse croissante"; cyclePos < 16.61 -> "🌕" to "Pleine lune"; cyclePos < 20.30 -> "🌖" to "Gibbeuse décroissante"
-        cyclePos < 23.99 -> "🌗" to "Dernier quartier"; cyclePos < 27.68 -> "🌘" to "Dernier croissant"; else -> "🌑" to "Nouvelle lune"
+        illumination <= 2 -> "🌑" to "Nouvelle lune"
+        illumination >= 98 -> "🌕" to "Pleine lune"
+        croissante && illumination < 45 -> "🌒" to "Premier croissant"
+        croissante && illumination <= 55 -> "🌓" to "Premier quartier"
+        croissante -> "🌔" to "Gibbeuse croissante"
+        illumination > 55 -> "🌖" to "Gibbeuse décroissante"
+        illumination >= 45 -> "🌗" to "Dernier quartier"
+        else -> "🌘" to "Croissant décroissant"
     }
     return MoonPhaseInfo(emoji, label, illumination)
 }
@@ -2141,24 +2150,28 @@ fun CockpitScreen(viewModel: CockpitViewModel, endpointUrl: String, autoRefreshM
 // ---------- Page Fête, Lune & Météo ----------
 @Composable private fun FeteLuneMeteoPage(agenda: AgendaContext, weatherLeft: WeatherLocationBlock, weatherRight: WeatherLocationBlock, weeklyDays: List<WeeklyDayWeather>, palette: CockpitPalette, titleFontFamily: FontFamily, bodyFontFamily: FontFamily, onCitySelected: () -> Unit, modifier: Modifier = Modifier) {
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        DateHeureCard(palette, titleFontFamily, bodyFontFamily)
-        MoonWeekCard(palette, titleFontFamily, bodyFontFamily)
-        FeteSaintCard(agenda.nameDay, palette, titleFontFamily, bodyFontFamily)
+        DateHeureFeteCard(agenda.nameDay, palette, titleFontFamily, bodyFontFamily)
         VacancesCard(agenda.schoolHolidays, palette, titleFontFamily, bodyFontFamily)
         WeatherSplitRow(weatherLeft, weatherRight, weeklyDays, palette, titleFontFamily, bodyFontFamily, onCitySelected, Modifier.fillMaxWidth())
+        MoonWeekCard(palette, titleFontFamily, bodyFontFamily)
     }
 }
-@Composable private fun DateHeureCard(palette: CockpitPalette, titleFontFamily: FontFamily, bodyFontFamily: FontFamily, modifier: Modifier = Modifier) {
+@Composable private fun DateHeureFeteCard(nameDay: String, palette: CockpitPalette, titleFontFamily: FontFamily, bodyFontFamily: FontFamily, modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    var histoire by remember(nameDay) { mutableStateOf("") }
+    LaunchedEffect(nameDay) { if (nameDay.isNotBlank()) histoire = fetchSaintHistoire(context, nameDay) }
     var now by remember { mutableStateOf(LocalDateTime.now()) }
     LaunchedEffect(Unit) { while (true) { delay(60_000L - (System.currentTimeMillis() % 60_000L) + 250L); now = LocalDateTime.now() } }
     val dateText = remember(now.toLocalDate()) { now.format(DateTimeFormatter.ofPattern("EEEE d MMMM yyyy", Locale.FRANCE)).replaceFirstChar { it.uppercase(Locale.FRANCE) } }
     StyledSurfaceCard(modifier = modifier.fillMaxWidth(), border = BorderStroke(1.5.dp, palette.borderColor), solidColor = palette.subCardBg, gradient = palette.subCardGradient) {
         Column(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            SectionBadgePill("DATE & HEURE", palette.accentBlue, titleFontFamily, Icons.Rounded.DateRange)
+            SectionBadgePill("DATE, HEURE & FÊTE", palette.accentBlue, titleFontFamily, Icons.Rounded.DateRange)
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Text(dateText, style = MaterialTheme.typography.titleMedium, fontFamily = titleFontFamily, fontWeight = FontWeight.Bold, color = palette.textPrimary, modifier = Modifier.weight(1f))
                 Text(now.format(DateTimeFormatter.ofPattern("HH:mm", Locale.FRANCE)), style = MaterialTheme.typography.headlineMedium, fontFamily = titleFontFamily, fontWeight = FontWeight.ExtraBold, color = palette.accentRed)
             }
+            Text("Fête : ${nameDay.ifBlank { "Non renseignée" }}", style = MaterialTheme.typography.titleMedium, fontFamily = titleFontFamily, fontWeight = FontWeight.Bold, color = palette.textPrimary)
+            if (histoire.isNotBlank()) Text(histoire, style = MaterialTheme.typography.bodySmall, fontFamily = bodyFontFamily, color = palette.textSecondary)
         }
     }
 }
@@ -2166,33 +2179,21 @@ fun CockpitScreen(viewModel: CockpitViewModel, endpointUrl: String, autoRefreshM
     val today = remember { LocalDate.now() }
     StyledSurfaceCard(modifier = modifier.fillMaxWidth(), border = BorderStroke(1.5.dp, palette.borderColor), solidColor = palette.subCardBg, gradient = palette.subCardGradient) {
         Column(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            SectionBadgePill("LUNE • 7 JOURS", palette.accentPurple, titleFontFamily, Icons.Rounded.Star)
+            SectionBadgePill("LUNE • 5 JOURS", palette.accentPurple, titleFontFamily, Icons.Rounded.Star)
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                for (offset in 0..6) {
+                for (offset in 0..4) {
                     val day = today.plusDays(offset.toLong()); val moon = computeMoonPhaseForDate(day)
                     StyledSurfaceCard(modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp), border = BorderStroke(if (offset == 0) 1.5.dp else 1.dp, if (offset == 0) Color(0xFFFBBF24) else palette.dividerColor), solidColor = palette.deepSubCardBg, gradient = palette.deepSubCardGradient) {
                         Column(modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp, horizontal = 2.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text(day.format(DateTimeFormatter.ofPattern("EEE", Locale.FRANCE)).replace(".", "").replaceFirstChar { it.uppercase(Locale.FRANCE) }, fontSize = 10.sp, fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = palette.textPrimary, maxLines = 1)
-                            Text(String.format(Locale.FRANCE, "%02d/%02d", day.dayOfMonth, day.monthValue), fontSize = 9.sp, fontFamily = bodyFontFamily, color = palette.textMuted, maxLines = 1)
-                            Text(moon.emoji, fontSize = 20.sp)
-                            Text("${moon.illuminationPct}%", fontSize = 10.sp, fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = palette.accentPurple, maxLines = 1)
-                            Text(moon.label, fontSize = 8.sp, fontFamily = bodyFontFamily, color = palette.textSecondary, maxLines = 2, textAlign = TextAlign.Center)
+                            Text(day.format(DateTimeFormatter.ofPattern("EEE", Locale.FRANCE)).replace(".", "").replaceFirstChar { it.uppercase(Locale.FRANCE) }, fontSize = 12.sp, fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = palette.textPrimary, maxLines = 1)
+                            Text(String.format(Locale.FRANCE, "%02d/%02d", day.dayOfMonth, day.monthValue), fontSize = 11.sp, fontFamily = bodyFontFamily, color = palette.textMuted, maxLines = 1)
+                            Text(moon.emoji, fontSize = 26.sp)
+                            Text("${moon.illuminationPct}%", fontSize = 12.sp, fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = palette.accentPurple, maxLines = 1)
+                            Text(moon.label, fontSize = 10.sp, fontFamily = bodyFontFamily, color = palette.textSecondary, maxLines = 2, textAlign = TextAlign.Center)
                         }
                     }
                 }
             }
-        }
-    }
-}
-@Composable private fun FeteSaintCard(nameDay: String, palette: CockpitPalette, titleFontFamily: FontFamily, bodyFontFamily: FontFamily, modifier: Modifier = Modifier) {
-    val context = LocalContext.current
-    var histoire by remember(nameDay) { mutableStateOf("") }
-    LaunchedEffect(nameDay) { if (nameDay.isNotBlank()) histoire = fetchSaintHistoire(context, nameDay) }
-    StyledSurfaceCard(modifier = modifier.fillMaxWidth(), border = BorderStroke(1.5.dp, palette.borderColor), solidColor = palette.subCardBg, gradient = palette.subCardGradient) {
-        Column(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            SectionBadgePill("FÊTE DU JOUR", palette.accentPurple, titleFontFamily, Icons.Rounded.Star)
-            Text(nameDay.ifBlank { "Non renseignée" }, style = MaterialTheme.typography.titleMedium, fontFamily = titleFontFamily, fontWeight = FontWeight.Bold, color = palette.textPrimary)
-            if (histoire.isNotBlank()) Text(histoire, style = MaterialTheme.typography.bodySmall, fontFamily = bodyFontFamily, color = palette.textSecondary)
         }
     }
 }
@@ -2207,7 +2208,7 @@ fun CockpitScreen(viewModel: CockpitViewModel, endpointUrl: String, autoRefreshM
 // Petit historique du saint : résumé Wikipédia FR, mis en cache par jour + nom
 // pour ne pas refaire la requête à chaque ouverture. Échec = texte vide.
 private suspend fun fetchSaintHistoire(context: Context, nameDay: String): String = withContext(Dispatchers.IO) {
-    val cacheFile = File(context.filesDir, "saint_histoire_cache.json")
+    val cacheFile = File(context.filesDir, "saint_histoire_cache_v2.json")
     val todayStr = LocalDate.now().toString()
     runCatching {
         if (cacheFile.exists()) {
@@ -2237,8 +2238,10 @@ private suspend fun fetchSaintHistoire(context: Context, nameDay: String): Strin
         }.getOrDefault("")
         val flat = extract.replace("\n", " ").replace(Regex("\\s+"), " ").trim()
         // Écarter pages d'homonymie et résumés sans rapport avec un saint
-        if (flat.length < 40 || flat.contains("peut désigner") || flat.contains("peut faire référence")) continue
         val lower = flat.lowercase(Locale.FRANCE)
+        if (flat.length < 40 || lower.contains("peut désigner") || lower.contains("peut faire référence") ||
+            lower.contains("désigne de nombreux") || lower.contains("désigne plusieurs") ||
+            lower.contains("désigne notamment") || lower.contains("homonymie")) continue
         if (!lower.contains("saint") && !lower.contains("sainte") && !lower.contains("martyr") && !lower.contains("évêque") && !lower.contains("abbé") && !lower.contains("religie")) continue
         // 2 à 3 phrases maximum
         val sentences = flat.split(Regex("(?<=[.!?])\\s+")).filter { it.isNotBlank() }
@@ -2293,7 +2296,7 @@ private fun parseCampusSeances(rawRootJson: JSONObject?): List<CampusSeance> {
             } else if (weekSeances.isEmpty()) {
                 Text("Aucune séance Campus cette semaine — exporte tes séances de la semaine vers Garmin puis lance une synchro", style = MaterialTheme.typography.bodySmall, fontFamily = bodyFontFamily, color = palette.textSecondary)
             } else {
-                for (offset in 0..6) {
+                for (offset in 0..4) {
                     val day = monday.plusDays(offset.toLong())
                     val daySeances = weekSeances.filter { it.date == day }
                     val done = activities.any { disciplineGroupKey(it.eventType, it.title) == "course" && (parseFlexibleDateWithFrenchMonths(it.date, day.year) == day || isTodayDateLabel(it.date, day)) }
