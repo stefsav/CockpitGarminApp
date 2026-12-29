@@ -205,6 +205,7 @@ private const val ATHLETE_GENDER_CODE = "H"
 enum class CockpitPage(val menuLabel: String) {
     SANTE("Santé & Biométrie"),
     REPAS("Repas & Favoris"),
+    HYDRATATION("Hydratation"),
     RESERVE("Micronutrition"),
     JEUNE("Jeûne intermittent"),
     CALENDRIER_JEUNE("Calendrier jeûnes"),
@@ -221,6 +222,7 @@ enum class CockpitPage(val menuLabel: String) {
 private fun pageEmoji(page: CockpitPage): String = when (page) {
     CockpitPage.FETE_METEO -> "🎉"
     CockpitPage.REPAS -> "🍽️"
+    CockpitPage.HYDRATATION -> "💧"
     CockpitPage.JEUNE -> "⏳"
     CockpitPage.CALENDRIER_JEUNE -> "📅"
     CockpitPage.KM_ANNUELS -> "📊"
@@ -1023,9 +1025,6 @@ private fun MealsCockpitPage(
     val totalBudgetKcal = max(1400, baseTargetKcal + max(0, activeBurnedKcal))
 
     var loggedByMeal by remember(initialLoggedByMeal, todayIso) { mutableStateOf(initialLoggedByMeal) }
-    var waterMl by rememberSaveable { mutableIntStateOf(0) }
-    var showWaterDialog by remember { mutableStateOf(false) }
-    var customWaterInput by remember { mutableStateOf("") }
     var statusMessage by remember { mutableStateOf<String?>(null) }
     var isSaving by remember { mutableStateOf(false) }
 
@@ -1186,48 +1185,7 @@ fun mealMicroTotals(rows: List<MealDraftRowUi>): Map<String, Double> {
             }
         }
 
-        StyledSurfaceCard(modifier = Modifier.fillMaxWidth(), border = BorderStroke(1.5.dp, palette.borderColor), solidColor = palette.subCardBg, gradient = palette.subCardGradient) {
-            Row(modifier = Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Column {
-                    Text("Suivi de l'eau", fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = palette.textPrimary)
-                    Text("$waterMl / 2500 ml", style = MaterialTheme.typography.bodySmall, fontFamily = bodyFontFamily, color = palette.accentBlue)
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = { playClick(); waterMl += 250 }, shape = RoundedCornerShape(50), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFBBF24), contentColor = Color(0xFF141414))) { Text("+250") }
-                    Button(onClick = { playClick(); waterMl += 500 }, shape = RoundedCornerShape(50), colors = ButtonDefaults.buttonColors(containerColor = palette.accentBlue, contentColor = Color.White)) { Text("+500") }
-                    OutlinedButton(onClick = { playClick(); customWaterInput = ""; showWaterDialog = true },shape = RoundedCornerShape(50)) { Text("+", fontWeight = FontWeight.Bold, color = palette.textPrimary) }
-
-                }
-            }
-        }
     }
-        if (showWaterDialog) {
-        AlertDialog(
-            onDismissRequest = { showWaterDialog = false },
-            title = { Text("Ajouter de l'eau (ml)", fontFamily = bodyFontFamily) },
-            text = {
-                OutlinedTextField(
-                    value = customWaterInput,
-                    onValueChange = { customWaterInput = it.filter { ch -> ch.isDigit() } },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = bodyFontFamily), label = { Text("Quantité en ml (ex. 330)", fontFamily = bodyFontFamily) },
-                    modifier = Modifier.fillMaxWidth()
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    val add = customWaterInput.toIntOrNull() ?: 0
-                    if (add > 0) waterMl += add
-                    showWaterDialog = false
-                }) { Text("Ajouter") }
-            },
-            dismissButton = {
-                TextButton(onClick = { showWaterDialog = false }) { Text("Annuler") }
-            }
-        )
-    }
-
     if (showEditor) {
         val draftTotals = mealTotals(draftRows)
         val draftMicros = remember(draftRows, refMicro) {
@@ -1394,6 +1352,99 @@ private fun CockpitMacroBar(label: String, current: Double, target: Double, colo
         Text(label, style = MaterialTheme.typography.labelSmall, fontFamily = bodyFontFamily, color = Color(0xFFE7D8C1))
         LinearProgressIndicator(progress = { ratio }, color = color, trackColor = Color.White.copy(alpha = 0.2f), modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(50)))
         Text("${current.roundToInt()} / ${target.roundToInt()} g", style = MaterialTheme.typography.labelSmall, fontFamily = bodyFontFamily, color = Color(0xFFFFFBF2))
+    }
+}
+
+private fun parseHydrationForDate(root: JSONObject?, dateIso: String): Map<String, Int> {
+    val arr = root?.optJSONArray("Hydratation_Log") ?: root?.optJSONArray("hydratationLog") ?: return emptyMap()
+    val totals = mutableMapOf<String, Int>()
+    for (i in 0 until arr.length()) {
+        val obj = arr.optJSONObject(i) ?: continue
+        val date = obj.optString("Date", obj.optString("date")).trim()
+        if (!date.startsWith(dateIso)) continue
+        val type = obj.optString("Type", obj.optString("type")).trim().ifBlank { "Eau" }
+        val ml = obj.optDoubleFlexible("Ml", "ml").roundToInt()
+        if (ml > 0) totals[type] = (totals[type] ?: 0) + ml
+    }
+    return totals
+}
+
+@Composable private fun HydrationPage(endpointUrl: String, todayIso: String, initialTotals: Map<String, Int>, activeBurnedKcal: Int, palette: CockpitPalette, titleFontFamily: FontFamily, bodyFontFamily: FontFamily, playClick: () -> Unit, onSaved: () -> Unit = {}) {
+    val scope = rememberCoroutineScope()
+    var localAdds by remember(todayIso) { mutableStateOf<Map<String, Int>>(emptyMap()) }
+    var feedback by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
+    val types = listOf(
+        Triple("Eau", "💧 Eau", listOf(250, 500, 800, 1000)),
+        Triple("Café", "☕ Café", listOf(160, 180)),
+        Triple("Infusion", "🍵 Infusion", listOf(250))
+    )
+    val typeColors = mapOf("Eau" to palette.accentBlue, "Café" to Color(0xFF92400E), "Infusion" to palette.accentGreen)
+    fun totalFor(type: String) = (initialTotals[type] ?: 0) + (localAdds[type] ?: 0)
+    val totalMl = types.sumOf { totalFor(it.first) }
+    val baseMl = 2500
+    val activityBonusMl = max(0, activeBurnedKcal).coerceAtMost(1500)
+    val goalMl = baseMl + activityBonusMl
+    val remainingMl = max(0, goalMl - totalMl)
+    val pct = if (goalMl > 0) (totalMl * 100 / goalMl) else 0
+
+    fun addDrink(type: String, ml: Int) {
+        if (ml <= 0) return
+        playClick()
+        localAdds = localAdds + (type to ((localAdds[type] ?: 0) + ml))
+        scope.launch {
+            val now = java.time.LocalTime.now()
+            val payload = JSONObject()
+                .put("action", "hydratation_add")
+                .put("Date", todayIso)
+                .put("Heure", String.format(Locale.ROOT, "%02d:%02d", now.hour, now.minute))
+                .put("Type", type)
+                .put("Ml", ml)
+            val res = postActionJson(endpointUrl, payload)
+            feedback = if (res.first) true to "$type +$ml ml enregistré" else false to "Envoi impossible : ${res.second}"
+            if (res.first) onSaved()
+        }
+    }
+
+    Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        StyledSurfaceCard(modifier = Modifier.fillMaxWidth(), border = BorderStroke(1.5.dp, palette.borderColor), solidColor = palette.cardBg, gradient = palette.cardGradient) {
+            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                SectionBadgePill("HYDRATATION • $todayIso", palette.accentBlue, titleFontFamily)
+                Text("$totalMl / $goalMl ml", style = MaterialTheme.typography.headlineMedium, fontFamily = titleFontFamily, fontWeight = FontWeight.ExtraBold, color = palette.textPrimary)
+                Text("Base $baseMl ml + activité $activityBonusMl ml ($activeBurnedKcal kcal actives, 1 ml/kcal, max +1500)", style = MaterialTheme.typography.bodySmall, fontFamily = bodyFontFamily, color = palette.textSecondary)
+                Box(modifier = Modifier.fillMaxWidth().height(28.dp).clip(RoundedCornerShape(50)).background(palette.deepSubCardBg)) {
+                    Row(modifier = Modifier.fillMaxSize()) {
+                        types.forEach { (type, _, _) ->
+                            val frac = if (goalMl > 0) (totalFor(type).toFloat() / goalMl).coerceIn(0f, 1f) else 0f
+                            if (frac > 0f) Box(modifier = Modifier.fillMaxHeight().fillMaxWidth(frac).background(typeColors[type] ?: palette.accentBlue))
+                        }
+                    }
+                }
+                Text(if (remainingMl > 0) "$pct% • encore $remainingMl ml" else "$pct% • objectif atteint 🎉", fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = if (remainingMl > 0) palette.accentBlue else palette.accentGreen)
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    types.forEach { (type, label, _) ->
+                        Text("$label : ${totalFor(type)} ml", style = MaterialTheme.typography.bodySmall, fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = typeColors[type] ?: palette.textPrimary)
+                    }
+                }
+            }
+        }
+        types.forEach { (type, label, amounts) ->
+            var manualInput by remember(type) { mutableStateOf("") }
+            StyledSurfaceCard(modifier = Modifier.fillMaxWidth(), border = BorderStroke(1.5.dp, palette.borderColor), solidColor = palette.subCardBg, gradient = palette.subCardGradient) {
+                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(label, fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = palette.textPrimary)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        amounts.forEach { ml ->
+                            Button(onClick = { addDrink(type, ml) }, shape = RoundedCornerShape(50), colors = ButtonDefaults.buttonColors(containerColor = typeColors[type] ?: palette.accentBlue, contentColor = Color.White), modifier = Modifier.weight(1f)) { Text("+$ml", fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold) }
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                        OutlinedTextField(value = manualInput, onValueChange = { manualInput = it.filter { ch -> ch.isDigit() } }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = bodyFontFamily), label = { Text("Quantité libre (ml)", fontFamily = bodyFontFamily) }, modifier = Modifier.weight(1f))
+                        Button(enabled = (manualInput.toIntOrNull() ?: 0) > 0, onClick = { addDrink(type, manualInput.toIntOrNull() ?: 0); manualInput = "" }, shape = RoundedCornerShape(50), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFBBF24), contentColor = Color(0xFF141414))) { Text("Ajouter", fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold) }
+                    }
+                }
+            }
+        }
+        feedback?.let { (ok, msg) -> Text(msg, style = MaterialTheme.typography.bodySmall, fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = if (ok) palette.accentGreen else palette.accentRed) }
     }
 }
 
@@ -1880,6 +1931,7 @@ fun CockpitScreen(viewModel: CockpitViewModel, endpointUrl: String, autoRefreshM
     val refMicroCatalog = remember(rawRootJson) { parseRefMicroCatalog(rawRootJson) }
     val mealTemplates = remember(rawRootJson) { parseRepasTypesFromRoot(rawRootJson) }
     val loggedMealsToday = remember(rawRootJson, todayIso) { parseRepasLogForDate(rawRootJson, todayIso) }
+    val hydrationToday = remember(rawRootJson, todayIso) { parseHydrationForDate(rawRootJson, todayIso) }
         val activeBurnedToday = remember(health, activities, todayIso) {
         val today = LocalDate.now()
         val fromHealthActive = if (
@@ -1966,6 +2018,7 @@ fun CockpitScreen(viewModel: CockpitViewModel, endpointUrl: String, autoRefreshM
                         playClick = playClick,
                         onSaved = { if (endpointUrl.isNotBlank()) viewModel.refresh(endpointUrl) }
                     )
+                    CockpitPage.HYDRATATION -> HydrationPage(endpointUrl, todayIso, hydrationToday, activeBurnedToday, palette, titleFontFamily, bodyFontFamily, playClick) { if (endpointUrl.isNotBlank()) viewModel.refresh(endpointUrl) }
                     CockpitPage.JEUNE -> IntermittentFastingPage(palette, titleFontFamily, bodyFontFamily, playClick, { currentPageName = CockpitPage.CALENDRIER_JEUNE.name }, Modifier.fillMaxWidth())
                     CockpitPage.CALENDRIER_JEUNE -> FastingCalendarPage(fastingMonth, fastingMonthRecords, palette, titleFontFamily, bodyFontFamily, { fastingMonth = fastingMonth.minusMonths(1) }, { fastingMonth = fastingMonth.plusMonths(1) }, { day -> editingFastingDay = day; fastingHoursInput = fastingMonthRecords.firstOrNull { it.dayOfMonth == day }?.hours?.let { String.format(Locale.ROOT, "%.1f", it) } ?: "" }, { currentPageName = CockpitPage.JEUNE.name }, Modifier.fillMaxWidth())
                     CockpitPage.KM_ANNUELS -> AnnualVolumeStatsPage(currentYear, runMonthlyKm, bikeMonthlyKm, hikeMonthlyKm, palette, titleFontFamily, bodyFontFamily, { currentPageName = CockpitPage.FETE_METEO.name }, activities.size, Modifier.fillMaxWidth())
