@@ -2204,7 +2204,7 @@ fun CockpitScreen(viewModel: CockpitViewModel, endpointUrl: String, autoRefreshM
         }
     }
 }
-@Composable private fun HealthHorizontalStrip(health: HealthSnapshot, activities: List<ActivityItem>, rawRootJson: JSONObject?, refMicroCatalog: Map<String, RefMicroFood>, palette: CockpitPalette, titleFontFamily: FontFamily, bodyFontFamily: FontFamily, modifier: Modifier = Modifier) {
+@Composable private fun HealthHorizontalStrip(health: HealthSnapshot, activities: List<ActivityItem>, rawRootJson: JSONObject?, refMicroCatalog: Map<String, RefMicroCatalogEntry>, palette: CockpitPalette, titleFontFamily: FontFamily, bodyFontFamily: FontFamily, modifier: Modifier = Modifier) {
     val context = LocalContext.current; val fastingState = remember(context) { loadFastingState(context) }; val todayFastingLabel = remember(fastingState) { computeTodayFastingSummary(fastingState, System.currentTimeMillis()) }; val todayShortDate = remember { val now = LocalDate.now(); String.format(Locale.FRANCE, "%02d/%02d", now.dayOfMonth, now.monthValue) }
         val todayIso = remember { LocalDate.now().toString() }
     val todayMeals = remember(rawRootJson, refMicroCatalog) { parseMealMonthTotals(rawRootJson, refMicroCatalog)[todayIso] }
