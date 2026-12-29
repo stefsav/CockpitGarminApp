@@ -206,6 +206,7 @@ enum class CockpitPage(val menuLabel: String) {
     FETE_METEO("Fête, Objectif & Météo"),
     SANTE("Santé & Biométrie"),
     REPAS("Repas & Favoris"),
+    CALENDRIER_REPAS("Calendrier repas"),
     HYDRATATION("Hydratation"),
     RESERVE("Micronutrition"),
     JEUNE("Jeûne intermittent"),
@@ -222,6 +223,7 @@ enum class CockpitPage(val menuLabel: String) {
 private fun pageEmoji(page: CockpitPage): String = when (page) {
     CockpitPage.FETE_METEO -> "🎉"
     CockpitPage.REPAS -> "🍽️"
+    CockpitPage.CALENDRIER_REPAS -> "📆"
     CockpitPage.HYDRATATION -> "💧"
     CockpitPage.JEUNE -> "⏳"
     CockpitPage.CALENDRIER_JEUNE -> "📅"
@@ -1027,6 +1029,11 @@ private fun MealsCockpitPage(
     onSaved: () -> Unit
 ) {
     val scope = rememberCoroutineScope()
+    val mealContext = LocalContext.current
+    var localFavorites by remember { mutableStateOf(loadLocalMealFavorites(mealContext)) }
+    val allFavorites = remember(templates, localFavorites) {
+        (localFavorites + templates.filter { tpl -> localFavorites.none { it.name.equals(tpl.name, ignoreCase = true) } })
+    }
     val todayIso = remember { LocalDate.now().toString() }
     var goalMode by rememberSaveable { mutableStateOf("Maintien") }
     val goalDeltaKcal = when (goalMode) {
@@ -1095,6 +1102,7 @@ fun mealMicroTotals(rows: List<MealDraftRowUi>): Map<String, Double> {
     var templateNameInput by remember { mutableStateOf("") }
     var draftRows by remember { mutableStateOf<List<MealDraftRowUi>>(emptyList()) }
     var searchFilter by remember { mutableStateOf("") }
+    var favoriteSearch by remember { mutableStateOf("") }
 
     fun openEditor(meal: String, forceEmpty: Boolean = false) {
         activeMeal = meal
@@ -1224,10 +1232,24 @@ fun mealMicroTotals(rows: List<MealDraftRowUi>): Map<String, Double> {
     )
 }
 
-                if (templates.isNotEmpty()) {
-                    Text("Favoris (Repas_Types)", style = MaterialTheme.typography.labelLarge, fontFamily = bodyFontFamily, color = palette.textPrimary)
+                if (allFavorites.isNotEmpty()) {
+                    Text("Favoris — touche pour injecter, quantités modifiables ensuite", style = MaterialTheme.typography.labelLarge, fontFamily = bodyFontFamily, color = palette.textPrimary)
+                    OutlinedTextField(
+                        value = favoriteSearch,
+                        onValueChange = { favoriteSearch = it },
+                        singleLine = true,
+                        textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = bodyFontFamily),
+                        label = { Text("Rechercher un repas enregistré", fontFamily = bodyFontFamily) },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    val favQuery = slugifyKey(favoriteSearch)
+                    val favMatches = allFavorites.filter { tpl ->
+                        favQuery.isBlank() || slugifyKey(tpl.name).contains(favQuery) ||
+                            tpl.items.any { slugifyKey(it.cle).contains(favQuery) }
+                    }
+                    if (favMatches.isEmpty()) Text("Aucun repas enregistré ne correspond", style = MaterialTheme.typography.bodySmall, fontFamily = bodyFontFamily, color = palette.textMuted)
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(templates) { tpl ->
+                        items(favMatches) { tpl ->
                             FilterChip(
                                 selected = templateNameInput.equals(tpl.name, ignoreCase = true),
                                 onClick = {
@@ -1315,11 +1337,13 @@ if (refMatches.isEmpty()) {
                                 .put("meal", activeMeal)
                                 .put("replaceExisting", true)
                                 .put("items", itemsArr)
+                            saveLocalMealFavorite(mealContext, name, activeMeal, draftRows)
+                            localFavorites = loadLocalMealFavorites(mealContext)
                             isSaving = true
                             scope.launch {
                                 val (ok, msg) = postActionJson(endpointUrl, payload)
                                 isSaving = false
-                                statusMessage = if (ok) "Favori « $name » mis à jour" else "Erreur : $msg"
+                                statusMessage = if (ok) "Favori « $name » enregistré" else "Favori « $name » enregistré sur le téléphone (Sheet : $msg)"
                                 showEditor = false
                                 if (ok) onSaved()
                             }
@@ -2068,6 +2092,7 @@ fun CockpitScreen(viewModel: CockpitViewModel, endpointUrl: String, autoRefreshM
                         playClick = playClick,
                         onSaved = { if (endpointUrl.isNotBlank()) viewModel.refresh(endpointUrl) }
                     )
+                    CockpitPage.CALENDRIER_REPAS -> MealCalendarPage(rawRootJson, refMicroCatalog, activities, athleteWeightKg, palette, titleFontFamily, bodyFontFamily, Modifier.fillMaxWidth())
                     CockpitPage.HYDRATATION -> HydrationPage(endpointUrl, todayIso, hydrationToday, activeBurnedToday, palette, titleFontFamily, bodyFontFamily, playClick) { if (endpointUrl.isNotBlank()) viewModel.refresh(endpointUrl) }
                     CockpitPage.JEUNE -> IntermittentFastingPage(palette, titleFontFamily, bodyFontFamily, playClick, { currentPageName = CockpitPage.CALENDRIER_JEUNE.name }, Modifier.fillMaxWidth())
                     CockpitPage.CALENDRIER_JEUNE -> FastingCalendarPage(fastingMonth, fastingMonthRecords, palette, titleFontFamily, bodyFontFamily, { fastingMonth = fastingMonth.minusMonths(1) }, { fastingMonth = fastingMonth.plusMonths(1) }, { day -> editingFastingDay = day; fastingHoursInput = fastingMonthRecords.firstOrNull { it.dayOfMonth == day }?.hours?.let { String.format(Locale.ROOT, "%.1f", it) } ?: "" }, { currentPageName = CockpitPage.JEUNE.name }, Modifier.fillMaxWidth())
@@ -2354,4 +2379,149 @@ private fun MuscleMapCard(root: JSONObject?, palette: CockpitPalette, titleFontF
             }
         }
     }
+}
+
+private data class MealDayTotals(val kcal: Double, val carbs: Double, val protein: Double, val fat: Double, val repas: Map<String, QuadMacros>)
+
+private fun parseMealMonthTotals(root: JSONObject?, refMicro: Map<String, RefMicroCatalogEntry>): Map<LocalDate, MealDayTotals> {
+    val arr = root?.optJSONArray("repasLog") ?: root?.optJSONArray("Repas_Log") ?: return emptyMap()
+    val byDay = mutableMapOf<LocalDate, MutableMap<String, QuadMacros>>()
+    for (i in 0 until arr.length()) {
+        val obj = arr.optJSONObject(i) ?: continue
+        val date = parseFlexibleLocalDate(obj.optString("Date", obj.optString("date"))) ?: continue
+        val repas = obj.optString("Repas", obj.optString("repas", "Déjeuner")).trim().ifBlank { "Déjeuner" }
+        val cle = obj.optString("Cle", obj.optString("cle")).trim().lowercase(Locale.FRANCE)
+        val g = obj.optDoubleFlexible("Grammes", "grammes")
+        if (cle.isEmpty() || g <= 0.0) continue
+        val ref = refMicro[cle] ?: refMicro[slugifyKey(cle)] ?: continue
+        val ratio = g / 100.0
+        val meals = byDay.getOrPut(date) { mutableMapOf() }
+        val cur = meals[repas] ?: QuadMacros(0.0, 0.0, 0.0, 0.0)
+        meals[repas] = QuadMacros(cur.kcal + ref.kcal100 * ratio, cur.carbs + ref.carbs100 * ratio, cur.protein + ref.protein100 * ratio, cur.fat + ref.fat100 * ratio)
+    }
+    return byDay.mapValues { (_, meals) ->
+        MealDayTotals(meals.values.sumOf { it.kcal }, meals.values.sumOf { it.carbs }, meals.values.sumOf { it.protein }, meals.values.sumOf { it.fat }, meals)
+    }
+}
+
+@Composable
+private fun MealCalendarPage(root: JSONObject?, refMicro: Map<String, RefMicroCatalogEntry>, activities: List<ActivityItem>, weightKg: Double, palette: CockpitPalette, titleFontFamily: FontFamily, bodyFontFamily: FontFamily, modifier: Modifier = Modifier) {
+    var month by remember { mutableStateOf(YearMonth.now()) }
+    var selected by remember { mutableStateOf(LocalDate.now()) }
+    val totals = remember(root, refMicro) { parseMealMonthTotals(root, refMicro) }
+    val activeByDay = remember(activities) {
+        val map = mutableMapOf<LocalDate, Int>()
+        activities.forEach { act ->
+            val date = parseFlexibleDateWithFrenchMonths(act.date, LocalDate.now().year) ?: parseFlexibleLocalDate(act.date)
+            val kcal = parseNumberFrench(act.caloriesKcal)?.roundToInt() ?: 0
+            if (date != null && kcal > 0) map[date] = (map[date] ?: 0) + kcal
+        }
+        map
+    }
+    fun budgetFor(date: LocalDate): Int = GARMIN_BASE_CALORIES_KCAL + (activeByDay[date] ?: 0)
+    val first = month.atDay(1)
+    val leadBlanks = first.dayOfWeek.value - 1
+    val daysInMonth = month.lengthOfMonth()
+    val monthDays = totals.filterKeys { YearMonth.from(it) == month }
+    val respected = monthDays.count { (date, t) -> t.kcal <= budgetFor(date) }
+    StyledSurfaceCard(modifier = modifier, border = BorderStroke(1.5.dp, palette.borderColor), solidColor = palette.cardBg, gradient = palette.cardGradient) {
+        Column(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Text("‹", style = MaterialTheme.typography.titleLarge, fontFamily = titleFontFamily, color = palette.textPrimary, modifier = Modifier.clickable { month = month.minusMonths(1) }.padding(horizontal = 10.dp))
+                Text(month.month.getDisplayName(TextStyle.FULL, Locale.FRANCE).replaceFirstChar { it.uppercase(Locale.FRANCE) } + " " + month.year, style = MaterialTheme.typography.titleMedium, fontFamily = titleFontFamily, fontWeight = FontWeight.Bold, color = palette.textPrimary)
+                Text("›", style = MaterialTheme.typography.titleLarge, fontFamily = titleFontFamily, color = palette.textPrimary, modifier = Modifier.clickable { month = month.plusMonths(1) }.padding(horizontal = 10.dp))
+            }
+            Text("Jours respectés : $respected / ${monthDays.size} jours saisis", style = MaterialTheme.typography.bodySmall, fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = palette.accentGreen)
+            Row(modifier = Modifier.fillMaxWidth()) {
+                listOf("L", "M", "M", "J", "V", "S", "D").forEach { Text(it, modifier = Modifier.weight(1f), style = MaterialTheme.typography.labelSmall, fontFamily = bodyFontFamily, color = palette.textMuted, textAlign = androidx.compose.ui.text.style.TextAlign.Center) }
+            }
+            val cells = leadBlanks + daysInMonth
+            val rows = (cells + 6) / 7
+            for (r in 0 until rows) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    for (c in 0 until 7) {
+                        val idx = r * 7 + c
+                        val dayNum = idx - leadBlanks + 1
+                        if (dayNum < 1 || dayNum > daysInMonth) {
+                            Spacer(modifier = Modifier.weight(1f).aspectRatio(0.8f))
+                        } else {
+                            val date = month.atDay(dayNum)
+                            val t = totals[date]
+                            val bg = when {
+                                t == null -> palette.deepSubCardBg
+                                t.kcal <= budgetFor(date) -> Color(0xFF14532D)
+                                else -> Color(0xFF7F1D1D)
+                            }
+                            Column(
+                                modifier = Modifier.weight(1f).aspectRatio(0.8f).clip(RoundedCornerShape(8.dp)).background(bg)
+                                    .then(if (date == LocalDate.now()) Modifier.background(Color.Transparent) else Modifier)
+                                    .clickable { selected = date }.padding(2.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center
+                            ) {
+                                Text("$dayNum", style = MaterialTheme.typography.labelMedium, fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = palette.textPrimary)
+                                if (t != null) Text("${t.kcal.roundToInt()}", fontSize = 9.sp, fontFamily = bodyFontFamily, color = palette.textSecondary)
+                            }
+                        }
+                    }
+                }
+            }
+            val sel = totals[selected]
+            HorizontalDivider(color = palette.dividerColor)
+            Text(selected.format(DateTimeFormatter.ofPattern("EEEE d MMMM yyyy", Locale.FRANCE)).replaceFirstChar { it.uppercase(Locale.FRANCE) }, style = MaterialTheme.typography.bodyMedium, fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = palette.textPrimary)
+            if (sel == null) {
+                Text("Aucun repas saisi ce jour-là", style = MaterialTheme.typography.bodySmall, fontFamily = bodyFontFamily, color = palette.textMuted)
+            } else {
+                val budget = budgetFor(selected)
+                Text("${sel.kcal.roundToInt()} / $budget kcal" + if (sel.kcal <= budget) "  ✓ respecté" else "  ✗ dépassé de ${(sel.kcal - budget).roundToInt()} kcal", style = MaterialTheme.typography.bodyMedium, fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = if (sel.kcal <= budget) palette.accentGreen else palette.accentRed)
+                Text("Glucides ${sel.carbs.roundToInt()} g • Protéines ${sel.protein.roundToInt()} / ${(weightKg * 2).roundToInt()} g • Lipides ${sel.fat.roundToInt()} / ${weightKg.roundToInt()} g", style = MaterialTheme.typography.bodySmall, fontFamily = bodyFontFamily, color = palette.textSecondary)
+                sel.repas.entries.sortedBy { it.key }.forEach { (meal, mt) ->
+                    Text("$meal : ${mt.kcal.roundToInt()} kcal (G ${mt.carbs.roundToInt()} • P ${mt.protein.roundToInt()} • L ${mt.fat.roundToInt()})", style = MaterialTheme.typography.bodySmall, fontFamily = bodyFontFamily, color = palette.textSecondary)
+                }
+            }
+            Text("Budget du jour = base $GARMIN_BASE_CALORIES_KCAL kcal + calories actives des activités synchronisées ce jour-là.", style = MaterialTheme.typography.labelSmall, fontFamily = bodyFontFamily, color = palette.textMuted)
+        }
+    }
+}
+
+private fun loadLocalMealFavorites(context: Context): List<MealTemplateUi> {
+    val prefs = context.getSharedPreferences("cockpit_meal_favorites", Context.MODE_PRIVATE)
+    val raw = prefs.getString("favorites_json", "[]") ?: "[]"
+    return runCatching {
+        val arr = JSONArray(raw)
+        buildList {
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val name = obj.optString("name").trim()
+                val repas = obj.optString("repas").trim()
+                val itemsArr = obj.optJSONArray("items") ?: continue
+                val items = buildList {
+                    for (j in 0 until itemsArr.length()) {
+                        val it = itemsArr.optJSONObject(j) ?: continue
+                        val cle = it.optString("cle").trim()
+                        val g = it.optDouble("grammes", 0.0)
+                        if (cle.isNotEmpty() && g > 0.0) add(MealTemplateItemUi(cle, g, repas))
+                    }
+                }
+                if (name.isNotEmpty() && items.isNotEmpty()) add(MealTemplateUi(name, repas, items))
+            }
+        }
+    }.getOrDefault(emptyList())
+}
+
+private fun saveLocalMealFavorite(context: Context, name: String, repas: String, rows: List<MealDraftRowUi>) {
+    val items = rows.mapNotNull { r ->
+        val cle = r.cle.trim().lowercase(Locale.FRANCE)
+        val g = r.grammesText.replace(",", ".").toDoubleOrNull() ?: 0.0
+        if (cle.isEmpty() || g <= 0.0) null else JSONObject().put("cle", cle).put("grammes", g)
+    }
+    if (items.isEmpty()) return
+    val existing = loadLocalMealFavorites(context).filterNot { it.name.equals(name, ignoreCase = true) }
+    val arr = JSONArray()
+    existing.forEach { tpl ->
+        arr.put(JSONObject().put("name", tpl.name).put("repas", tpl.repas).put("items", JSONArray().apply {
+            tpl.items.forEach { put(JSONObject().put("cle", it.cle).put("grammes", it.grammes)) }
+        }))
+    }
+    arr.put(JSONObject().put("name", name).put("repas", repas).put("items", JSONArray(items)))
+    context.getSharedPreferences("cockpit_meal_favorites", Context.MODE_PRIVATE).edit().putString("favorites_json", arr.toString()).apply()
 }
