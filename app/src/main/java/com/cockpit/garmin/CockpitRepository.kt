@@ -970,10 +970,12 @@ class CockpitRepository(private val context: Context) {
         fun makeTotal(label: String, subLabel: String, list: List<ActivityItem>): PeriodTotal {
             return if (isDistanceSport) {
                 val km = list.sumOf { it.distanceKm.parseDoubleFrench() ?: 0.0 }
+                val denivele = list.sumOf { it.elevationGainM.parseDoubleFrench() ?: 0.0 }
                 PeriodTotal(
                     label = label,
                     subLabel = subLabel,
-                    primaryValue = String.format(Locale.FRANCE, "%.1f km", km)
+                    primaryValue = String.format(Locale.FRANCE, "%.1f km", km),
+                    secondaryValue = if (denivele > 0.0) String.format(Locale.FRANCE, "D+ %.0f m", denivele) else ""
                 )
             } else {
                 val tonnage = list.sumOf { it.tonnageKg.parseDoubleFrench() ?: 0.0 }
