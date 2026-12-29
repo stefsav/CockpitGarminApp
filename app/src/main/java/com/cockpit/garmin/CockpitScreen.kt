@@ -893,15 +893,18 @@ private fun computeMoonPhaseForDate(date: LocalDate = LocalDate.now()): MoonPhas
 private fun agendaWeatherCacheFile(context: Context): File = File(context.filesDir, "agenda_weather_cache.json")
 private fun saveAgendaAndWeatherCache(context: Context, agenda: AgendaContext, weatherLeft: WeatherLocationBlock, weatherRight: WeatherLocationBlock) = runCatching {
     val existing = runCatching { val f = agendaWeatherCacheFile(context); if (f.exists()) JSONObject(f.readText()) else JSONObject() }.getOrDefault(JSONObject())
-    if (agenda.nameDay.isNotBlank() || agenda.goals.isNotEmpty()) {
-        existing.put("agenda", JSONObject().apply {
-            put("dateLabel", agenda.dateLabel); put("nameDay", agenda.nameDay); put("schoolHolidays", agenda.schoolHolidays)
-            put("goals", JSONArray().apply { agenda.goals.forEach { put(JSONObject().put("title", it.title).put("countdown", it.countdown).put("dateTime", it.dateTime).put("location", it.location).put("description", it.description)) } })
-        })
-    }
+    // Fusion champ par champ : un payload relu du cache (fête/météo vides,
+    // enrichissement externe non refait) ne doit jamais écraser les valeurs
+    // déjà mémorisées. On ne remplace que par du non-vide.
+    val ag = existing.optJSONObject("agenda") ?: JSONObject()
+    if (agenda.dateLabel.isNotBlank()) ag.put("dateLabel", agenda.dateLabel)
+    if (agenda.nameDay.isNotBlank()) ag.put("nameDay", agenda.nameDay)
+    if (agenda.schoolHolidays.isNotBlank()) ag.put("schoolHolidays", agenda.schoolHolidays)
+    if (agenda.goals.isNotEmpty()) ag.put("goals", JSONArray().apply { agenda.goals.forEach { put(JSONObject().put("title", it.title).put("countdown", it.countdown).put("dateTime", it.dateTime).put("location", it.location).put("description", it.description)) } })
+    existing.put("agenda", ag)
     fun enc(b: WeatherLocationBlock) = JSONObject().put("city", b.city).put("slots", JSONArray().apply { b.slots.forEach { put(JSONObject().put("hour", it.hour).put("condition", it.condition).put("tempC", it.tempC).put("rainPct", it.rainPct)) } })
-    if (weatherLeft.city.isNotBlank() || weatherLeft.slots.isNotEmpty()) existing.put("weatherLeft", enc(weatherLeft))
-    if (weatherRight.city.isNotBlank() || weatherRight.slots.isNotEmpty()) existing.put("weatherRight", enc(weatherRight))
+    if (weatherLeft.slots.isNotEmpty()) existing.put("weatherLeft", enc(weatherLeft))
+    if (weatherRight.slots.isNotEmpty()) existing.put("weatherRight", enc(weatherRight))
     agendaWeatherCacheFile(context).writeText(existing.toString())
 }
 private fun loadAgendaAndWeatherCache(context: Context): CachedAgendaWeather {
@@ -1926,7 +1929,12 @@ fun CockpitScreen(viewModel: CockpitViewModel, endpointUrl: String, autoRefreshM
         val lastSyncDate = prefs.getString("last_network_sync_date", "") ?: ""
         val weatherDue = nowMs - lastSyncMs >= 2 * 60 * 60 * 1000L
         val fetesDue = lastSyncDate != todayStr
-        if (!force && !weatherDue && !fetesDue) return
+        // Cache fête/météo vide (premier lancement, cache effacé) : synchro
+        // immédiate malgré l'espacement, sinon "En attente" pendant 2 h.
+        val cacheVide = (cachedAgendaWeather.agenda.nameDay.isBlank() ||
+            cachedAgendaWeather.weatherLeft.slots.isEmpty()) &&
+            nowMs - lastSyncMs >= 10 * 60 * 1000L
+        if (!force && !weatherDue && !fetesDue && !cacheVide) return
         prefs.edit().putLong("last_network_sync_ms", nowMs).putString("last_network_sync_date", todayStr).apply()
         if (endpointUrl.isNotBlank()) viewModel.refresh(endpointUrl)
         coroutineScope.launch { refreshWeekly(); refreshTraces() }
