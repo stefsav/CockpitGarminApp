@@ -1401,7 +1401,8 @@ private fun parseHydrationForDate(root: JSONObject?, dateIso: String): Map<Strin
                 .put("Ml", ml)
             val res = postActionJson(endpointUrl, payload)
             feedback = if (res.first) true to "$type +$ml ml enregistré" else false to "Envoi impossible : ${res.second}"
-            if (res.first) onSaved()
+            // Pas de rafraîchissement immédiat : le total local inclut déjà l'ajout,
+            // un rechargement compterait la boisson deux fois. Le Sheet est relu au prochain lancement/rafraîchissement.
         }
     }
 
@@ -1413,10 +1414,12 @@ private fun parseHydrationForDate(root: JSONObject?, dateIso: String): Map<Strin
                 Text("Base $baseMl ml + activité $activityBonusMl ml ($activeBurnedKcal kcal actives, 1 ml/kcal, max +1500)", style = MaterialTheme.typography.bodySmall, fontFamily = bodyFontFamily, color = palette.textSecondary)
                 Box(modifier = Modifier.fillMaxWidth().height(28.dp).clip(RoundedCornerShape(50)).background(palette.deepSubCardBg)) {
                     Row(modifier = Modifier.fillMaxSize()) {
+                        var usedFrac = 0f
                         types.forEach { (type, _, _) ->
-                            val frac = if (goalMl > 0) (totalFor(type).toFloat() / goalMl).coerceIn(0f, 1f) else 0f
-                            if (frac > 0f) Box(modifier = Modifier.fillMaxHeight().fillMaxWidth(frac).background(typeColors[type] ?: palette.accentBlue))
+                            val frac = if (goalMl > 0) (totalFor(type).toFloat() / goalMl).coerceIn(0f, 1f - usedFrac) else 0f
+                            if (frac > 0f) { Box(modifier = Modifier.fillMaxHeight().weight(frac).background(typeColors[type] ?: palette.accentBlue)); usedFrac += frac }
                         }
+                        if (usedFrac < 1f) Spacer(modifier = Modifier.weight(1f - usedFrac))
                     }
                 }
                 Text(if (remainingMl > 0) "$pct% • encore $remainingMl ml" else "$pct% • objectif atteint 🎉", fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = if (remainingMl > 0) palette.accentBlue else palette.accentGreen)
