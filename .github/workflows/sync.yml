@@ -22,7 +22,7 @@ jobs:
           python-version: "3.12"
 
       - name: Installer les dépendances (versions épinglées)
-        run: pip install "garminconnect==0.3.23" "requests==2.32.5"
+        run: pip install "garminconnect==0.3.23"
 
       # Pas de continue-on-error : si Garmin échoue, le workflow passe
       # en échec (visible), au lieu de rester vert en silence.
