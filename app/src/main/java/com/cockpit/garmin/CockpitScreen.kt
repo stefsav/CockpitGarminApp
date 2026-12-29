@@ -171,6 +171,7 @@ import java.io.File
 import java.io.OutputStreamWriter
 import java.net.HttpURLConnection
 import java.net.URL
+import java.net.URLEncoder
 import java.text.Normalizer
 import java.time.DayOfWeek
 import java.time.Instant
@@ -202,18 +203,18 @@ private val ATHLETE_BIRTH_DATE: LocalDate = LocalDate.of(1964, 10, 3)
 private const val ATHLETE_GENDER_CODE = "H"
 
 enum class CockpitPage(val menuLabel: String) {
-    FETE_METEO("Fête, Objectif & Météo"),
+    SANTE("Santé & Biométrie"),
     REPAS("Repas & Favoris"),
+    RESERVE("Micronutrition"),
     JEUNE("Jeûne intermittent"),
     CALENDRIER_JEUNE("Calendrier jeûnes"),
-    KM_ANNUELS("Km annuels (Run/Vélo/Rando)"),
-    SANTE("Santé & Biométrie"),
     COURSE("Course à pied"),
     VELO("Vélo"),
     MUSCU("Musculation"),
     YOGA("Yoga"),
     RANDO("Randonnée"),
-    RESERVE("Micronutrition"),
+    KM_ANNUELS("Km annuels (Run/Vélo/Rando)"),
+    FETE_METEO("Fête, Objectif & Météo"),
     PARAMETRES("Paramètres GitHub")
 }
 
@@ -491,6 +492,81 @@ private suspend fun fetchProductFromOpenFoodFacts(barcode: String): OpenFoodFact
             )
         } catch (e: Exception) {
             OpenFoodFactsLookupResult(found = false, error = e.message ?: "Erreur réseau")
+        }
+    }
+
+private data class OpenFoodFactsNameResult(val code: String, val result: OpenFoodFactsLookupResult)
+
+private suspend fun searchProductsByNameOnOpenFoodFacts(query: String): List<OpenFoodFactsNameResult> =
+    withContext(Dispatchers.IO) {
+        val q = query.trim()
+        if (q.length < 3) return@withContext emptyList()
+        try {
+            val encoded = URLEncoder.encode(q, "UTF-8")
+            val url = URL("https://world.openfoodfacts.org/cgi/search.pl?search_terms=$encoded&search_simple=1&action=process&json=1&page_size=10&fields=code,product_name,product_name_fr,brands,nutriments")
+            val conn = (url.openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = 8_000
+                readTimeout = 15_000
+                setRequestProperty("User-Agent", "CockpitGarminApp/1.0 (Android)")
+            }
+            val code = conn.responseCode
+            val body = if (code in 200..299) conn.inputStream.bufferedReader().use { it.readText() } else ""
+            conn.disconnect()
+            if (code !in 200..299 || body.isBlank()) return@withContext emptyList()
+            val products = JSONObject(body).optJSONArray("products") ?: return@withContext emptyList()
+            val out = mutableListOf<OpenFoodFactsNameResult>()
+            for (i in 0 until products.length()) {
+                val product = products.optJSONObject(i) ?: continue
+                val name = product.optString("product_name_fr").ifBlank { product.optString("product_name") }.trim()
+                if (name.isBlank()) continue
+                val productCode = product.optString("code").filter { it.isDigit() }
+                val brands = product.optString("brands").trim()
+                val nutriments = product.optJSONObject("nutriments") ?: JSONObject()
+                fun extractScaled(key100g: String, multiplier: Double): String {
+                    val raw = nutriments.optDouble(key100g, Double.NaN)
+                    if (raw.isNaN() || raw < 0.0) return ""
+                    return String.format(Locale.ROOT, "%.2f", raw * multiplier).trimEnd('0').trimEnd('.')
+                }
+                val microMap = mapOf(
+                    "Mg_mg" to extractScaled("magnesium_100g", 1000.0),
+                    "K_mg" to extractScaled("potassium_100g", 1000.0),
+                    "Ca_mg" to extractScaled("calcium_100g", 1000.0),
+                    "Fe_mg" to extractScaled("iron_100g", 1000.0),
+                    "Zn_mg" to extractScaled("zinc_100g", 1000.0),
+                    "Na_mg" to extractScaled("sodium_100g", 1000.0),
+                    "VitA_ug" to extractScaled("vitamin-a_100g", 1_000_000.0),
+                    "VitC_mg" to extractScaled("vitamin-c_100g", 1000.0),
+                    "VitD_ug" to extractScaled("vitamin-d_100g", 1_000_000.0),
+                    "VitB12_ug" to extractScaled("vitamin-b12_100g", 1_000_000.0),
+                    "VitB9_ug" to extractScaled("vitamin-b9_100g", 1_000_000.0),
+                    "VitE_mg" to extractScaled("vitamin-e_100g", 1000.0)
+                )
+                val macroMap = mapOf(
+                    "Kcal_100g" to extractScaled("energy-kcal_100g", 1.0),
+                    "Glucides_100g" to extractScaled("carbohydrates_100g", 1.0),
+                    "Proteines_100g" to extractScaled("proteins_100g", 1.0),
+                    "Lipides_100g" to extractScaled("fat_100g", 1.0),
+                    "Sucres_100g" to extractScaled("sugars_100g", 1.0),
+                    "Fibres_100g" to extractScaled("fiber_100g", 1.0),
+                    "AG_satures_100g" to extractScaled("saturated-fat_100g", 1.0)
+                )
+                val notes = listOfNotNull(
+                    productCode.takeIf { it.isNotBlank() }?.let { "EAN $it" },
+                    brands.takeIf { it.isNotBlank() }?.let { "OFF • $it" } ?: "Open Food Facts"
+                ).joinToString(" | ")
+                out.add(OpenFoodFactsNameResult(productCode, OpenFoodFactsLookupResult(
+                    found = true,
+                    suggestedKey = slugifyKey(name),
+                    productName = name,
+                    notes = notes,
+                    microValues100g = microMap,
+                    macroValues100g = macroMap
+                )))
+            }
+            out
+        } catch (e: Exception) {
+            emptyList()
         }
     }
 
@@ -1135,7 +1211,7 @@ fun mealMicroTotals(rows: List<MealDraftRowUi>): Map<String, Double> {
                     onValueChange = { customWaterInput = it.filter { ch -> ch.isDigit() } },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    label = { Text("Quantité en ml (ex. 330)") },
+                    textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = bodyFontFamily), label = { Text("Quantité en ml (ex. 330)", fontFamily = bodyFontFamily) },
                     modifier = Modifier.fillMaxWidth()
                 )
             },
@@ -1199,7 +1275,7 @@ fun mealMicroTotals(rows: List<MealDraftRowUi>): Map<String, Double> {
                     value = searchFilter,
                     onValueChange = { searchFilter = it },
                     singleLine = true,
-                    label = { Text("Rechercher dans ma base (Ref_Micro)") },
+                    textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = bodyFontFamily), label = { Text("Rechercher dans ma base (Ref_Micro)", fontFamily = bodyFontFamily) },
                     modifier = Modifier.fillMaxWidth()
                 )
                 val qSlug = remember(searchFilter) { slugifyKey(searchFilter) }
@@ -1234,18 +1310,18 @@ if (refMatches.isEmpty()) {
                 draftRows.forEachIndexed { idx, row ->
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                            OutlinedTextField(row.cle, { v -> draftRows = draftRows.toMutableList().also { it[idx] = row.copy(cle = v) } }, singleLine = true, label = { Text("Clé") }, modifier = Modifier.weight(1.35f))
-                            OutlinedTextField(row.grammesText, { v -> draftRows = draftRows.toMutableList().also { it[idx] = row.copy(grammesText = v) } }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), label = { Text("g") }, modifier = Modifier.weight(0.75f))
+                            OutlinedTextField(row.cle, { v -> draftRows = draftRows.toMutableList().also { it[idx] = row.copy(cle = v) } }, singleLine = true, textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = bodyFontFamily), label = { Text("Clé", fontFamily = bodyFontFamily) }, modifier = Modifier.weight(1.35f))
+                            OutlinedTextField(row.grammesText, { v -> draftRows = draftRows.toMutableList().also { it[idx] = row.copy(grammesText = v) } }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = bodyFontFamily), label = { Text("g", fontFamily = bodyFontFamily) }, modifier = Modifier.weight(0.75f))
                             IconButton(onClick = { draftRows = draftRows.toMutableList().also { it.removeAt(idx) } }) { Icon(Icons.Rounded.Delete, contentDescription = "Supprimer", tint = palette.accentRed) }
                         }
-                        OutlinedTextField(row.notes, { v -> draftRows = draftRows.toMutableList().also { it[idx] = row.copy(notes = v) } }, singleLine = true, label = { Text("Note (optionnel)") }, modifier = Modifier.fillMaxWidth())
+                        OutlinedTextField(row.notes, { v -> draftRows = draftRows.toMutableList().also { it[idx] = row.copy(notes = v) } }, singleLine = true, textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = bodyFontFamily), label = { Text("Note (optionnel)", fontFamily = bodyFontFamily) }, modifier = Modifier.fillMaxWidth())
                     }
                 }
 
                 OutlinedButton(onClick = { draftRows = draftRows + MealDraftRowUi("", "50", activeMeal) }, modifier = Modifier.fillMaxWidth()) {
                     Text("+ Ajouter un ingrédient", fontFamily = bodyFontFamily, color = palette.textPrimary)
                 }
-                OutlinedTextField(templateNameInput, { templateNameInput = it }, singleLine = true, label = { Text("Nom favori (ex. Bol Porridge)") }, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(templateNameInput, { templateNameInput = it }, singleLine = true, textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = bodyFontFamily), label = { Text("Nom favori (ex. Bol Porridge)", fontFamily = bodyFontFamily) }, modifier = Modifier.fillMaxWidth())
 
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                     OutlinedButton(
@@ -1326,6 +1402,8 @@ private fun CockpitMacroBar(label: String, current: Double, target: Double, colo
 private fun RefMicroEditorCard(endpointUrl: String, palette: CockpitPalette, titleFontFamily: FontFamily, bodyFontFamily: FontFamily, onSaved: () -> Unit = {}) {
     val context = LocalContext.current; val scope = rememberCoroutineScope()
     var barcodeInput by remember { mutableStateOf("") }; var isLookingUp by remember { mutableStateOf(false) }
+    var nameInput by remember { mutableStateOf("") }; var isSearchingName by remember { mutableStateOf(false) }
+    var nameResults by remember { mutableStateOf<List<OpenFoodFactsNameResult>>(emptyList()) }
     var cle by remember { mutableStateOf("") }; var nom by remember { mutableStateOf("") }; var notes by remember { mutableStateOf("") }
     val macroFields = remember {
     listOf(
@@ -1363,9 +1441,44 @@ private fun RefMicroEditorCard(endpointUrl: String, palette: CockpitPalette, tit
         }
     }
 
+    fun applyLookupResult(res: OpenFoodFactsLookupResult, code: String) {
+        if (code.isNotBlank()) barcodeInput = code
+        cle = res.suggestedKey; nom = res.productName; notes = res.notes
+        val mm = macroValues.toMutableMap(); res.macroValues100g.forEach { (k, v) -> if (v.isNotBlank()) mm[k] = v }; macroValues = mm
+        val vm = values.toMutableMap(); res.microValues100g.forEach { (k, v) -> if (v.isNotBlank()) vm[k] = v }; values = vm
+        nameResults = emptyList()
+        feedback = true to "Pré-rempli, vérifie puis enregistre"
+    }
+
     StyledSurfaceCard(modifier = Modifier.fillMaxWidth(), border = BorderStroke(1.5.dp, Color(0xFFFBBF24)), solidColor = palette.subCardBg, gradient = palette.subCardGradient) {
         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             SectionBadgePill("AJOUTER / MAINTENIR REF_MICRO (100G/ML)", palette.accentAmber, titleFontFamily)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                OutlinedTextField(
+                    value = nameInput,
+                    onValueChange = { nameInput = it },
+                    singleLine = true,
+                    textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = bodyFontFamily),
+                    label = { Text("Rechercher par nom", fontFamily = bodyFontFamily) },
+                    modifier = Modifier.weight(1f)
+                )
+                Button(enabled = !isSearchingName && nameInput.trim().length >= 3, onClick = {
+                    scope.launch {
+                        isSearchingName = true; feedback = null
+                        nameResults = searchProductsByNameOnOpenFoodFacts(nameInput)
+                        isSearchingName = false
+                        if (nameResults.isEmpty()) feedback = false to "Aucun résultat pour ce nom"
+                    }
+                }, shape = RoundedCornerShape(50), colors = ButtonDefaults.buttonColors(containerColor = palette.accentBlue, contentColor = Color.White)) { Text(if (isSearchingName) "..." else "Chercher", fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold) }
+            }
+            nameResults.forEach { item ->
+                Surface(onClick = { applyLookupResult(item.result, item.code) }, shape = RoundedCornerShape(16.dp), color = palette.deepSubCardBg, modifier = Modifier.fillMaxWidth()) {
+                    Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+                        Text(item.result.productName, fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = palette.textPrimary)
+                        Text(item.result.notes, style = MaterialTheme.typography.bodySmall, fontFamily = bodyFontFamily, color = palette.textSecondary)
+                    }
+                }
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                 OutlinedTextField(
     value = barcodeInput,
@@ -1381,20 +1494,20 @@ private fun RefMicroEditorCard(endpointUrl: String, palette: CockpitPalette, tit
                     GmsBarcodeScanning.getClient(context, options).startScan()
                         .addOnSuccessListener { b -> val raw = b.rawValue?.filter { it.isDigit() }.orEmpty(); if (raw.isNotBlank()) { barcodeInput = raw; lookupBarcode(raw, true) } }
                         .addOnFailureListener { e -> feedback = false to (e.message ?: "Scan annulé") }
-                }, shape = RoundedCornerShape(50), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF141414), contentColor = Color(0xFFFBBF24))) { Text("Scanner", fontWeight = FontWeight.Bold) }
-                Button(enabled = !isLookingUp && barcodeInput.length >= 8, onClick = { lookupBarcode(barcodeInput, false) }, shape = RoundedCornerShape(50), colors = ButtonDefaults.buttonColors(containerColor = palette.accentBlue, contentColor = Color.White)) { Text(if (isLookingUp) "..." else "Chercher", fontWeight = FontWeight.Bold) }
+                }, shape = RoundedCornerShape(50), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF141414), contentColor = Color(0xFFFBBF24))) { Text("Scanner", fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold) }
+                Button(enabled = !isLookingUp && barcodeInput.length >= 8, onClick = { lookupBarcode(barcodeInput, false) }, shape = RoundedCornerShape(50), colors = ButtonDefaults.buttonColors(containerColor = palette.accentBlue, contentColor = Color.White)) { Text(if (isLookingUp) "..." else "Chercher", fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold) }
             }
             OutlinedTextField(value = cle, onValueChange = { cle = it }, singleLine = true,
             textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = bodyFontFamily),
             label = { Text("Clé (ex. germe de ble)", fontFamily = bodyFontFamily) }, modifier = Modifier.fillMaxWidth())
             macroFields.chunked(2).forEach { pair ->
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                    pair.forEach { (k, l) -> OutlinedTextField(macroValues[k].orEmpty(), { v -> macroValues = macroValues + (k to v) }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), label = { Text(l, maxLines = 1, overflow = TextOverflow.Ellipsis) }, modifier = Modifier.weight(1f)) }
+                    pair.forEach { (k, l) -> OutlinedTextField(macroValues[k].orEmpty(), { v -> macroValues = macroValues + (k to v) }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = bodyFontFamily), label = { Text(l, fontFamily = bodyFontFamily, maxLines = 1, overflow = TextOverflow.Ellipsis) }, modifier = Modifier.weight(1f)) }
                 }
             }
             fields.chunked(2).forEach { pair ->
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                    pair.forEach { (k, l) -> OutlinedTextField(values[k].orEmpty(), { v -> values = values + (k to v) }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), label = { Text(l, maxLines = 1, overflow = TextOverflow.Ellipsis) }, modifier = Modifier.weight(1f)) }
+                    pair.forEach { (k, l) -> OutlinedTextField(values[k].orEmpty(), { v -> values = values + (k to v) }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = bodyFontFamily), label = { Text(l, fontFamily = bodyFontFamily, maxLines = 1, overflow = TextOverflow.Ellipsis) }, modifier = Modifier.weight(1f)) }
                 }
             }
             OutlinedTextField(
@@ -1415,7 +1528,7 @@ private fun RefMicroEditorCard(endpointUrl: String, palette: CockpitPalette, tit
                     if (res.first) { barcodeInput = ""; cle = ""; nom = ""; notes = ""; macroValues = macroValues.mapValues { "" }; values = values.mapValues { "" }; onSaved() }
                 }
             }, shape = RoundedCornerShape(50), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFBBF24), contentColor = Color(0xFF141414)), modifier = Modifier.fillMaxWidth()) {
-                Text(if (isSaving) "Envoi..." else "Enregistrer dans Ref_Micro", fontWeight = FontWeight.Bold)
+                Text(if (isSaving) "Envoi..." else "Enregistrer dans Ref_Micro", fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold)
             }
             feedback?.let { (ok, msg) -> Text(msg, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold, color = if (ok) palette.accentGreen else palette.accentRed) }
         }
@@ -1634,7 +1747,7 @@ private fun orderedDisciplines(disciplines: List<DisciplineSummary>): List<Disci
     var name by remember(race.id) { mutableStateOf(race.name) }; var dateLabel by remember(race.id) { mutableStateOf(race.dateLabel) }; var bibNumber by remember(race.id) { mutableStateOf(race.bibNumber) }; var categoryRank by remember(race.id) { mutableStateOf(race.categoryRank) }; var distanceLabel by remember(race.id) { mutableStateOf(race.distanceLabel) }; var location by remember(race.id) { mutableStateOf(race.location) }; var targetTime by remember(race.id) { mutableStateOf(race.targetTime) }; var notes by remember(race.id) { mutableStateOf(race.notes) }; var bibPhotoPath by remember(race.id) { mutableStateOf(race.bibPhotoPath) }; var medalPhotoPath by remember(race.id) { mutableStateOf(race.medalPhotoPath) }; var medalRotationDeg by remember(race.id) { mutableIntStateOf(getMedalRotationDeg(context, race.id)) }; var medalCropShape by remember(race.id) { mutableStateOf(getMedalCropShape(context, race.id)) }
     fun buildUpdated(newBib: String? = bibPhotoPath, newMedal: String? = medalPhotoPath) = race.copy(name = name.trim(), dateLabel = dateLabel.trim(), bibNumber = bibNumber.trim(), categoryRank = categoryRank.trim(), distanceLabel = distanceLabel.trim(), location = location.trim(), targetTime = targetTime.trim(), notes = notes.trim(), bibPhotoPath = newBib, medalPhotoPath = newMedal)
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        StyledSurfaceCard(modifier = Modifier.fillMaxWidth(), border = BorderStroke(1.5.dp, palette.borderColor), solidColor = palette.cardBg, gradient = palette.cardGradient) { Column(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) { SectionBadgePill("DOSSARD & INFOS", palette.accentRed, titleFontFamily); OutlinedTextField(name, { name = it }, singleLine = true, label = { Text("Nom de la course") }, modifier = Modifier.fillMaxWidth()); Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { OutlinedTextField(bibNumber, { bibNumber = it }, singleLine = true, label = { Text("N° dossard") }, modifier = Modifier.weight(1f)); OutlinedTextField(categoryRank, { categoryRank = it }, singleLine = true, label = { Text("Place cat.") }, modifier = Modifier.weight(1f)) }; OutlinedTextField(dateLabel, { dateLabel = it }, singleLine = true, label = { Text("Date") }, modifier = Modifier.fillMaxWidth()); Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { OutlinedTextField(distanceLabel, { distanceLabel = it }, singleLine = true, label = { Text("Distance") }, modifier = Modifier.weight(1f)); OutlinedTextField(targetTime, { targetTime = it }, singleLine = true, label = { Text("Temps / Allure / Kcal") }, modifier = Modifier.weight(1f)) }; OutlinedTextField(location, { location = it }, singleLine = true, label = { Text("Lieu") }, modifier = Modifier.fillMaxWidth()); OutlinedTextField(notes, { notes = it }, label = { Text("Notes") }, modifier = Modifier.fillMaxWidth()); Button(onClick = { playClick(); onSaveRace(buildUpdated()) }, shape = RoundedCornerShape(50), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFBBF24), contentColor = Color(0xFF141414)), modifier = Modifier.fillMaxWidth()) { Text("Sauvegarder", fontWeight = FontWeight.Bold) } } }
+        StyledSurfaceCard(modifier = Modifier.fillMaxWidth(), border = BorderStroke(1.5.dp, palette.borderColor), solidColor = palette.cardBg, gradient = palette.cardGradient) { Column(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) { SectionBadgePill("DOSSARD & INFOS", palette.accentRed, titleFontFamily); OutlinedTextField(name, { name = it }, singleLine = true, textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = bodyFontFamily), label = { Text("Nom de la course", fontFamily = bodyFontFamily) }, modifier = Modifier.fillMaxWidth()); Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { OutlinedTextField(bibNumber, { bibNumber = it }, singleLine = true, textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = bodyFontFamily), label = { Text("N° dossard", fontFamily = bodyFontFamily) }, modifier = Modifier.weight(1f)); OutlinedTextField(categoryRank, { categoryRank = it }, singleLine = true, textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = bodyFontFamily), label = { Text("Place cat.", fontFamily = bodyFontFamily) }, modifier = Modifier.weight(1f)) }; OutlinedTextField(dateLabel, { dateLabel = it }, singleLine = true, textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = bodyFontFamily), label = { Text("Date", fontFamily = bodyFontFamily) }, modifier = Modifier.fillMaxWidth()); Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { OutlinedTextField(distanceLabel, { distanceLabel = it }, singleLine = true, textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = bodyFontFamily), label = { Text("Distance", fontFamily = bodyFontFamily) }, modifier = Modifier.weight(1f)); OutlinedTextField(targetTime, { targetTime = it }, singleLine = true, textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = bodyFontFamily), label = { Text("Temps / Allure / Kcal", fontFamily = bodyFontFamily) }, modifier = Modifier.weight(1f)) }; OutlinedTextField(location, { location = it }, singleLine = true, textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = bodyFontFamily), label = { Text("Lieu", fontFamily = bodyFontFamily) }, modifier = Modifier.fillMaxWidth()); OutlinedTextField(notes, { notes = it }, textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = bodyFontFamily), label = { Text("Notes", fontFamily = bodyFontFamily) }, modifier = Modifier.fillMaxWidth()); Button(onClick = { playClick(); onSaveRace(buildUpdated()) }, shape = RoundedCornerShape(50), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFBBF24), contentColor = Color(0xFF141414)), modifier = Modifier.fillMaxWidth()) { Text("Sauvegarder", fontWeight = FontWeight.Bold) } } }
         var cropTarget by remember(race.id) { mutableStateOf<String?>(null) }; var cropMode by remember(race.id) { mutableStateOf(CropAspectMode.FREE) }; var cropRotationDeg by remember(race.id) { mutableIntStateOf(0) }; var cropScale by remember(race.id) { mutableFloatStateOf(1f) }; var cropOffset by remember(race.id) { mutableStateOf(Offset.Zero) }
         val activeBitmap = remember(cropTarget, bibPhotoPath, medalPhotoPath) { when (cropTarget) { "bib" -> bibPhotoPath?.let { runCatching { BitmapFactory.decodeFile(it) }.getOrNull() }; "medal" -> medalPhotoPath?.let { runCatching { BitmapFactory.decodeFile(it) }.getOrNull() }; else -> null } }
         RacePhotoSelectorCard("Photo du dossard", bibPhotoPath, "dossard_${race.id}", palette, titleFontFamily, bodyFontFamily, { path -> bibPhotoPath = path; onSaveRace(buildUpdated(newBib = path)); cropMode = CropAspectMode.FREE; cropRotationDeg = 0; cropScale = 1f; cropOffset = Offset.Zero; cropTarget = "bib" }, { bibPhotoPath = null; if (cropTarget == "bib") cropTarget = null; onSaveRace(buildUpdated(newBib = null)) })
@@ -1787,7 +1900,7 @@ fun CockpitScreen(viewModel: CockpitViewModel, endpointUrl: String, autoRefreshM
 
     if (editingFastingDay != null) {
         val day = editingFastingDay!!
-        AlertDialog(onDismissRequest = { editingFastingDay = null }, title = { Text("Jeûne du $day/${fastingMonth.monthValue}/${fastingMonth.year}", fontFamily = bodyFontFamily) }, text = { OutlinedTextField(fastingHoursInput, { fastingHoursInput = it }, singleLine = true, label = { Text("Heures (vide = supprimer)") }) }, confirmButton = { TextButton(onClick = { saveManualFastingDayHours(context, fastingMonth, day, fastingHoursInput.trim().replace(",", ".").toFloatOrNull()); fastingCalendarVersion++; editingFastingDay = null }) { Text("Valider") } }, dismissButton = { TextButton(onClick = { editingFastingDay = null }) { Text("Annuler") } })
+        AlertDialog(onDismissRequest = { editingFastingDay = null }, title = { Text("Jeûne du $day/${fastingMonth.monthValue}/${fastingMonth.year}", fontFamily = bodyFontFamily) }, text = { OutlinedTextField(fastingHoursInput, { fastingHoursInput = it }, singleLine = true, textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = bodyFontFamily), label = { Text("Heures (vide = supprimer)", fontFamily = bodyFontFamily) }) }, confirmButton = { TextButton(onClick = { saveManualFastingDayHours(context, fastingMonth, day, fastingHoursInput.trim().replace(",", ".").toFloatOrNull()); fastingCalendarVersion++; editingFastingDay = null }) { Text("Valider") } }, dismissButton = { TextButton(onClick = { editingFastingDay = null }) { Text("Annuler") } })
     }
 
     val density = LocalDensity.current; val swipeThresholdPx = remember(density) { with(density) { 56.dp.toPx() } }
@@ -1800,8 +1913,10 @@ fun CockpitScreen(viewModel: CockpitViewModel, endpointUrl: String, autoRefreshM
             Column(modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) { HeaderAppAvatar(palette); Column { Text("Cockpit Garmin", style = MaterialTheme.typography.titleMedium, fontFamily = titleFontFamily, fontWeight = FontWeight.Bold, color = Color(0xFFFFFBF2)); Text("Navigation & affichage", style = MaterialTheme.typography.bodySmall, fontFamily = bodyFontFamily, color = Color(0xFFE7D8C1)) } }
                 HorizontalDivider(color = Color(0xFF7F1D1D))
-                NavigationDrawerItem(icon = { Icon(Icons.Rounded.Star, null, tint = palette.textPrimary) }, label = { Text("Courses officielles (${officialActivities.size})", fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = palette.textPrimary) }, selected = false, onClick = { playClick(); coroutineScope.launch { drawerState.close() }; showOfficialRacePage = true }, shape = RoundedCornerShape(50), colors = NavigationDrawerItemDefaults.colors(unselectedContainerColor = palette.subCardBg))
                 for (page in drawerPages) {
+                    if (page == CockpitPage.FETE_METEO) {
+                NavigationDrawerItem(icon = { Icon(Icons.Rounded.Star, null, tint = palette.textPrimary) }, label = { Text("Courses officielles (${officialActivities.size})", fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = palette.textPrimary) }, selected = false, onClick = { playClick(); coroutineScope.launch { drawerState.close() }; showOfficialRacePage = true }, shape = RoundedCornerShape(50), colors = NavigationDrawerItemDefaults.colors(unselectedContainerColor = palette.subCardBg))
+                    }
                     val isSelected = currentPage == page
                     NavigationDrawerItem(icon = { Text(pageEmoji(page), fontSize = 18.sp) }, label = { Text(page.menuLabel, fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = if (isSelected) Color(0xFF141414) else palette.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis) }, selected = isSelected, onClick = { playClick(); currentPageName = page.name; coroutineScope.launch { drawerState.close() } }, shape = RoundedCornerShape(50), colors = NavigationDrawerItemDefaults.colors(unselectedContainerColor = palette.subCardBg, selectedContainerColor = Color(0xFFFBBF24)))
                 }
@@ -1813,7 +1928,7 @@ fun CockpitScreen(viewModel: CockpitViewModel, endpointUrl: String, autoRefreshM
                     Text(if (githubToken.isBlank()) "Configurer le token Sync" else "Token Sync configuré ✓", fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = Color(0xFF161616), modifier = Modifier.padding(horizontal = 18.dp, vertical = 12.dp))
                 }
                 if (showTokenField) {
-                    OutlinedTextField(value = githubToken, onValueChange = { githubToken = it.trim(); syncPrefs.edit().putString("github_actions_token", githubToken).apply() }, singleLine = true, label = { Text("Token GitHub (Actions)") }, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth().background(Color(0xFFFFFBF2), RoundedCornerShape(16.dp)).padding(horizontal = 4.dp, vertical = 4.dp))
+                    OutlinedTextField(value = githubToken, onValueChange = { githubToken = it.trim(); syncPrefs.edit().putString("github_actions_token", githubToken).apply() }, singleLine = true, textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = bodyFontFamily), label = { Text("Token GitHub (Actions)", fontFamily = bodyFontFamily) }, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth().background(Color(0xFFFFFBF2), RoundedCornerShape(16.dp)).padding(horizontal = 4.dp, vertical = 4.dp))
                 }
             }
         }
@@ -1929,7 +2044,7 @@ fun CockpitScreen(viewModel: CockpitViewModel, endpointUrl: String, autoRefreshM
 @Composable private fun WeatherSplitRow(weatherLeft: WeatherLocationBlock, weatherRight: WeatherLocationBlock, weeklyDays: List<WeeklyDayWeather>, palette: CockpitPalette, titleFontFamily: FontFamily, bodyFontFamily: FontFamily, onCitySelected: () -> Unit, modifier: Modifier = Modifier) {
     val context = LocalContext.current; val playClick = rememberCustomClickSound("clic_cockpit"); val prefs = remember { context.getSharedPreferences("cockpit_prefs", Context.MODE_PRIVATE) }
     var showCityDialog by remember { mutableStateOf(false) }; var cityInput by remember { mutableStateOf(prefs.getString("selected_weather_city", "Grasse") ?: "Grasse") }
-    if (showCityDialog) AlertDialog(onDismissRequest = { showCityDialog = false }, title = { Text("Ville du 2e bloc météo", fontFamily = bodyFontFamily) }, text = { OutlinedTextField(cityInput, { cityInput = it }, singleLine = true, label = { Text("Nom de la ville") }) }, confirmButton = { TextButton(onClick = { playClick(); prefs.edit().putString("selected_weather_city", cityInput.trim().ifBlank { "Grasse" }).apply(); showCityDialog = false; onCitySelected() }) { Text("Valider") } }, dismissButton = { TextButton(onClick = { playClick(); showCityDialog = false }) { Text("Annuler") } })
+    if (showCityDialog) AlertDialog(onDismissRequest = { showCityDialog = false }, title = { Text("Ville du 2e bloc météo", fontFamily = bodyFontFamily) }, text = { OutlinedTextField(cityInput, { cityInput = it }, singleLine = true, textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = bodyFontFamily), label = { Text("Nom de la ville", fontFamily = bodyFontFamily) }) }, confirmButton = { TextButton(onClick = { playClick(); prefs.edit().putString("selected_weather_city", cityInput.trim().ifBlank { "Grasse" }).apply(); showCityDialog = false; onCitySelected() }) { Text("Valider") } }, dismissButton = { TextButton(onClick = { playClick(); showCityDialog = false }) { Text("Annuler") } })
     StyledSurfaceCard(modifier = modifier.fillMaxWidth(), border = BorderStroke(1.5.dp, palette.borderColor), solidColor = palette.cardBg, gradient = palette.cardGradient) {
         BoxWithConstraints(modifier = Modifier.fillMaxWidth().padding(10.dp)) {
             if (maxWidth < 620.dp) Column(verticalArrangement = Arrangement.spacedBy(10.dp)) { TwoMeteoCard(weatherLeft, weatherRight, palette, titleFontFamily, bodyFontFamily, { playClick(); showCityDialog = true }); MeteoSemaineCard(weatherLeft.city.ifBlank { "POSITION" }, weeklyDays, palette, titleFontFamily, bodyFontFamily) }
