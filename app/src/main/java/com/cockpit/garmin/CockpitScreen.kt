@@ -2101,6 +2101,7 @@ fun CockpitScreen(viewModel: CockpitViewModel, endpointUrl: String, autoRefreshM
                                         else -> emptyList()
                                     }
                                 }
+                                if (currentPage == CockpitPage.MUSCU) MuscleMapCard(rawRootJson, palette, titleFontFamily, bodyFontFamily, Modifier.fillMaxWidth())
                                 if (visibleDisciplines.isNotEmpty()) ActivitiesStackColumn(visibleDisciplines, tracesByDiscipline, palette, titleFontFamily, bodyFontFamily, Modifier.fillMaxWidth())
                             }
                         }
@@ -2280,3 +2281,77 @@ private suspend fun triggerGitHubWorkflow(
     }
 }
 
+
+private fun muscleLayerSuffix(raw: String): String? {
+    val s = slugifyKey(raw)
+    return when {
+        s.contains("pector") || s.contains("chest") -> "pectoraux"
+        s.contains("dors") || s.contains("back") || s.contains("lat") -> "dorsaux"
+        s.contains("delto") || s.contains("epaule") || s.contains("shoulder") -> "deltoides"
+        s.contains("biceps") -> "biceps"
+        s.contains("triceps") -> "triceps"
+        s.contains("avant bras") || s.contains("forearm") -> "avant_bras"
+        s.contains("abdo") || s.contains("abs") || s.contains("core") -> "abdominaux"
+        s.contains("oblique") -> "obliques"
+        s.contains("lombaire") || s.contains("lower back") -> "lombaires"
+        s.contains("trapeze") || s.contains("trap") -> "trapezes"
+        s.contains("fessier") || s.contains("glute") -> "fessiers"
+        s.contains("quadriceps") || s.contains("quad") -> "quadriceps"
+        s.contains("ischio") || s.contains("hamstring") -> "ischios"
+        s.contains("mollet") || s.contains("calf") || s.contains("calves") -> "mollets"
+        else -> null
+    }
+}
+
+@Composable
+private fun MuscleMapCard(root: JSONObject?, palette: CockpitPalette, titleFontFamily: FontFamily, bodyFontFamily: FontFamily, modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    val session = remember(root) {
+        val arr = root?.optJSONArray("Muscu") ?: return@remember null
+        var best: JSONObject? = null
+        var bestKey = ""
+        for (i in 0 until arr.length()) {
+            val obj = arr.optJSONObject(i) ?: continue
+            val key = obj.optString("Date").take(10) + " " + obj.optString("Heure")
+            if (key >= bestKey) { bestKey = key; best = obj }
+        }
+        best
+    }
+    fun layers(field: String): List<String> {
+        val raw = session?.optString(field).orEmpty()
+        return raw.split(",", ";", "/", "|", "+").mapNotNull { muscleLayerSuffix(it.trim()) }.distinct()
+    }
+    val primary = remember(session) { layers("Muscles_principaux") }
+    val secondary = remember(session) { layers("Muscles_secondaires").filter { it !in primary } }
+    fun resId(name: String): Int = context.resources.getIdentifier(name, "drawable", context.packageName)
+    StyledSurfaceCard(modifier = modifier, border = BorderStroke(1.5.dp, palette.borderColor), solidColor = palette.cardBg, gradient = palette.cardGradient) {
+        Column(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            SectionBadgePill("CARTE MUSCULAIRE", palette.accentRed, titleFontFamily)
+            val dateLabel = session?.optString("Date")?.take(10).orEmpty()
+            val titre = session?.optString("Titre").orEmpty()
+            if (session == null) {
+                Text("Aucune séance de musculation synchronisée", style = MaterialTheme.typography.bodySmall, fontFamily = bodyFontFamily, color = palette.textMuted)
+            } else {
+                Text(listOf(titre, dateLabel).filter { it.isNotBlank() }.joinToString(" • "), style = MaterialTheme.typography.bodySmall, fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = palette.textPrimary)
+                Box(modifier = Modifier.fillMaxWidth().aspectRatio(1f)) {
+                    val baseId = resId("carte_musculaire_base")
+                    if (baseId != 0) Image(painterResource(baseId), "Carte musculaire", contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
+                    secondary.forEach { suffix ->
+                        val id = resId("calque_sec_$suffix")
+                        if (id != 0) Image(painterResource(id), null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
+                    }
+                    primary.forEach { suffix ->
+                        val id = resId("calque_pri_$suffix")
+                        if (id != 0) Image(painterResource(id), null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
+                    }
+                }
+                if (primary.isEmpty() && secondary.isEmpty()) {
+                    Text("Muscles non renseignés pour cette séance", style = MaterialTheme.typography.bodySmall, fontFamily = bodyFontFamily, color = palette.textMuted)
+                } else {
+                    if (primary.isNotEmpty()) Text("Principaux : " + primary.joinToString(", ") { it.replace("_", " ") }, style = MaterialTheme.typography.bodySmall, fontFamily = bodyFontFamily, color = palette.textPrimary)
+                    if (secondary.isNotEmpty()) Text("Secondaires : " + secondary.joinToString(", ") { it.replace("_", " ") }, style = MaterialTheme.typography.bodySmall, fontFamily = bodyFontFamily, color = palette.textSecondary)
+                }
+            }
+        }
+    }
+}
