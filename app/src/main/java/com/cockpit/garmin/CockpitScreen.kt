@@ -203,6 +203,7 @@ private val ATHLETE_BIRTH_DATE: LocalDate = LocalDate.of(1964, 10, 3)
 private const val ATHLETE_GENDER_CODE = "H"
 
 enum class CockpitPage(val menuLabel: String) {
+    FETE_METEO("Fête, Objectif & Météo"),
     SANTE("Santé & Biométrie"),
     REPAS("Repas & Favoris"),
     HYDRATATION("Hydratation"),
@@ -215,7 +216,6 @@ enum class CockpitPage(val menuLabel: String) {
     YOGA("Yoga"),
     RANDO("Randonnée"),
     KM_ANNUELS("Km annuels (Run/Vélo/Rando)"),
-    FETE_METEO("Fête, Objectif & Météo"),
     PARAMETRES("Paramètres GitHub")
 }
 
@@ -795,10 +795,20 @@ private fun computeFastingMonthRecords(context: Context, state: FastingPersisted
     return (1..yearMonth.lengthOfMonth()).map { day -> FastingDayRecord(day, manual[day] ?: computedMax[day]) }
 }
 private data class WeekDayFastingCell(val shortLetter: String, val durationMs: Long)
-private fun computeAlignedWeekDayCells(state: FastingPersistedState, nowEpochMs: Long, weekOffset: Int = 0): List<WeekDayFastingCell> {
+private fun computeAlignedWeekDayCells(context: Context, state: FastingPersistedState, nowEpochMs: Long, weekOffset: Int = 0): List<WeekDayFastingCell> {
     val zone = ZoneId.systemDefault(); val weekStart = Instant.ofEpochMilli(nowEpochMs).atZone(zone).toLocalDate().with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)).plusWeeks(weekOffset.toLong())
     val letters = listOf("L", "M", "M", "J", "V", "S", "D"); val totals = LongArray(7)
-    for (rec in state.history) { val idx = ChronoUnit.DAYS.between(weekStart, Instant.ofEpochMilli(rec.startEpochMs).atZone(zone).toLocalDate()).toInt(); if (idx in 0..6) totals[idx] += max(0L, rec.endEpochMs - rec.startEpochMs) }
+    fun addSession(startMs: Long, endMs: Long) { val idx = ChronoUnit.DAYS.between(weekStart, Instant.ofEpochMilli(startMs).atZone(zone).toLocalDate()).toInt(); if (idx in 0..6) totals[idx] += max(0L, endMs - startMs) }
+    for (rec in state.history) addSession(rec.startEpochMs, rec.endEpochMs)
+    // Jeûne en cours : compter le temps déjà écoulé, comme le calendrier mensuel
+    if (state.isRunning && state.startEpochMs != null && state.startEpochMs > 0L) addSession(state.startEpochMs, max(nowEpochMs, state.startEpochMs))
+    // Heures saisies manuellement dans le calendrier : prendre le max, comme le mois
+    val manualPrefs = context.getSharedPreferences("cockpit_fasting_calendar", Context.MODE_PRIVATE)
+    for (idx in 0..6) {
+        val date = weekStart.plusDays(idx.toLong())
+        val key = String.format(Locale.ROOT, "%04d-%02d-%02d", date.year, date.monthValue, date.dayOfMonth)
+        if (manualPrefs.contains(key)) { val h = manualPrefs.getFloat(key, -1f); if (h >= 0f) totals[idx] = max(totals[idx], (h * 3_600_000f).toLong()) }
+    }
     return letters.mapIndexed { idx, l -> WeekDayFastingCell(l, totals[idx]) }
 }
 private fun computeTodayFastingSummary(state: FastingPersistedState, nowEpochMs: Long): String {
@@ -1700,7 +1710,7 @@ private fun DrawScope.drawCompassFastingNeedle(center: Offset, radius: Float, an
     val startMs = fastingState.startEpochMs; val endMs = fastingState.lastEndEpochMs
     val elapsedMs = when { fastingState.isRunning && startMs != null -> max(0L, nowEpochMs - startMs); startMs != null && endMs != null -> max(0L, endMs - startMs); else -> 0L }
     val elapsedH = elapsedMs / 3_600_000.0; val stage = FASTING_STAGES.lastOrNull { elapsedH >= it.startHours } ?: FASTING_STAGES.first()
-    val weekCells = remember(fastingState, nowEpochMs) { computeAlignedWeekDayCells(fastingState, nowEpochMs) }; val weekTotalMs = weekCells.sumOf { it.durationMs }; val avgMs = weekCells.filter { it.durationMs > 0L }.let { if (it.isEmpty()) 0L else weekTotalMs / it.size }
+    val weekCells = remember(fastingState, nowEpochMs) { computeAlignedWeekDayCells(context, fastingState, nowEpochMs) }; val weekTotalMs = weekCells.sumOf { it.durationMs }; val avgMs = weekCells.filter { it.durationMs > 0L }.let { if (it.isEmpty()) 0L else weekTotalMs / it.size }
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         StyledSurfaceCard(modifier = Modifier.fillMaxWidth(), border = BorderStroke(1.5.dp, palette.borderColor), solidColor = palette.cardBg, gradient = palette.cardGradient) {
             Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -1713,8 +1723,8 @@ private fun DrawScope.drawCompassFastingNeedle(center: Offset, radius: Float, an
                 }
                 FastingTachometerGauge(elapsedH, fastingState.targetHours, fastingState.startEpochMs, elapsedMs, stage, palette, bodyFontFamily)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = { playClick(); val now = System.currentTimeMillis(); fastingState = fastingState.copy(isRunning = true, startEpochMs = now).also { saveFastingState(context, it) }; FastingForegroundService.startFasting(context, now) }, shape = RoundedCornerShape(50), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFBBF24), contentColor = Color(0xFF141414)), modifier = Modifier.weight(1f)) { Text("Démarrer", fontWeight = FontWeight.Bold) }
-                    Button(onClick = { playClick(); val now = System.currentTimeMillis(); val s = fastingState.startEpochMs ?: now; val e = max(now, s); fastingState = fastingState.copy(isRunning = false, startEpochMs = s, lastEndEpochMs = e, history = (listOf(FastingSessionRecord(s, e)) + fastingState.history).take(15)).also { saveFastingState(context, it) }; FastingStorage(context).recordCompletedSession(s, e); FastingForegroundService.stopFasting(context) }, shape = RoundedCornerShape(50), colors = ButtonDefaults.buttonColors(containerColor = palette.accentRed, contentColor = Color.White), modifier = Modifier.weight(1f)) { Text("Terminé", fontWeight = FontWeight.Bold) }
+                    Button(onClick = { playClick(); val now = System.currentTimeMillis(); fastingState = fastingState.copy(isRunning = true, startEpochMs = now).also { saveFastingState(context, it) }; FastingForegroundService.startFasting(context, now) }, shape = RoundedCornerShape(50), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFBBF24), contentColor = Color(0xFF141414)), modifier = Modifier.weight(1f)) { Text("Démarrer", fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold) }
+                    Button(onClick = { playClick(); val now = System.currentTimeMillis(); val s = fastingState.startEpochMs ?: now; val e = max(now, s); fastingState = fastingState.copy(isRunning = false, startEpochMs = s, lastEndEpochMs = e, history = (listOf(FastingSessionRecord(s, e)) + fastingState.history).take(15)).also { saveFastingState(context, it) }; FastingStorage(context).recordCompletedSession(s, e); FastingForegroundService.stopFasting(context) }, shape = RoundedCornerShape(50), colors = ButtonDefaults.buttonColors(containerColor = palette.accentRed, contentColor = Color.White), modifier = Modifier.weight(1f)) { Text("Terminé", fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold) }
                 }
                 WeekFastingTable(weekCells, avgMs, palette, bodyFontFamily)
             }
@@ -1890,18 +1900,26 @@ fun CockpitScreen(viewModel: CockpitViewModel, endpointUrl: String, autoRefreshM
     if (!showOfficialRacePage && currentPage != CockpitPage.FETE_METEO) BackHandler(true) { playClick(); currentPageName = CockpitPage.FETE_METEO.name }
 
     val officialActivities = remember(state.payload.activities) { state.payload.activities.filter(::isOfficialRaceActivity) }
-    LaunchedEffect(officialActivities) { if (officialActivities.isNotEmpty()) { val merged = mergeGarminOfficialRaces(officialRaces, officialActivities); if (merged != officialRaces) { officialRaces = merged; saveOfficialRacesWithAutoBackup(context, merged, true) } } }
-    LaunchedEffect(state.payload.agenda, state.payload.weatherSaintMaurice, state.payload.weatherGrasse) { saveAgendaAndWeatherCache(context, state.payload.agenda, state.payload.weatherSaintMaurice, state.payload.weatherGrasse); val refreshed = loadAgendaAndWeatherCache(context); if (refreshed.agenda.nameDay.isNotBlank() || refreshed.agenda.goals.isNotEmpty() || refreshed.weatherLeft.slots.isNotEmpty()) cachedAgendaWeather = refreshed }
+    LaunchedEffect(officialActivities) { if (officialActivities.isNotEmpty()) { val merged = mergeGarminOfficialRaces(officialRaces, officialActivities); if (merged != officialRaces) { officialRaces = merged; withContext(Dispatchers.IO) { saveOfficialRacesWithAutoBackup(context, merged, true) } } } }
+    LaunchedEffect(state.payload.agenda, state.payload.weatherSaintMaurice, state.payload.weatherGrasse) { val refreshed = withContext(Dispatchers.IO) { saveAgendaAndWeatherCache(context, state.payload.agenda, state.payload.weatherSaintMaurice, state.payload.weatherGrasse); loadAgendaAndWeatherCache(context) }; if (refreshed.agenda.nameDay.isNotBlank() || refreshed.agenda.goals.isNotEmpty() || refreshed.weatherLeft.slots.isNotEmpty()) cachedAgendaWeather = refreshed }
     suspend fun refreshWeekly() { val f = fetchWeeklyWeatherForDevice(context); if (f.isNotEmpty()) { weeklyDays = f; saveWeeklyWeatherToCache(context, f) } }
     suspend fun refreshTraces() { val f = fetchGarminTracesFromGitHub(context); if (f.isNotEmpty()) tracesByDiscipline = f }
     // Synchro réseau espacée : météo toutes les 2 h, fêtes une fois par jour
     // (changement de date = synchro forcée). Le bouton "Actualiser maintenant" reste immédiat.
     fun triggerFullSync(force: Boolean = false) {
-        viewModel.reloadFromCache()
-        loadTracesFromCache(context).takeIf { it.isNotEmpty() }?.let { tracesByDiscipline = it }
-        loadWeeklyWeatherFromCache(context).takeIf { it.isNotEmpty() }?.let { weeklyDays = it }
-        val restored = loadOrRestoreOfficialRaces(context)
-        if (restored.isNotEmpty()) officialRaces = mergeRacesParallel(officialRaces, restored)
+        // Lecture/analyse des caches (traces GPS volumineuses) hors fil principal,
+        // sinon Android affiche "fermer l'application ou attendre" (ANR).
+        coroutineScope.launch(Dispatchers.IO) {
+            viewModel.reloadFromCache()
+            val cachedTraces = loadTracesFromCache(context)
+            val cachedWeekly = loadWeeklyWeatherFromCache(context)
+            val restored = loadOrRestoreOfficialRaces(context)
+            withContext(Dispatchers.Main) {
+                if (cachedTraces.isNotEmpty()) tracesByDiscipline = cachedTraces
+                if (cachedWeekly.isNotEmpty()) weeklyDays = cachedWeekly
+                if (restored.isNotEmpty()) officialRaces = mergeRacesParallel(officialRaces, restored)
+            }
+        }
         val nowMs = System.currentTimeMillis()
         val todayStr = LocalDate.now().toString()
         val lastSyncMs = prefs.getLong("last_network_sync_ms", 0L)
@@ -1987,7 +2005,7 @@ fun CockpitScreen(viewModel: CockpitViewModel, endpointUrl: String, autoRefreshM
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) { HeaderAppAvatar(palette); Column { Text("Cockpit Garmin", style = MaterialTheme.typography.titleMedium, fontFamily = titleFontFamily, fontWeight = FontWeight.Bold, color = Color(0xFFFFFBF2)); Text("Navigation & affichage", style = MaterialTheme.typography.bodySmall, fontFamily = bodyFontFamily, color = Color(0xFFE7D8C1)) } }
                 HorizontalDivider(color = Color(0xFF7F1D1D))
                 for (page in drawerPages) {
-                    if (page == CockpitPage.FETE_METEO) {
+                    if (page == CockpitPage.PARAMETRES) {
                 NavigationDrawerItem(icon = { Icon(Icons.Rounded.Star, null, tint = palette.textPrimary) }, label = { Text("Courses officielles (${officialActivities.size})", fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = palette.textPrimary) }, selected = false, onClick = { playClick(); coroutineScope.launch { drawerState.close() }; showOfficialRacePage = true }, shape = RoundedCornerShape(50), colors = NavigationDrawerItemDefaults.colors(unselectedContainerColor = palette.subCardBg))
                     }
                     val isSelected = currentPage == page
@@ -2047,7 +2065,7 @@ fun CockpitScreen(viewModel: CockpitViewModel, endpointUrl: String, autoRefreshM
                         val microDuJour = microRows.firstOrNull { it.date == todayIso } ?: microRows.lastOrNull()
                         var showRefMicroForm by rememberSaveable { mutableStateOf(false) }
                         Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Button(onClick = { playClick(); showRefMicroForm = !showRefMicroForm }, shape = RoundedCornerShape(50), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFBBF24), contentColor = Color(0xFF141414)), modifier = Modifier.fillMaxWidth()) { Text(if (showRefMicroForm) "Masquer la saisie Ref_Micro" else "+ Saisir un aliment (Ref_Micro)", fontWeight = FontWeight.Bold) }
+                            Button(onClick = { playClick(); showRefMicroForm = !showRefMicroForm }, shape = RoundedCornerShape(50), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFBBF24), contentColor = Color(0xFF141414)), modifier = Modifier.fillMaxWidth()) { Text(if (showRefMicroForm) "Masquer la saisie Ref_Micro" else "+ Saisir un aliment (Ref_Micro)", fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold) }
                             if (showRefMicroForm) RefMicroEditorCard(endpointUrl, palette, titleFontFamily, bodyFontFamily) { if (endpointUrl.isNotBlank()) viewModel.refresh(endpointUrl) }
                             MicronutritionPage(palette, titleFontFamily, bodyFontFamily, Modifier.fillMaxWidth(), microRow = microDuJour)
                         }
