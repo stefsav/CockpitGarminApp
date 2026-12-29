@@ -1894,10 +1894,28 @@ fun CockpitScreen(viewModel: CockpitViewModel, endpointUrl: String, autoRefreshM
     LaunchedEffect(state.payload.agenda, state.payload.weatherSaintMaurice, state.payload.weatherGrasse) { saveAgendaAndWeatherCache(context, state.payload.agenda, state.payload.weatherSaintMaurice, state.payload.weatherGrasse); val refreshed = loadAgendaAndWeatherCache(context); if (refreshed.agenda.nameDay.isNotBlank() || refreshed.agenda.goals.isNotEmpty() || refreshed.weatherLeft.slots.isNotEmpty()) cachedAgendaWeather = refreshed }
     suspend fun refreshWeekly() { val f = fetchWeeklyWeatherForDevice(context); if (f.isNotEmpty()) { weeklyDays = f; saveWeeklyWeatherToCache(context, f) } }
     suspend fun refreshTraces() { val f = fetchGarminTracesFromGitHub(context); if (f.isNotEmpty()) tracesByDiscipline = f }
-    fun triggerFullSync() { viewModel.reloadFromCache(); loadTracesFromCache(context).takeIf { it.isNotEmpty() }?.let { tracesByDiscipline = it }; loadWeeklyWeatherFromCache(context).takeIf { it.isNotEmpty() }?.let { weeklyDays = it }; val restored = loadOrRestoreOfficialRaces(context); if (restored.isNotEmpty()) officialRaces = mergeRacesParallel(officialRaces, restored); if (endpointUrl.isNotBlank()) viewModel.refresh(endpointUrl); coroutineScope.launch { refreshWeekly(); refreshTraces() } }
+    // Synchro réseau espacée : météo toutes les 2 h, fêtes une fois par jour
+    // (changement de date = synchro forcée). Le bouton "Actualiser maintenant" reste immédiat.
+    fun triggerFullSync(force: Boolean = false) {
+        viewModel.reloadFromCache()
+        loadTracesFromCache(context).takeIf { it.isNotEmpty() }?.let { tracesByDiscipline = it }
+        loadWeeklyWeatherFromCache(context).takeIf { it.isNotEmpty() }?.let { weeklyDays = it }
+        val restored = loadOrRestoreOfficialRaces(context)
+        if (restored.isNotEmpty()) officialRaces = mergeRacesParallel(officialRaces, restored)
+        val nowMs = System.currentTimeMillis()
+        val todayStr = LocalDate.now().toString()
+        val lastSyncMs = prefs.getLong("last_network_sync_ms", 0L)
+        val lastSyncDate = prefs.getString("last_network_sync_date", "") ?: ""
+        val weatherDue = nowMs - lastSyncMs >= 2 * 60 * 60 * 1000L
+        val fetesDue = lastSyncDate != todayStr
+        if (!force && !weatherDue && !fetesDue) return
+        prefs.edit().putLong("last_network_sync_ms", nowMs).putString("last_network_sync_date", todayStr).apply()
+        if (endpointUrl.isNotBlank()) viewModel.refresh(endpointUrl)
+        coroutineScope.launch { refreshWeekly(); refreshTraces() }
+    }
     LaunchedEffect(context) { triggerFullSync() }
     DisposableEffect(lifecycleOwner, endpointUrl, context) { val obs = LifecycleEventObserver { _, ev -> if (ev == Lifecycle.Event.ON_RESUME) triggerFullSync() }; lifecycleOwner.lifecycle.addObserver(obs); onDispose { lifecycleOwner.lifecycle.removeObserver(obs) } }
-    LaunchedEffect(endpointUrl, autoRefreshMinutes) { if (endpointUrl.isBlank() || autoRefreshMinutes <= 0L) return@LaunchedEffect; while (true) { delay(autoRefreshMinutes * 60_000L); viewModel.refresh(endpointUrl); refreshWeekly(); refreshTraces() } }
+    LaunchedEffect(endpointUrl, autoRefreshMinutes) { if (endpointUrl.isBlank() || autoRefreshMinutes <= 0L) return@LaunchedEffect; while (true) { delay(60_000L); triggerFullSync() } }
 
     if (showOfficialRacePage) {
         BackHandler(true) { playClick(); showOfficialRacePage = false }
@@ -1976,7 +1994,7 @@ fun CockpitScreen(viewModel: CockpitViewModel, endpointUrl: String, autoRefreshM
                     NavigationDrawerItem(icon = { Text(pageEmoji(page), fontSize = 18.sp) }, label = { Text(page.menuLabel, fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = if (isSelected) Color(0xFF141414) else palette.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis) }, selected = isSelected, onClick = { playClick(); currentPageName = page.name; coroutineScope.launch { drawerState.close() } }, shape = RoundedCornerShape(50), colors = NavigationDrawerItemDefaults.colors(unselectedContainerColor = palette.subCardBg, selectedContainerColor = Color(0xFFFBBF24)))
                 }
                 NavigationDrawerItem(icon = { Icon(Icons.Rounded.Info, null, tint = palette.accentAmber) }, label = { Text(if (isDarkMode) "Passer en mode Clair" else "Passer en mode Sombre", fontFamily = bodyFontFamily, color = palette.textPrimary) }, selected = false, onClick = { playClick(); val next = !isDarkMode; isDarkMode = next; prefs.edit().putBoolean("cockpit_dark_mode", next).apply(); coroutineScope.launch { drawerState.close() } }, shape = RoundedCornerShape(50), colors = NavigationDrawerItemDefaults.colors(unselectedContainerColor = palette.subCardBg))
-                NavigationDrawerItem(icon = { Icon(Icons.Rounded.Refresh, null, tint = palette.accentGreen) }, label = { Text(if (state.isLoading) "Actualisation en cours..." else "Actualiser maintenant", fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = palette.textPrimary) }, selected = false, onClick = { playClick(); if (!state.isLoading) { viewModel.refresh(endpointUrl); coroutineScope.launch { refreshWeekly(); refreshTraces(); drawerState.close() } } }, shape = RoundedCornerShape(50), colors = NavigationDrawerItemDefaults.colors(unselectedContainerColor = Color(0xFFFBBF24)))
+                NavigationDrawerItem(icon = { Icon(Icons.Rounded.Refresh, null, tint = palette.accentGreen) }, label = { Text(if (state.isLoading) "Actualisation en cours..." else "Actualiser maintenant", fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = palette.textPrimary) }, selected = false, onClick = { playClick(); if (!state.isLoading) { triggerFullSync(force = true); coroutineScope.launch { drawerState.close() } } }, shape = RoundedCornerShape(50), colors = NavigationDrawerItemDefaults.colors(unselectedContainerColor = Color(0xFFFBBF24)))
                 HorizontalDivider(color = Color(0xFF7F1D1D))
                 var showTokenField by remember { mutableStateOf(false) }
                 Surface(onClick = { showTokenField = !showTokenField }, shape = RoundedCornerShape(50), color = Color(0xFFFFFBF2), modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp)) {
