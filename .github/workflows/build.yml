@@ -3,11 +3,21 @@ name: Build Signed Release APK
 on:
   push:
     branches: [ "**" ]
+    paths-ignore:
+      - "data/**"
+      - "**.md"
   workflow_dispatch:
+
+# Un nouveau push sur la même branche annule le build précédent
+# encore en cours au lieu de le laisser consommer des minutes.
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
 
     steps:
       - name: Checkout repository
