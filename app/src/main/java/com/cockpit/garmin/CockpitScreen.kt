@@ -1115,6 +1115,8 @@ fun mealMicroTotals(rows: List<MealDraftRowUi>): Map<String, Double> {
     var draftRows by remember { mutableStateOf<List<MealDraftRowUi>>(emptyList()) }
     var searchFilter by remember { mutableStateOf("") }
     var favoriteSearch by remember { mutableStateOf("") }
+    var editorTab by remember { mutableStateOf("base") }
+    var showNewFoodForm by rememberSaveable { mutableStateOf(false) }
 
     fun openEditor(meal: String, forceEmpty: Boolean = false) {
         activeMeal = meal
@@ -1122,6 +1124,8 @@ fun mealMicroTotals(rows: List<MealDraftRowUi>): Map<String, Double> {
         else loggedByMeal[meal].orEmpty().ifEmpty { listOf(MealDraftRowUi("", "100", meal)) }
         templateNameInput = ""
         searchFilter = ""
+        favoriteSearch = ""
+        editorTab = "base"
         showEditor = true
     }
 
@@ -1218,6 +1222,10 @@ fun mealMicroTotals(rows: List<MealDraftRowUi>): Map<String, Double> {
             }
         }
 
+        Button(onClick = { playClick(); showNewFoodForm = !showNewFoodForm }, shape = RoundedCornerShape(50), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFBBF24), contentColor = Color(0xFF141414)), modifier = Modifier.fillMaxWidth()) {
+            Text(if (showNewFoodForm) "Masquer le nouvel aliment" else "+ Nouvel aliment dans ma base", fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold)
+        }
+        if (showNewFoodForm) RefMicroEditorCard(endpointUrl, palette, titleFontFamily, bodyFontFamily) { onSaved() }
     }
     if (showEditor) {
         val draftTotals = mealTotals(draftRows)
@@ -1244,8 +1252,23 @@ fun mealMicroTotals(rows: List<MealDraftRowUi>): Map<String, Double> {
     )
 }
 
-                if (allFavorites.isNotEmpty()) {
-                    Text("Favoris — touche pour injecter, quantités modifiables ensuite", style = MaterialTheme.typography.labelLarge, fontFamily = bodyFontFamily, color = palette.textPrimary)
+                Text("1 • Ajouter au repas", style = MaterialTheme.typography.titleSmall, fontFamily = titleFontFamily, fontWeight = FontWeight.Bold, color = palette.textPrimary)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    listOf("base" to "Ma base", "favoris" to "Favoris", "nouveau" to "Nouvel aliment").forEach { (key, label) ->
+                        FilterChip(
+                            selected = editorTab == key,
+                            onClick = { playClick(); editorTab = key },
+                            label = { Text(label, fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold) }
+                        )
+                    }
+                }
+                if (editorTab == "nouveau") {
+                    Text("Aliment absent de ta base : crée-le ici, il apparaîtra dans « Ma base » après la synchro.", style = MaterialTheme.typography.bodySmall, fontFamily = bodyFontFamily, color = palette.textMuted)
+                    RefMicroEditorCard(endpointUrl, palette, titleFontFamily, bodyFontFamily) { onSaved() }
+                }
+                if (editorTab == "favoris") {
+                    if (allFavorites.isEmpty()) Text("Aucun favori pour l'instant : compose un repas puis « Enregistrer favori » en bas.", style = MaterialTheme.typography.bodySmall, fontFamily = bodyFontFamily, color = palette.textMuted)
+                    Text("Touche un favori pour l'injecter, quantités modifiables ensuite", style = MaterialTheme.typography.labelLarge, fontFamily = bodyFontFamily, color = palette.textPrimary)
                     OutlinedTextField(
                         value = favoriteSearch,
                         onValueChange = { favoriteSearch = it },
@@ -1275,12 +1298,12 @@ fun mealMicroTotals(rows: List<MealDraftRowUi>): Map<String, Double> {
                         }
                     }
                 }
-
+                if (editorTab == "base") {
                 OutlinedTextField(
                     value = searchFilter,
                     onValueChange = { searchFilter = it },
                     singleLine = true,
-                    textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = bodyFontFamily), label = { Text("Rechercher dans ma base (Ref_Micro)", fontFamily = bodyFontFamily) },
+                    textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = bodyFontFamily), label = { Text("Rechercher un aliment de ma base", fontFamily = bodyFontFamily) },
                     modifier = Modifier.fillMaxWidth()
                 )
                 val qSlug = remember(searchFilter) { slugifyKey(searchFilter) }
@@ -1295,9 +1318,9 @@ val refMatches = remember(qSlug, refMicro) {
     }.sortedBy { it.nom.lowercase(Locale.FRANCE) }
 }
 
-Text(if (qSlug.isBlank()) "Ref_Micro (${refMicro.size})" else "Ref_Micro (${refMatches.size} sur ${refMicro.size})", style = MaterialTheme.typography.labelLarge, fontFamily = bodyFontFamily, color = palette.accentGreen)
+Text(if (qSlug.isBlank()) "Ma base : ${refMicro.size} aliments — touche pour ajouter" else "${refMatches.size} résultat(s) sur ${refMicro.size}", style = MaterialTheme.typography.labelLarge, fontFamily = bodyFontFamily, color = palette.accentGreen)
 if (refMatches.isEmpty()) {
-    Text("Aucun aliment dans Ref_Micro", style = MaterialTheme.typography.bodySmall, fontFamily = bodyFontFamily, color = palette.textMuted)
+    Text("Aucun aliment trouvé — essaie l'onglet « Nouvel aliment »", style = MaterialTheme.typography.bodySmall, fontFamily = bodyFontFamily, color = palette.textMuted)
 } else {
     LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         items(refMatches) { entry ->
@@ -1306,7 +1329,7 @@ if (refMatches.isEmpty()) {
                     draftRows = draftRows + MealDraftRowUi(entry.cle, "100", activeMeal)
                     searchFilter = ""
                 },
-                label = { Text("Ref_Micro • ${entry.nom}") }
+                label = { Text(entry.nom, fontFamily = bodyFontFamily) }
             )
         }
     }
@@ -1315,10 +1338,12 @@ if (refMatches.isEmpty()) {
 
 
 
+                }
+                Text("2 • Mon repas — quantités en grammes", style = MaterialTheme.typography.titleSmall, fontFamily = titleFontFamily, fontWeight = FontWeight.Bold, color = palette.textPrimary)
                 draftRows.forEachIndexed { idx, row ->
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                            OutlinedTextField(row.cle, { v -> draftRows = draftRows.toMutableList().also { it[idx] = row.copy(cle = v) } }, singleLine = true, textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = bodyFontFamily), label = { Text("Clé", fontFamily = bodyFontFamily) }, modifier = Modifier.weight(1.35f))
+                            OutlinedTextField(row.cle, { v -> draftRows = draftRows.toMutableList().also { it[idx] = row.copy(cle = v) } }, singleLine = true, textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = bodyFontFamily), label = { Text("Aliment", fontFamily = bodyFontFamily) }, modifier = Modifier.weight(1.35f))
                             OutlinedTextField(row.grammesText, { v -> draftRows = draftRows.toMutableList().also { it[idx] = row.copy(grammesText = v) } }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = bodyFontFamily), label = { Text("g", fontFamily = bodyFontFamily) }, modifier = Modifier.weight(0.75f))
                             IconButton(onClick = { draftRows = draftRows.toMutableList().also { it.removeAt(idx) } }) { Icon(Icons.Rounded.Delete, contentDescription = "Supprimer", tint = palette.accentRed) }
                         }
@@ -1327,8 +1352,9 @@ if (refMatches.isEmpty()) {
                 }
 
                 OutlinedButton(onClick = { draftRows = draftRows + MealDraftRowUi("", "50", activeMeal) }, modifier = Modifier.fillMaxWidth()) {
-                    Text("+ Ajouter un ingrédient", fontFamily = bodyFontFamily, color = palette.textPrimary)
+                    Text("+ Ligne manuelle", fontFamily = bodyFontFamily, color = palette.textPrimary)
                 }
+                Text("3 • Valider", style = MaterialTheme.typography.titleSmall, fontFamily = titleFontFamily, fontWeight = FontWeight.Bold, color = palette.textPrimary)
                 OutlinedTextField(templateNameInput, { templateNameInput = it }, singleLine = true, textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = bodyFontFamily), label = { Text("Nom favori (ex. Bol Porridge)", fontFamily = bodyFontFamily) }, modifier = Modifier.fillMaxWidth())
 
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
@@ -1361,7 +1387,7 @@ if (refMatches.isEmpty()) {
                             }
                         },
                         modifier = Modifier.weight(1f)
-                    ) { Text("MAJ favori", fontFamily = bodyFontFamily, color = palette.textPrimary) }
+                    ) { Text("Enregistrer favori", fontFamily = bodyFontFamily, color = palette.textPrimary) }
 
                     Button(
                         enabled = !isSaving,
@@ -1389,7 +1415,7 @@ if (refMatches.isEmpty()) {
                         },
                         colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFBBF24), contentColor = Color(0xFF141414)),
                         modifier = Modifier.weight(1f)
-                    ) { Text(if (isSaving) "Envoi..." else "Valider journal", fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold) }
+                    ) { Text(if (isSaving) "Envoi..." else "Valider le repas", fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold) }
                 }
                 Spacer(Modifier.height(16.dp))
             }
@@ -1558,7 +1584,7 @@ private fun RefMicroEditorCard(endpointUrl: String, palette: CockpitPalette, tit
 
     StyledSurfaceCard(modifier = Modifier.fillMaxWidth(), border = BorderStroke(1.5.dp, Color(0xFFFBBF24)), solidColor = palette.subCardBg, gradient = palette.subCardGradient) {
         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            SectionBadgePill("AJOUTER / MAINTENIR REF_MICRO (100G/ML)", palette.accentAmber, titleFontFamily)
+            SectionBadgePill("NOUVEL ALIMENT • VALEURS POUR 100 G", palette.accentAmber, titleFontFamily)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                 OutlinedTextField(
                     value = nameInput,
@@ -1634,7 +1660,7 @@ private fun RefMicroEditorCard(endpointUrl: String, palette: CockpitPalette, tit
                     if (res.first) { barcodeInput = ""; cle = ""; nom = ""; notes = ""; macroValues = macroValues.mapValues { "" }; values = values.mapValues { "" }; onSaved() }
                 }
             }, shape = RoundedCornerShape(50), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFBBF24), contentColor = Color(0xFF141414)), modifier = Modifier.fillMaxWidth()) {
-                Text(if (isSaving) "Envoi..." else "Enregistrer dans Ref_Micro", fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold)
+                Text(if (isSaving) "Envoi..." else "Enregistrer dans ma base", fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold)
             }
             feedback?.let { (ok, msg) -> Text(msg, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold, color = if (ok) palette.accentGreen else palette.accentRed) }
         }
@@ -2112,12 +2138,7 @@ fun CockpitScreen(viewModel: CockpitViewModel, endpointUrl: String, autoRefreshM
                     CockpitPage.KM_ANNUELS -> AnnualVolumeStatsPage(currentYear, runMonthlyKm, bikeMonthlyKm, hikeMonthlyKm, palette, titleFontFamily, bodyFontFamily, { currentPageName = CockpitPage.FETE_METEO.name }, activities.size, Modifier.fillMaxWidth())
                     CockpitPage.RESERVE -> {
                         val microDuJour = microRows.firstOrNull { it.date == todayIso } ?: microRows.lastOrNull()
-                        var showRefMicroForm by rememberSaveable { mutableStateOf(false) }
-                        Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Button(onClick = { playClick(); showRefMicroForm = !showRefMicroForm }, shape = RoundedCornerShape(50), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFBBF24), contentColor = Color(0xFF141414)), modifier = Modifier.fillMaxWidth()) { Text(if (showRefMicroForm) "Masquer la saisie Ref_Micro" else "+ Saisir un aliment (Ref_Micro)", fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold) }
-                            if (showRefMicroForm) RefMicroEditorCard(endpointUrl, palette, titleFontFamily, bodyFontFamily) { if (endpointUrl.isNotBlank()) viewModel.refresh(endpointUrl) }
-                            MicronutritionPage(palette, titleFontFamily, bodyFontFamily, Modifier.fillMaxWidth(), microRow = microDuJour)
-                        }
+                        MicronutritionPage(palette, titleFontFamily, bodyFontFamily, Modifier.fillMaxWidth(), microRow = microDuJour)
                     }
                     else -> {
                         when {
