@@ -3,41 +3,59 @@ name: Sync Garmin Scores
 on:
   workflow_dispatch:
 
+permissions:
+  contents: write
+
+concurrency:
+  group: sync-garmin-yazio
+  cancel-in-progress: false
+
 jobs:
   sync:
-    permissions:
-      contents: write
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.11"
+          python-version: "3.12"
 
-      - name: Installer dépendances
-        run: pip install garminconnect requests
+      - name: Installer les dépendances (versions épinglées)
+        run: pip install "garminconnect==0.3.23" "curl_cffi==0.13.0" "requests==2.32.5"
 
+      # Pas de continue-on-error : si Garmin échoue, le workflow passe
+      # en échec (visible), au lieu de rester vert en silence.
       - name: Récupérer les traces Garmin
-        continue-on-error: true
         env:
           GARMIN_DI_TOKEN_JSON: ${{ secrets.GARMIN_DI_TOKEN_JSON }}
           GARMIN_TOKEN: ${{ secrets.GARMIN_TOKEN }}
         run: python scripts/fetch_garmin_traces.py
 
-      - name: Synchroniser Yazio
-        env:
-          YAZIO_EMAIL: ${{ secrets.YAZIO_EMAIL }}
-          YAZIO_PASSWORD: ${{ secrets.YAZIO_PASSWORD }}
-          APPS_SCRIPT_EXEC_URL: ${{ secrets.APPS_SCRIPT_EXEC_URL }}
-        run: python scripts/python.yazio_sync.py
-
+      # Commit des traces AVANT Yazio, et même si une étape précédente a
+      # échoué partiellement : un échec Yazio ne peut plus faire perdre
+      # une synchro Garmin réussie. Le script ne réécrit le fichier que
+      # si les traces ont changé, donc pas de commit inutile.
       - name: Sauvegarder data/garmin_traces.json
+        if: ${{ !cancelled() }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add data/garmin_traces.json
-          if ! git diff --staged --quiet; then
-            git commit -m "chore: mise à jour des traces Garmin"
+          if git diff --staged --quiet; then
+            echo "Traces inchangées, aucun commit."
+            exit 0
           fi
+          git commit -m "chore: mise à jour des traces Garmin"
           git pull --rebase --autostash origin main
           git push origin main
+
+      - name: Synchroniser Yazio
+        if: ${{ !cancelled() }}
+        env:
+          YAZIO_EMAIL: ${{ secrets.YAZIO_EMAIL }}
+          YAZIO_PASSWORD: ${{ secrets.YAZIO_PASSWORD }}
+          YAZIO_CLIENT_ID: ${{ secrets.YAZIO_CLIENT_ID }}
+          YAZIO_CLIENT_SECRET: ${{ secrets.YAZIO_CLIENT_SECRET }}
+          APPS_SCRIPT_EXEC_URL: ${{ secrets.APPS_SCRIPT_EXEC_URL }}
+        run: python scripts/python.yazio_sync.py
