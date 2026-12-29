@@ -205,6 +205,7 @@ enum class CockpitPage(val menuLabel: String) {
     FETE_METEO("Fête, Lune & Météo"),
     AGENDA("Agenda"),
     SANTE("Santé & Biométrie"),
+    FORME("Forme du jour"),
     REPAS("Repas & Favoris"),
     CALENDRIER_REPAS("Calendrier repas"),
     HYDRATATION("Hydratation"),
@@ -230,6 +231,7 @@ private fun pageEmoji(page: CockpitPage): String = when (page) {
     CockpitPage.CALENDRIER_JEUNE -> "📅"
     CockpitPage.KM_ANNUELS -> "📊"
     CockpitPage.SANTE -> "❤️"
+    CockpitPage.FORME -> "🔋"
     CockpitPage.COURSE -> "🏃"
     CockpitPage.VELO -> "🚴"
     CockpitPage.MUSCU -> "💪"
@@ -2102,6 +2104,7 @@ fun CockpitScreen(viewModel: CockpitViewModel, endpointUrl: String, autoRefreshM
                         onSaved = { if (endpointUrl.isNotBlank()) viewModel.refresh(endpointUrl) }
                     )
                     CockpitPage.AGENDA -> AgendaPage(effectiveAgenda, rawRootJson, activities, palette, titleFontFamily, bodyFontFamily, Modifier.fillMaxWidth())
+                    CockpitPage.FORME -> FormeDuJourPage(health, rawRootJson, palette, titleFontFamily, bodyFontFamily, Modifier.fillMaxWidth())
                     CockpitPage.CALENDRIER_REPAS -> MealCalendarPage(rawRootJson, refMicroCatalog, activities, athleteWeightKg, palette, titleFontFamily, bodyFontFamily, Modifier.fillMaxWidth())
                     CockpitPage.HYDRATATION -> HydrationPage(endpointUrl, todayIso, hydrationToday, activeBurnedToday, palette, titleFontFamily, bodyFontFamily, playClick) { if (endpointUrl.isNotBlank()) viewModel.refresh(endpointUrl) }
                     CockpitPage.JEUNE -> IntermittentFastingPage(palette, titleFontFamily, bodyFontFamily, playClick, { currentPageName = CockpitPage.CALENDRIER_JEUNE.name }, Modifier.fillMaxWidth())
@@ -2360,6 +2363,83 @@ private fun parseCampusSeances(rawRootJson: JSONObject?): List<CampusSeance> {
             if (days.isEmpty()) Text("Chargement des prévisions sur 7 jours...", style = MaterialTheme.typography.bodySmall, fontFamily = bodyFontFamily, color = palette.textMuted)
             else Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) { for (day in days.take(7)) StyledSurfaceCard(modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp), border = BorderStroke(1.dp, palette.dividerColor), solidColor = palette.deepSubCardBg, gradient = palette.deepSubCardGradient) { Column(modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp, horizontal = 2.dp), horizontalAlignment = Alignment.CenterHorizontally) { Text(day.dayShort, style = MaterialTheme.typography.labelSmall, fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = palette.textPrimary); Text(day.icon, fontSize = 16.sp); Text("${day.maxTemp}/${day.minTemp}", fontSize = 10.sp, fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = palette.accentRed) } } }
         }
+    }
+}
+// ---------- Forme du jour ----------
+private data class FormeIndicateur(val label: String, val detail: String, val points: Double, val poids: Double)
+private fun moyenneRecenteSante(rawRootJson: JSONObject?, cle: String, exclureDernier: Boolean = true): Double? {
+    val arr = rawRootJson?.optJSONArray("sante") ?: rawRootJson?.optJSONArray("Sante") ?: return null
+    val valeurs = mutableListOf<Double>()
+    for (i in 0 until arr.length()) { val o = arr.optJSONObject(i) ?: continue; parseNumberFrench(o.optString(cle))?.let { if (it > 0) valeurs.add(it) } }
+    val retenues = (if (exclureDernier && valeurs.size > 1) valeurs.dropLast(1) else valeurs).takeLast(14)
+    return if (retenues.size >= 3) retenues.average() else null
+}
+@Composable private fun FormeDuJourCard(health: HealthSnapshot, rawRootJson: JSONObject?, palette: CockpitPalette, titleFontFamily: FontFamily, bodyFontFamily: FontFamily, modifier: Modifier = Modifier) {
+    val indicateurs = remember(health, rawRootJson) {
+        buildList {
+            val scoreSommeil = parseNumberFrench(health.sleepScore)?.takeIf { it > 0 }
+            val heuresSommeil = parseNumberFrench(health.sleepHours)?.takeIf { it > 0 }
+            if (scoreSommeil != null || heuresSommeil != null) {
+                val points = scoreSommeil?.coerceIn(0.0, 100.0) ?: when { heuresSommeil!! >= 7.5 -> 100.0; heuresSommeil!! >= 7.0 -> 85.0; heuresSommeil!! >= 6.5 -> 70.0; heuresSommeil!! >= 6.0 -> 55.0; heuresSommeil!! >= 5.5 -> 40.0; else -> 25.0 }
+                val detail = listOfNotNull(heuresSommeil?.let { formatSleepHoursMinutes(health.sleepHours) }, scoreSommeil?.let { "score ${it.roundToInt()}" }).joinToString(" • ")
+                add(FormeIndicateur("Sommeil", detail, points, 0.30))
+            }
+            val vfc = parseNumberFrench(health.hrvMs)?.takeIf { it > 0 }
+            val vfcMoy = moyenneRecenteSante(rawRootJson, "VFC_ms")
+            if (vfc != null && vfcMoy != null) {
+                val ratio = vfc / vfcMoy
+                val points = when { ratio >= 1.05 -> 100.0; ratio >= 0.95 -> 85.0; ratio >= 0.85 -> 65.0; ratio >= 0.75 -> 45.0; else -> 25.0 }
+                add(FormeIndicateur("VFC", "${vfc.roundToInt()} ms (moy. ${vfcMoy.roundToInt()})", points, 0.25))
+            } else if (vfc != null && health.hrvStatus.isNotBlank()) {
+                val statut = health.hrvStatus.lowercase(Locale.FRANCE)
+                val points = when { statut.contains("balanced") || statut.contains("équilibr") || statut.contains("equilibr") -> 85.0; statut.contains("unbalanced") || statut.contains("déséquilibr") || statut.contains("desequilibr") -> 50.0; statut.contains("low") || statut.contains("bas") -> 30.0; else -> 65.0 }
+                add(FormeIndicateur("VFC", "${vfc.roundToInt()} ms • ${health.hrvStatus}", points, 0.25))
+            }
+            val fc = parseNumberFrench(health.restingHrBpm)?.takeIf { it > 0 }
+            val fcMoy = moyenneRecenteSante(rawRootJson, "FC_repos_bpm")
+            if (fc != null && fcMoy != null) {
+                val ecart = fc - fcMoy
+                val points = when { ecart <= -2.0 -> 100.0; ecart <= 1.0 -> 85.0; ecart <= 3.0 -> 65.0; ecart <= 5.0 -> 45.0; else -> 25.0 }
+                add(FormeIndicateur("FC repos", "${fc.roundToInt()} bpm (moy. ${fcMoy.roundToInt()})", points, 0.15))
+            }
+            val batterie = parseNumberFrench(health.bodyBattery)?.takeIf { it > 0 }
+            if (batterie != null) add(FormeIndicateur("Body Battery", "${batterie.roundToInt()}", batterie.coerceIn(0.0, 100.0), 0.20))
+            val stress = parseNumberFrench(health.stress)?.takeIf { it > 0 }
+            if (stress != null) add(FormeIndicateur("Stress", "${stress.roundToInt()}", (100.0 - stress * 1.2).coerceIn(0.0, 100.0), 0.10))
+        }
+    }
+    if (indicateurs.isEmpty()) {
+        StyledSurfaceCard(modifier = modifier, border = BorderStroke(1.5.dp, palette.borderColor), solidColor = palette.subCardBg, gradient = palette.subCardGradient) {
+            Column(modifier = Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                SectionBadgePill("FORME DU JOUR", palette.accentGreen, titleFontFamily, Icons.Rounded.Favorite)
+                Text("Pas encore de données de forme : lance une synchro après le réveil pour récupérer sommeil, VFC et Body Battery.", style = MaterialTheme.typography.bodyMedium, fontFamily = bodyFontFamily, color = palette.textSecondary)
+            }
+        }
+        return
+    }
+    val score = (indicateurs.sumOf { it.points * it.poids } / indicateurs.sumOf { it.poids }).roundToInt()
+    val (verdict, couleur) = when { score >= 75 -> "Prêt pour l'intensité" to Color(0xFF16A34A); score >= 55 -> "Endurance facile conseillée" to Color(0xFFF59E0B); else -> "Récupération conseillée" to Color(0xFFDC2626) }
+    StyledSurfaceCard(modifier = modifier, border = BorderStroke(1.5.dp, palette.borderColor), solidColor = palette.subCardBg, gradient = palette.subCardGradient) {
+        Column(modifier = Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            SectionBadgePill("FORME DU JOUR", couleur, titleFontFamily, Icons.Rounded.Favorite)
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Text(verdict, style = MaterialTheme.typography.titleLarge, fontFamily = titleFontFamily, fontWeight = FontWeight.Bold, color = palette.textPrimary, modifier = Modifier.weight(1f))
+                Text("$score/100", style = MaterialTheme.typography.headlineMedium, fontFamily = titleFontFamily, fontWeight = FontWeight.Bold, color = couleur)
+            }
+            indicateurs.forEach { ind ->
+                val c = when { ind.points >= 75 -> Color(0xFF16A34A); ind.points >= 55 -> Color(0xFFF59E0B); else -> Color(0xFFDC2626) }
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Text("● ${ind.label}", style = MaterialTheme.typography.bodyMedium, fontFamily = bodyFontFamily, color = c, modifier = Modifier.weight(1f))
+                    Text(ind.detail, style = MaterialTheme.typography.bodyMedium, fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = palette.textPrimary)
+                }
+            }
+        }
+    }
+}
+@Composable private fun FormeDuJourPage(health: HealthSnapshot, rawRootJson: JSONObject?, palette: CockpitPalette, titleFontFamily: FontFamily, bodyFontFamily: FontFamily, modifier: Modifier = Modifier) {
+    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        FormeDuJourCard(health, rawRootJson, palette, titleFontFamily, bodyFontFamily, Modifier.fillMaxWidth())
+        Text("Verdict surtout fiable après une synchro du matin : la Body Battery baisse au fil de la journée.", style = MaterialTheme.typography.bodySmall, fontFamily = bodyFontFamily, color = palette.textMuted)
     }
 }
 @Composable private fun HealthHorizontalStrip(health: HealthSnapshot, activities: List<ActivityItem>, rawRootJson: JSONObject?, refMicroCatalog: Map<String, RefMicroCatalogEntry>, palette: CockpitPalette, titleFontFamily: FontFamily, bodyFontFamily: FontFamily, modifier: Modifier = Modifier) {
