@@ -1251,14 +1251,17 @@ fun mealMicroTotals(rows: List<MealDraftRowUi>): Map<String, Double> {
                 )
                 val qSlug = remember(searchFilter) { slugifyKey(searchFilter) }
 val refMatches = remember(qSlug, refMicro) {
+    val mots = qSlug.split(" ").filter { it.isNotBlank() }
     refMicro.values.filter { entry ->
-        qSlug.isBlank() ||
-            slugifyKey(entry.cle).contains(qSlug) ||
-            slugifyKey(entry.nom).contains(qSlug)
-    }.take(8)
+        if (mots.isEmpty()) true
+        else {
+            val cible = slugifyKey(entry.cle) + " " + slugifyKey(entry.nom)
+            mots.all { cible.contains(it) }
+        }
+    }.sortedBy { it.nom.lowercase(Locale.FRANCE) }
 }
 
-Text("Ref_Micro (${refMatches.size})", style = MaterialTheme.typography.labelLarge, fontFamily = bodyFontFamily, color = palette.accentGreen)
+Text(if (qSlug.isBlank()) "Ref_Micro (${refMicro.size})" else "Ref_Micro (${refMatches.size} sur ${refMicro.size})", style = MaterialTheme.typography.labelLarge, fontFamily = bodyFontFamily, color = palette.accentGreen)
 if (refMatches.isEmpty()) {
     Text("Aucun aliment dans Ref_Micro", style = MaterialTheme.typography.bodySmall, fontFamily = bodyFontFamily, color = palette.textMuted)
 } else {
