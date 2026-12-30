@@ -1134,9 +1134,32 @@ fun mealMicroTotals(rows: List<MealDraftRowUi>): Map<String, Double> {
 }
 
 
+    // Consommations d'alcool : journal local horodaté (SharedPreferences),
+    // filtré sur le jour affiché comme les repas.
+    var alcoholEntries by remember { mutableStateOf(loadAlcoholEntries(mealContext)) }
+    val alcoholDayEntries = alcoholEntries.filter { it.dateIso == selectedIso }
+    val alcoholDayKcal = alcoholDayEntries.sumOf { alcoholDrinkByKey(it.drinkKey)?.kcal ?: 0 }
+    fun addAlcohol(drink: AlcoholDrink) {
+        // Jour courant : heure actuelle. Jour passé : midi ce jour-là
+        // (heure neutre, la jauge ne concerne que le jour courant).
+        val ts = if (isToday) System.currentTimeMillis()
+            else selectedDate.atTime(12, 0).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+        alcoholEntries = alcoholEntries + AlcoholEntry(selectedIso, ts, drink.key)
+        saveAlcoholEntries(mealContext, alcoholEntries)
+        statusMessage = "${drink.name} ajouté${if (isToday) "" else " le $selectedIso"} : +${drink.kcal} kcal dans le résumé du jour."
+    }
+    fun removeLastAlcohol(drink: AlcoholDrink) {
+        val last = alcoholDayEntries.filter { it.drinkKey == drink.key }.maxByOrNull { it.timestampMs } ?: return
+        alcoholEntries = alcoholEntries - last
+        saveAlcoholEntries(mealContext, alcoholEntries)
+        statusMessage = "${drink.name} retiré : -${drink.kcal} kcal."
+    }
+
     val allRows = loggedByMeal.values.flatten()
     val dayTotals = mealTotals(allRows)
-    val eatenKcal = dayTotals.kcal.roundToInt()
+    // Kcal alcool injectées dans les « Mangées » du jour affiché (kcal
+    // seules : les macros P/G/L restent celles des repas).
+    val eatenKcal = dayTotals.kcal.roundToInt() + alcoholDayKcal
     val remainingKcal = totalBudgetKcal - eatenKcal
     val progress = if (totalBudgetKcal <= 0) 0f else (eatenKcal.toFloat() / totalBudgetKcal.toFloat()).coerceIn(0f, 1.25f)
 
@@ -1260,6 +1283,7 @@ fun mealMicroTotals(rows: List<MealDraftRowUi>): Map<String, Double> {
                     CockpitMacroBar("Protéines", dayTotals.protein, protTargetG, Color(0xFF34D399), bodyFontFamily, Modifier.weight(1f))
                     CockpitMacroBar("Lipides", dayTotals.fat, fatTargetG, Color(0xFFFBBF24), bodyFontFamily, Modifier.weight(1f))
                 }
+                if (alcoholDayKcal > 0) Text("🍷 dont alcool : $alcoholDayKcal kcal (comptées dans les Mangées, macros des repas inchangées)", style = MaterialTheme.typography.labelMedium, fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = Color(0xFFFBBF24))
             }
         }
 
@@ -1302,6 +1326,19 @@ fun mealMicroTotals(rows: List<MealDraftRowUi>): Map<String, Double> {
                 }
             }
         }
+
+        AlcoholBlock(
+            dayEntries = alcoholDayEntries,
+            allEntries = alcoholEntries,
+            isToday = isToday,
+            weightKg = weightKg,
+            palette = palette,
+            titleFontFamily = titleFontFamily,
+            bodyFontFamily = bodyFontFamily,
+            playClick = playClick,
+            onAdd = { addAlcohol(it) },
+            onRemoveLast = { removeLastAlcohol(it) }
+        )
 
         Button(onClick = { playClick(); showNewFoodForm = !showNewFoodForm }, shape = RoundedCornerShape(50), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFBBF24), contentColor = Color(0xFF141414)), modifier = Modifier.fillMaxWidth()) {
             Text(if (showNewFoodForm) "Masquer le nouvel aliment" else "+ Nouvel aliment dans ma base", fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold)
@@ -2896,7 +2933,23 @@ private fun parseMealMonthTotals(root: JSONObject?, refMicro: Map<String, RefMic
 private fun MealCalendarPage(root: JSONObject?, refMicro: Map<String, RefMicroCatalogEntry>, activities: List<ActivityItem>, weightKg: Double, palette: CockpitPalette, titleFontFamily: FontFamily, bodyFontFamily: FontFamily, modifier: Modifier = Modifier) {
     var month by remember { mutableStateOf(YearMonth.now()) }
     var selected by remember { mutableStateOf(LocalDate.now()) }
-    val totals = remember(root, refMicro) { parseMealMonthTotals(root, refMicro) }
+    val calendarContext = LocalContext.current
+    // Kcal alcool du journal local ajoutées aux totaux du calendrier
+    // (kcal seules, macros inchangées), y compris les jours sans repas.
+    val alcoholEntries = loadAlcoholEntries(calendarContext)
+    val alcoholKcalByDay = alcoholEntries.groupBy { it.dateIso }.mapValues { (_, list) ->
+        list.sumOf { alcoholDrinkByKey(it.drinkKey)?.kcal ?: 0 }
+    }
+    val totals = remember(root, refMicro, alcoholEntries) {
+        val merged = parseMealMonthTotals(root, refMicro).toMutableMap()
+        alcoholKcalByDay.forEach { (iso, kcal) ->
+            val date = runCatching { LocalDate.parse(iso) }.getOrNull() ?: return@forEach
+            val cur = merged[date]
+            merged[date] = if (cur == null) MealDayTotals(kcal.toDouble(), 0.0, 0.0, 0.0, emptyMap())
+                else cur.copy(kcal = cur.kcal + kcal)
+        }
+        merged.toMap()
+    }
     val activeByDay = remember(activities) {
         val map = mutableMapOf<LocalDate, Int>()
         activities.forEach { act ->
@@ -2958,7 +3011,7 @@ private fun MealCalendarPage(root: JSONObject?, refMicro: Map<String, RefMicroCa
             HorizontalDivider(color = palette.dividerColor)
             Text(selected.format(DateTimeFormatter.ofPattern("EEEE d MMMM yyyy", Locale.FRANCE)).replaceFirstChar { it.uppercase(Locale.FRANCE) }, style = MaterialTheme.typography.bodyMedium, fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = palette.textPrimary)
             if (sel == null) {
-                Text("Aucun repas saisi ce jour-là", style = MaterialTheme.typography.bodySmall, fontFamily = bodyFontFamily, color = palette.textMuted)
+                Text("Aucun repas ni alcool saisi ce jour-là", style = MaterialTheme.typography.bodySmall, fontFamily = bodyFontFamily, color = palette.textMuted)
             } else {
                 val budget = budgetFor(selected)
                 Text("${sel.kcal.roundToInt()} / $budget kcal" + if (sel.kcal <= budget) "  ✓ respecté" else "  ✗ dépassé de ${(sel.kcal - budget).roundToInt()} kcal", style = MaterialTheme.typography.bodyMedium, fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = if (sel.kcal <= budget) palette.accentGreen else palette.accentRed)
@@ -2966,6 +3019,8 @@ private fun MealCalendarPage(root: JSONObject?, refMicro: Map<String, RefMicroCa
                 sel.repas.entries.sortedBy { it.key }.forEach { (meal, mt) ->
                     Text("$meal : ${mt.kcal.roundToInt()} kcal (G ${mt.carbs.roundToInt()} • P ${mt.protein.roundToInt()} • L ${mt.fat.roundToInt()})", style = MaterialTheme.typography.bodySmall, fontFamily = bodyFontFamily, color = palette.textSecondary)
                 }
+                val selAlcoholKcal = alcoholKcalByDay[selected.toString()] ?: 0
+                if (selAlcoholKcal > 0) Text("🍷 dont alcool : $selAlcoholKcal kcal", style = MaterialTheme.typography.bodySmall, fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = palette.textSecondary)
             }
             Text("Budget du jour = base $GARMIN_BASE_CALORIES_KCAL kcal + calories actives des activités synchronisées ce jour-là.", style = MaterialTheme.typography.labelSmall, fontFamily = bodyFontFamily, color = palette.textMuted)
         }
@@ -3013,4 +3068,322 @@ private fun saveLocalMealFavorite(context: Context, name: String, repas: String,
     }
     arr.put(JSONObject().put("name", name).put("repas", repas).put("items", JSONArray(items)))
     context.getSharedPreferences("cockpit_meal_favorites", Context.MODE_PRIVATE).edit().putString("favorites_json", arr.toString()).apply()
+}
+
+// ─────────────────────────────────────────────────────────────────────────
+// Consommation alcool (page Repas)
+// Base de boissons standard, journal local horodaté, kcal injectées dans
+// le résumé du jour et le calendrier repas, jauge d'alcoolémie estimée
+// (Widmark) pour le jour courant.
+// ─────────────────────────────────────────────────────────────────────────
+
+private data class AlcoholDrink(
+    val key: String,
+    val name: String,
+    val volumeLabel: String,
+    val degreeLabel: String,
+    val kcal: Int,
+    val alcoholGrams: Double
+)
+
+// Valeurs standard arrondies (estimations) : grammes d'alcool pur =
+// volume (ml) × degré × 0,789 ; kcal = alcool (7 kcal/g) + sucres/glucides.
+private val ALCOHOL_DRINKS = listOf(
+    AlcoholDrink("vin_rouge", "Vin rouge", "verre 12,5 cl", "12,5 %", 100, 12.3),
+    AlcoholDrink("vin_blanc", "Vin blanc", "verre 12,5 cl", "12 %", 95, 11.8),
+    AlcoholDrink("vin_rose", "Vin rosé", "verre 12,5 cl", "12,5 %", 100, 12.3),
+    AlcoholDrink("demi_biere", "Demi-bière", "25 cl", "5 %", 110, 9.9),
+    AlcoholDrink("desperados", "Desperados", "bouteille 33 cl", "5,9 %", 190, 15.4),
+    AlcoholDrink("digestif", "Digestif", "4 cl", "40 %", 100, 12.6)
+)
+
+private fun alcoholDrinkByKey(key: String): AlcoholDrink? = ALCOHOL_DRINKS.firstOrNull { it.key == key }
+
+private data class AlcoholEntry(val dateIso: String, val timestampMs: Long, val drinkKey: String)
+
+private fun loadAlcoholEntries(context: Context): List<AlcoholEntry> {
+    val prefs = context.getSharedPreferences("cockpit_alcool", Context.MODE_PRIVATE)
+    val raw = prefs.getString("entries_json", "[]") ?: "[]"
+    return runCatching {
+        val arr = JSONArray(raw)
+        buildList {
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val dateIso = obj.optString("date").trim()
+                val ts = obj.optLong("ts", 0L)
+                val key = obj.optString("boisson").trim()
+                if (dateIso.isNotEmpty() && ts > 0L && alcoholDrinkByKey(key) != null) {
+                    add(AlcoholEntry(dateIso, ts, key))
+                }
+            }
+        }.sortedBy { it.timestampMs }
+    }.getOrDefault(emptyList())
+}
+
+private fun saveAlcoholEntries(context: Context, entries: List<AlcoholEntry>) {
+    val arr = JSONArray()
+    entries.sortedBy { it.timestampMs }.forEach { e ->
+        arr.put(JSONObject().put("date", e.dateIso).put("ts", e.timestampMs).put("boisson", e.drinkKey))
+    }
+    context.getSharedPreferences("cockpit_alcool", Context.MODE_PRIVATE)
+        .edit().putString("entries_json", arr.toString()).apply()
+}
+
+// Alcoolémie estimée (g/L) à l'instant atMs, modèle de Widmark simplifié :
+// absorption linéaire sur 45 min par consommation, coefficient homme 0,68,
+// élimination 0,15 g/L par heure, jamais négatif. Simulation minute par
+// minute depuis la première consommation des dernières 48 h, pour que
+// l'élimination ne « crédite » pas les périodes déjà revenues à zéro.
+private fun estimateBacGL(entries: List<AlcoholEntry>, weightKg: Double, atMs: Long): Double {
+    val weight = if (weightKg > 30.0) weightKg else 63.0
+    val recent = entries.filter { it.timestampMs in (atMs - 48L * 3600_000L)..atMs }
+        .sortedBy { it.timestampMs }
+    if (recent.isEmpty()) return 0.0
+    val absorptionMinutes = 45.0
+    var bac = 0.0
+    var t = recent.first().timestampMs
+    while (t < atMs) {
+        val stepMs = min(60_000L, atMs - t)
+        val stepMin = stepMs / 60_000.0
+        var absorbedGrams = 0.0
+        recent.forEach { e ->
+            val drink = alcoholDrinkByKey(e.drinkKey) ?: return@forEach
+            val elapsedMin = (t - e.timestampMs) / 60_000.0
+            if (elapsedMin >= 0.0 && elapsedMin < absorptionMinutes) {
+                absorbedGrams += drink.alcoholGrams * (stepMin / absorptionMinutes)
+            }
+        }
+        bac += absorbedGrams / (0.68 * weight)
+        bac = max(0.0, bac - 0.15 * (stepMin / 60.0))
+        t += stepMs
+    }
+    return bac
+}
+
+// Instant estimé où l'alcoolémie repasse sous le seuil (ou null si déjà
+// dessous / au-delà de 48 h). Recherche par pas de 5 minutes.
+private fun bacBelowThresholdAt(entries: List<AlcoholEntry>, weightKg: Double, fromMs: Long, threshold: Double): Long? {
+    if (estimateBacGL(entries, weightKg, fromMs) < threshold) return null
+    var t = fromMs
+    val limit = fromMs + 48L * 3600_000L
+    while (t < limit) {
+        t += 5L * 60_000L
+        if (estimateBacGL(entries, weightKg, t) < threshold) return t
+    }
+    return null
+}
+
+@Composable
+private fun AlcoholBlock(
+    dayEntries: List<AlcoholEntry>,
+    allEntries: List<AlcoholEntry>,
+    isToday: Boolean,
+    weightKg: Double,
+    palette: CockpitPalette,
+    titleFontFamily: FontFamily,
+    bodyFontFamily: FontFamily,
+    playClick: () -> Unit,
+    onAdd: (AlcoholDrink) -> Unit,
+    onRemoveLast: (AlcoholDrink) -> Unit
+) {
+    val dayKcal = dayEntries.sumOf { alcoholDrinkByKey(it.drinkKey)?.kcal ?: 0 }
+    val dayGrams = dayEntries.sumOf { alcoholDrinkByKey(it.drinkKey)?.alcoholGrams ?: 0.0 }
+    StyledSurfaceCard(modifier = Modifier.fillMaxWidth(), border = BorderStroke(1.5.dp, palette.borderColor), solidColor = palette.cardBg, gradient = palette.cardGradient) {
+        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                SectionBadgePill("🍷 CONSOMMATION ALCOOL", Color(0xFF7C2D12), titleFontFamily)
+                if (dayEntries.isNotEmpty()) {
+                    Text(
+                        "${dayEntries.size} conso • $dayKcal kcal • ${String.format(Locale.FRANCE, "%.0f", dayGrams)} g d'alcool",
+                        style = MaterialTheme.typography.labelMedium, fontFamily = bodyFontFamily,
+                        fontWeight = FontWeight.Bold, color = Color(0xFFFFFBF2)
+                    )
+                }
+            }
+            Text(
+                "Touche un verre pour l'ajouter au jour affiché, ses kcal partent dans les « Mangées ». Le − retire la dernière.",
+                style = MaterialTheme.typography.labelSmall, fontFamily = bodyFontFamily, color = Color(0xFFE7D8C1)
+            )
+            // Grille 2 colonnes x 3 rangees : les cases BD de Stephane
+            // (banderole = nom de la boisson) restent lisibles.
+            ALCOHOL_DRINKS.chunked(2).forEach { rowDrinks ->
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    rowDrinks.forEach { drink ->
+                        val count = dayEntries.count { it.drinkKey == drink.key }
+                        StyledSurfaceCard(
+                            modifier = Modifier.weight(1f).clickable { playClick(); onAdd(drink) },
+                            shape = RoundedCornerShape(14.dp),
+                            border = BorderStroke(if (count > 0) 2.dp else 1.dp, if (count > 0) Color(0xFF7C2D12) else palette.dividerColor),
+                            solidColor = Color(0xFFFFFBF2),
+                            gradient = palette.subCardGradient
+                        ) {
+                            Column(
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 8.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                AlcoholDrinkDrawing(
+                                    drink.key,
+                                    Modifier.fillMaxWidth().height(138.dp).clip(RoundedCornerShape(10.dp))
+                                )
+                                // Le nom est deja dans la banderole du dessin :
+                                // seule la ligne volume + kcal + degre reste.
+                                Text(
+                                    "${drink.volumeLabel} • ${drink.kcal} kcal • ${drink.degreeLabel}",
+                                    fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold,
+                                    fontSize = 13.sp, color = Color(0xFF7C2D12), maxLines = 1
+                                )
+                                // Badge xN et bouton - sous l'image, pour ne
+                                // jamais masquer la banderole ni le dessin.
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().height(32.dp),
+                                    horizontalArrangement = Arrangement.Center,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    if (count > 0) {
+                                        Surface(shape = RoundedCornerShape(50), color = Color(0xFFDC2626)) {
+                                            Text(
+                                                "×$count",
+                                                fontFamily = bodyFontFamily, fontWeight = FontWeight.ExtraBold,
+                                                fontSize = 13.sp, color = Color.White,
+                                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+                                            )
+                                        }
+                                        Spacer(Modifier.width(10.dp))
+                                        Surface(
+                                            shape = CircleShape, color = Color(0xFF141414),
+                                            modifier = Modifier.size(32.dp)
+                                                .clickable { playClick(); onRemoveLast(drink) }
+                                        ) {
+                                            Box(contentAlignment = Alignment.Center) {
+                                                Text("−", fontFamily = titleFontFamily, fontWeight = FontWeight.ExtraBold, fontSize = 18.sp, color = Color.White)
+                                            }
+                                        }
+                                    } else {
+                                        Text(
+                                            "Toucher pour ajouter",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontFamily = bodyFontFamily, color = Color(0xFF57534E), maxLines = 1
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if (isToday) {
+                AlcoholBacGauge(allEntries, weightKg, palette, titleFontFamily, bodyFontFamily)
+            } else {
+                Text(
+                    "Jauge d'alcoolémie : uniquement pour aujourd'hui. Les consommations ajoutées sur un jour passé sont enregistrées à midi.",
+                    style = MaterialTheme.typography.labelSmall, fontFamily = bodyFontFamily, color = Color(0xFFE7D8C1)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun AlcoholBacGauge(
+    allEntries: List<AlcoholEntry>,
+    weightKg: Double,
+    palette: CockpitPalette,
+    titleFontFamily: FontFamily,
+    bodyFontFamily: FontFamily
+) {
+    var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(60_000L)
+            nowMs = System.currentTimeMillis()
+        }
+    }
+    val weight = if (weightKg > 30.0) weightKg else 63.0
+    val bac = estimateBacGL(allEntries, weight, nowMs)
+    val bacColor = when {
+        bac >= 0.5 -> Color(0xFFDC2626)
+        bac >= 0.2 -> Color(0xFFF59E0B)
+        else -> Color(0xFF16A34A)
+    }
+    val timeFmt = DateTimeFormatter.ofPattern("HH:mm", Locale.FRANCE)
+    fun formatReturn(ms: Long?): String? {
+        if (ms == null) return null
+        val dt = LocalDateTime.ofInstant(Instant.ofEpochMilli(ms), ZoneId.systemDefault())
+        val prefix = if (dt.toLocalDate() == LocalDate.now()) "" else "demain "
+        return prefix + dt.format(timeFmt)
+    }
+    val below05 = if (bac >= 0.5) formatReturn(bacBelowThresholdAt(allEntries, weight, nowMs, 0.5)) else null
+    val below00 = if (bac > 0.005) formatReturn(bacBelowThresholdAt(allEntries, weight, nowMs, 0.005)) else null
+
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Text("Alcoolémie estimée", fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = Color(0xFFFFFBF2))
+            Surface(shape = RoundedCornerShape(50), color = bacColor) {
+                Text(
+                    "${String.format(Locale.FRANCE, "%.2f", bac)} g/L",
+                    fontFamily = titleFontFamily, fontWeight = FontWeight.ExtraBold, fontSize = 16.sp,
+                    color = Color.White, modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp)
+                )
+            }
+        }
+        // Jauge BD : échelle 0 → 1,0 g/L, zones vert / orange / rouge,
+        // marqueur noir épais à la valeur estimée.
+        Box(modifier = Modifier.fillMaxWidth().height(22.dp)) {
+            Row(modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(50)).background(Color.White)) {
+                Box(modifier = Modifier.weight(0.2f).fillMaxHeight().background(Color(0xFF16A34A)))
+                Box(modifier = Modifier.weight(0.3f).fillMaxHeight().background(Color(0xFFF59E0B)))
+                Box(modifier = Modifier.weight(0.5f).fillMaxHeight().background(Color(0xFFDC2626)))
+            }
+            Box(modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(50))) {
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val x = size.width * (bac / 1.0).coerceIn(0.0, 1.0).toFloat()
+                    drawLine(Color(0xFF141414), Offset(x, 0f), Offset(x, size.height), strokeWidth = 5.dp.toPx(), cap = StrokeCap.Round)
+                    drawCircle(Color.White, radius = 6.dp.toPx(), center = Offset(x, size.height / 2f))
+                    drawCircle(Color(0xFF141414), radius = 6.dp.toPx(), center = Offset(x, size.height / 2f), style = Stroke(width = 2.5.dp.toPx()))
+                }
+            }
+        }
+        Row(modifier = Modifier.fillMaxWidth()) {
+            Text("0", style = MaterialTheme.typography.labelSmall, fontFamily = bodyFontFamily, color = Color(0xFFE7D8C1), modifier = Modifier.weight(0.2f))
+            Text("0,2", style = MaterialTheme.typography.labelSmall, fontFamily = bodyFontFamily, color = Color(0xFFE7D8C1), modifier = Modifier.weight(0.3f))
+            Text("0,5 limite légale", style = MaterialTheme.typography.labelSmall, fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = Color(0xFFFBBF24), modifier = Modifier.weight(0.5f))
+        }
+        if (bac <= 0.005) {
+            Text("Aucune alcoolémie estimée pour l'instant.", style = MaterialTheme.typography.bodySmall, fontFamily = bodyFontFamily, color = Color(0xFFE7D8C1))
+        } else {
+            val parts = mutableListOf<String>()
+            if (below05 != null) parts += "retour sous 0,5 g/L vers $below05"
+            if (below00 != null) parts += "retour à ~0 vers $below00"
+            if (parts.isNotEmpty()) {
+                Text("⏳ " + parts.joinToString(" • "), style = MaterialTheme.typography.bodySmall, fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = Color(0xFFFFFBF2))
+            }
+        }
+        Text(
+            "⚠️ Estimation indicative (Widmark, poids ${String.format(Locale.FRANCE, "%.0f", weight)} kg, absorption ~45 min, élimination 0,15 g/L/h) — elle ne remplace pas un éthylotest. Ne conduis pas après avoir bu.",
+            style = MaterialTheme.typography.labelSmall, fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = Color(0xFFFBBF24)
+        )
+    }
+}
+
+
+// Cases bande dessinee fournies par Stephane (planche decoupee telle
+// quelle, banderoles et onomatopées conservees), drawables alcool_*
+// dans app/src/main/res/drawable-nodpi/.
+@Composable
+private fun AlcoholDrinkDrawing(drinkKey: String, modifier: Modifier = Modifier) {
+    val (resId, description) = when (drinkKey) {
+        "vin_rouge" -> R.drawable.alcool_vin_rouge to "Verre de vin rouge"
+        "vin_blanc" -> R.drawable.alcool_vin_blanc to "Verre de vin blanc"
+        "vin_rose" -> R.drawable.alcool_vin_rose to "Verre de vin rosé"
+        "demi_biere" -> R.drawable.alcool_demi_biere to "Chope de bière"
+        "desperados" -> R.drawable.alcool_desperados to "Bouteille de Desperados"
+        else -> R.drawable.alcool_digestif to "Verre de digestif"
+    }
+    Image(
+        painter = painterResource(resId),
+        contentDescription = description,
+        modifier = modifier,
+        contentScale = ContentScale.Fit
+    )
 }
