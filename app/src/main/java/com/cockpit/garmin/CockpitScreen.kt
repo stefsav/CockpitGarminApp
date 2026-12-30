@@ -211,6 +211,7 @@ enum class CockpitPage(val menuLabel: String) {
     FORME("Forme du jour"),
     REPAS("Repas & Favoris"),
     CALENDRIER_REPAS("Calendrier repas"),
+    ALCOOL("Consommation alcool"),
     HYDRATATION("Hydratation"),
     RESERVE("Micronutrition"),
     JEUNE("Jeûne intermittent"),
@@ -229,6 +230,7 @@ private fun pageEmoji(page: CockpitPage): String = when (page) {
     CockpitPage.AGENDA -> "🗓️"
     CockpitPage.REPAS -> "🍽️"
     CockpitPage.CALENDRIER_REPAS -> "📆"
+    CockpitPage.ALCOOL -> "🍷"
     CockpitPage.HYDRATATION -> "💧"
     CockpitPage.JEUNE -> "⏳"
     CockpitPage.CALENDRIER_JEUNE -> "📅"
@@ -1053,7 +1055,14 @@ private fun MealsCockpitPage(
     titleFontFamily: FontFamily,
     bodyFontFamily: FontFamily,
     playClick: () -> Unit,
-    onSaved: () -> Unit
+    onSaved: () -> Unit,
+    // Jour affiche et journal alcool partages avec la page Alcool
+    // (etat remonte dans CockpitScreen) : meme jour, memes entrees,
+    // aucun double comptage.
+    selectedDateIso: String,
+    onSelectedDateChange: (String) -> Unit,
+    alcoholEntries: List<AlcoholEntry>,
+    onOpenAlcoholPage: () -> Unit
 ) {
     val scope = rememberCoroutineScope()
     val mealContext = LocalContext.current
@@ -1062,7 +1071,6 @@ private fun MealsCockpitPage(
         (localFavorites + templates.filter { tpl -> localFavorites.none { it.name.equals(tpl.name, ignoreCase = true) } })
     }
     val today = remember { LocalDate.now() }
-    var selectedDateIso by rememberSaveable { mutableStateOf(today.toString()) }
     val selectedDate = remember(selectedDateIso) {
         val parsed = runCatching { LocalDate.parse(selectedDateIso) }.getOrDefault(today)
         if (parsed.isAfter(today)) today else parsed
@@ -1134,26 +1142,11 @@ fun mealMicroTotals(rows: List<MealDraftRowUi>): Map<String, Double> {
 }
 
 
-    // Consommations d'alcool : journal local horodaté (SharedPreferences),
-    // filtré sur le jour affiché comme les repas.
-    var alcoholEntries by remember { mutableStateOf(loadAlcoholEntries(mealContext)) }
+    // Consommations d'alcool : journal partage (page Alcool), filtre sur
+    // le jour affiche comme les repas. L'ajout se fait sur la page dediee ;
+    // ici, seul le bloc compact sous les repas affiche le total du jour.
     val alcoholDayEntries = alcoholEntries.filter { it.dateIso == selectedIso }
     val alcoholDayKcal = alcoholDayEntries.sumOf { alcoholDrinkByKey(it.drinkKey)?.kcal ?: 0 }
-    fun addAlcohol(drink: AlcoholDrink) {
-        // Jour courant : heure actuelle. Jour passé : midi ce jour-là
-        // (heure neutre, la jauge ne concerne que le jour courant).
-        val ts = if (isToday) System.currentTimeMillis()
-            else selectedDate.atTime(12, 0).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
-        alcoholEntries = alcoholEntries + AlcoholEntry(selectedIso, ts, drink.key)
-        saveAlcoholEntries(mealContext, alcoholEntries)
-        statusMessage = "${drink.name} ajouté${if (isToday) "" else " le $selectedIso"} : +${drink.kcal} kcal dans le résumé du jour."
-    }
-    fun removeLastAlcohol(drink: AlcoholDrink) {
-        val last = alcoholDayEntries.filter { it.drinkKey == drink.key }.maxByOrNull { it.timestampMs } ?: return
-        alcoholEntries = alcoholEntries - last
-        saveAlcoholEntries(mealContext, alcoholEntries)
-        statusMessage = "${drink.name} retiré : -${drink.kcal} kcal."
-    }
 
     val allRows = loggedByMeal.values.flatten()
     val dayTotals = mealTotals(allRows)
@@ -1227,7 +1220,7 @@ fun mealMicroTotals(rows: List<MealDraftRowUi>): Map<String, Double> {
                     Surface(
                         shape = CircleShape,
                         color = Color(0xFFFBBF24),
-                        modifier = Modifier.size(44.dp).clickable { playClick(); selectedDateIso = selectedDate.minusDays(1).toString() }
+                        modifier = Modifier.size(44.dp).clickable { playClick(); onSelectedDateChange(selectedDate.minusDays(1).toString()) }
                     ) {
                         Box(contentAlignment = Alignment.Center) { Text("◀", fontFamily = titleFontFamily, fontWeight = FontWeight.ExtraBold, fontSize = 18.sp, color = Color(0xFF141414)) }
                     }
@@ -1237,7 +1230,7 @@ fun mealMicroTotals(rows: List<MealDraftRowUi>): Map<String, Double> {
                             Surface(
                                 shape = RoundedCornerShape(50),
                                 color = Color(0xFFFBBF24),
-                                modifier = Modifier.clickable { playClick(); selectedDateIso = today.toString() }
+                                modifier = Modifier.clickable { playClick(); onSelectedDateChange(today.toString()) }
                             ) {
                                 Text("↩ Revenir à aujourd'hui", style = MaterialTheme.typography.labelSmall, fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = Color(0xFF141414), modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp))
                             }
@@ -1246,7 +1239,7 @@ fun mealMicroTotals(rows: List<MealDraftRowUi>): Map<String, Double> {
                     Surface(
                         shape = CircleShape,
                         color = if (isToday) Color(0xFFFBBF24).copy(alpha = 0.35f) else Color(0xFFFBBF24),
-                        modifier = Modifier.size(44.dp).clickable(enabled = !isToday) { playClick(); selectedDateIso = selectedDate.plusDays(1).toString() }
+                        modifier = Modifier.size(44.dp).clickable(enabled = !isToday) { playClick(); onSelectedDateChange(selectedDate.plusDays(1).toString()) }
                     ) {
                         Box(contentAlignment = Alignment.Center) { Text("▶", fontFamily = titleFontFamily, fontWeight = FontWeight.ExtraBold, fontSize = 18.sp, color = Color(0xFF141414)) }
                     }
@@ -1327,7 +1320,10 @@ fun mealMicroTotals(rows: List<MealDraftRowUi>): Map<String, Double> {
             }
         }
 
-        AlcoholBlock(
+        // Bloc compact sous la liste des repas : total alcool du jour
+        // affiche (deja compte dans les Mangées ci-dessus), tap = page
+        // Alcool dediee ou l'on ajoute/retire les verres.
+        AlcoholCompactBlock(
             dayEntries = alcoholDayEntries,
             allEntries = alcoholEntries,
             isToday = isToday,
@@ -1336,8 +1332,7 @@ fun mealMicroTotals(rows: List<MealDraftRowUi>): Map<String, Double> {
             titleFontFamily = titleFontFamily,
             bodyFontFamily = bodyFontFamily,
             playClick = playClick,
-            onAdd = { addAlcohol(it) },
-            onRemoveLast = { removeLastAlcohol(it) }
+            onOpen = onOpenAlcoholPage
         )
 
         Button(onClick = { playClick(); showNewFoodForm = !showNewFoodForm }, shape = RoundedCornerShape(50), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFBBF24), contentColor = Color(0xFF141414)), modifier = Modifier.fillMaxWidth()) {
@@ -2206,6 +2201,36 @@ fun CockpitScreen(viewModel: CockpitViewModel, endpointUrl: String, autoRefreshM
         CockpitPage.values().firstOrNull { it.name == currentPageName } ?: CockpitPage.FETE_METEO
     }
 
+    // Jour affiche partage Repas <-> page Alcool, et journal alcool
+    // partage (meme SharedPreferences cockpit_alcool) : un verre ajoute
+    // sur la page Alcool se reflete immediatement dans le bloc compact
+    // Repas, les Mangées et le Calendrier repas, sans double comptage.
+    var sharedMealDateIso by rememberSaveable { mutableStateOf(LocalDate.now().toString()) }
+    var alcoholEntries by remember(context) { mutableStateOf(loadAlcoholEntries(context)) }
+    fun alcoholEffectiveDate(): LocalDate {
+        val today = LocalDate.now()
+        val parsed = runCatching { LocalDate.parse(sharedMealDateIso) }.getOrDefault(today)
+        return if (parsed.isAfter(today)) today else parsed
+    }
+    fun addAlcohol(drink: AlcoholDrink) {
+        val date = alcoholEffectiveDate()
+        // Jour courant : heure actuelle. Jour passe : midi ce jour-la
+        // (heure neutre, la jauge ne concerne que le jour courant).
+        val ts = if (date == LocalDate.now()) System.currentTimeMillis()
+            else date.atTime(12, 0).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+        val updated = alcoholEntries + AlcoholEntry(date.toString(), ts, drink.key)
+        alcoholEntries = updated
+        saveAlcoholEntries(context, updated)
+    }
+    fun removeLastAlcohol(drink: AlcoholDrink) {
+        val iso = alcoholEffectiveDate().toString()
+        val last = alcoholEntries.filter { it.dateIso == iso && it.drinkKey == drink.key }
+            .maxByOrNull { it.timestampMs } ?: return
+        val updated = alcoholEntries - last
+        alcoholEntries = updated
+        saveAlcoholEntries(context, updated)
+    }
+
     var fastingMonth by remember { mutableStateOf(YearMonth.now()) }
     var fastingCalendarVersion by remember { mutableIntStateOf(0) }
     var editingFastingDay by remember { mutableStateOf<Int?>(null) }
@@ -2375,11 +2400,27 @@ fun CockpitScreen(viewModel: CockpitViewModel, endpointUrl: String, autoRefreshM
                         titleFontFamily = titleFontFamily,
                         bodyFontFamily = bodyFontFamily,
                         playClick = playClick,
-                        onSaved = { if (endpointUrl.isNotBlank()) viewModel.refresh(endpointUrl) }
+                        onSaved = { if (endpointUrl.isNotBlank()) viewModel.refresh(endpointUrl) },
+                        selectedDateIso = sharedMealDateIso,
+                        onSelectedDateChange = { sharedMealDateIso = it },
+                        alcoholEntries = alcoholEntries,
+                        onOpenAlcoholPage = { currentPageName = CockpitPage.ALCOOL.name }
                     )
                     CockpitPage.AGENDA -> AgendaPage(effectiveAgenda, rawRootJson, activities, palette, titleFontFamily, bodyFontFamily, Modifier.fillMaxWidth())
                     CockpitPage.FORME -> FormeDuJourPage(health, rawRootJson, palette, titleFontFamily, bodyFontFamily, Modifier.fillMaxWidth())
-                    CockpitPage.CALENDRIER_REPAS -> MealCalendarPage(rawRootJson, refMicroCatalog, activities, athleteWeightKg, palette, titleFontFamily, bodyFontFamily, Modifier.fillMaxWidth())
+                    CockpitPage.CALENDRIER_REPAS -> MealCalendarPage(rawRootJson, refMicroCatalog, activities, athleteWeightKg, alcoholEntries, palette, titleFontFamily, bodyFontFamily, Modifier.fillMaxWidth())
+                    CockpitPage.ALCOOL -> AlcoholPage(
+                        selectedDateIso = sharedMealDateIso,
+                        onSelectedDateChange = { sharedMealDateIso = it },
+                        allEntries = alcoholEntries,
+                        weightKg = athleteWeightKg,
+                        palette = palette,
+                        titleFontFamily = titleFontFamily,
+                        bodyFontFamily = bodyFontFamily,
+                        playClick = playClick,
+                        onAdd = { addAlcohol(it) },
+                        onRemoveLast = { removeLastAlcohol(it) }
+                    )
                     CockpitPage.HYDRATATION -> HydrationPage(endpointUrl, todayIso, hydrationToday, activeBurnedToday, palette, titleFontFamily, bodyFontFamily, playClick) { if (endpointUrl.isNotBlank()) viewModel.refresh(endpointUrl) }
                     CockpitPage.JEUNE -> IntermittentFastingPage(palette, titleFontFamily, bodyFontFamily, playClick, { currentPageName = CockpitPage.CALENDRIER_JEUNE.name }, Modifier.fillMaxWidth())
                     CockpitPage.CALENDRIER_JEUNE -> FastingCalendarPage(fastingMonth, fastingMonthRecords, palette, titleFontFamily, bodyFontFamily, { fastingMonth = fastingMonth.minusMonths(1) }, { fastingMonth = fastingMonth.plusMonths(1) }, { day -> editingFastingDay = day; fastingHoursInput = fastingMonthRecords.firstOrNull { it.dayOfMonth == day }?.hours?.let { String.format(Locale.ROOT, "%.1f", it) } ?: "" }, { currentPageName = CockpitPage.JEUNE.name }, Modifier.fillMaxWidth())
@@ -2930,13 +2971,11 @@ private fun parseMealMonthTotals(root: JSONObject?, refMicro: Map<String, RefMic
 }
 
 @Composable
-private fun MealCalendarPage(root: JSONObject?, refMicro: Map<String, RefMicroCatalogEntry>, activities: List<ActivityItem>, weightKg: Double, palette: CockpitPalette, titleFontFamily: FontFamily, bodyFontFamily: FontFamily, modifier: Modifier = Modifier) {
+private fun MealCalendarPage(root: JSONObject?, refMicro: Map<String, RefMicroCatalogEntry>, activities: List<ActivityItem>, weightKg: Double, alcoholEntries: List<AlcoholEntry>, palette: CockpitPalette, titleFontFamily: FontFamily, bodyFontFamily: FontFamily, modifier: Modifier = Modifier) {
     var month by remember { mutableStateOf(YearMonth.now()) }
     var selected by remember { mutableStateOf(LocalDate.now()) }
-    val calendarContext = LocalContext.current
-    // Kcal alcool du journal local ajoutées aux totaux du calendrier
+    // Kcal alcool du journal partage ajoutées aux totaux du calendrier
     // (kcal seules, macros inchangées), y compris les jours sans repas.
-    val alcoholEntries = loadAlcoholEntries(calendarContext)
     val alcoholKcalByDay = alcoholEntries.groupBy { it.dateIso }.mapValues { (_, list) ->
         list.sumOf { alcoholDrinkByKey(it.drinkKey)?.kcal ?: 0 }
     }
@@ -3071,7 +3110,7 @@ private fun saveLocalMealFavorite(context: Context, name: String, repas: String,
 }
 
 // ─────────────────────────────────────────────────────────────────────────
-// Consommation alcool (page Repas)
+// Consommation alcool (page dediee + bloc compact page Repas)
 // Base de boissons standard, journal local horodaté, kcal injectées dans
 // le résumé du jour et le calendrier repas, jauge d'alcoolémie estimée
 // (Widmark) pour le jour courant.
@@ -3089,11 +3128,11 @@ private data class AlcoholDrink(
 // Valeurs standard arrondies (estimations) : grammes d'alcool pur =
 // volume (ml) × degré × 0,789 ; kcal = alcool (7 kcal/g) + sucres/glucides.
 private val ALCOHOL_DRINKS = listOf(
-    AlcoholDrink("vin_rouge", "Vin rouge", "verre 12,5 cl", "12,5 %", 100, 12.3),
-    AlcoholDrink("vin_blanc", "Vin blanc", "verre 12,5 cl", "12 %", 95, 11.8),
-    AlcoholDrink("vin_rose", "Vin rosé", "verre 12,5 cl", "12,5 %", 100, 12.3),
+    AlcoholDrink("vin_rouge", "Vin rouge", "12,5 cl", "12,5 %", 100, 12.3),
+    AlcoholDrink("vin_blanc", "Vin blanc", "12,5 cl", "12 %", 95, 11.8),
+    AlcoholDrink("vin_rose", "Vin rosé", "12,5 cl", "12,5 %", 100, 12.3),
     AlcoholDrink("demi_biere", "Demi-bière", "25 cl", "5 %", 110, 9.9),
-    AlcoholDrink("desperados", "Desperados", "bouteille 33 cl", "5,9 %", 190, 15.4),
+    AlcoholDrink("desperados", "Desperados", "33 cl", "5,9 %", 190, 15.4),
     AlcoholDrink("digestif", "Digestif", "4 cl", "40 %", 100, 12.6)
 )
 
@@ -3173,6 +3212,202 @@ private fun bacBelowThresholdAt(entries: List<AlcoholEntry>, weightKg: Double, f
     return null
 }
 
+// Page dediee « Consommation alcool » (menu + swipe, juste apres le
+// Calendrier repas) : grille complete des cases BD de Stephane, compteurs,
+// bouton -, jauge. Meme jour affiche partage que la page Repas
+// (navigation ◀ ▶ identique, pas de jour futur).
+@Composable
+private fun AlcoholPage(
+    selectedDateIso: String,
+    onSelectedDateChange: (String) -> Unit,
+    allEntries: List<AlcoholEntry>,
+    weightKg: Double,
+    palette: CockpitPalette,
+    titleFontFamily: FontFamily,
+    bodyFontFamily: FontFamily,
+    playClick: () -> Unit,
+    onAdd: (AlcoholDrink) -> Unit,
+    onRemoveLast: (AlcoholDrink) -> Unit
+) {
+    val today = remember { LocalDate.now() }
+    val selectedDate = remember(selectedDateIso) {
+        val parsed = runCatching { LocalDate.parse(selectedDateIso) }.getOrDefault(today)
+        if (parsed.isAfter(today)) today else parsed
+    }
+    val selectedIso = selectedDate.toString()
+    val isToday = selectedDate == today
+    val dayEntries = allEntries.filter { it.dateIso == selectedIso }
+    var statusMessage by remember { mutableStateOf<String?>(null) }
+
+    Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        StyledSurfaceCard(modifier = Modifier.fillMaxWidth(), border = BorderStroke(1.5.dp, palette.borderColor), solidColor = palette.cardBg, gradient = palette.cardGradient) {
+            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Surface(
+                        shape = CircleShape,
+                        color = Color(0xFFFBBF24),
+                        modifier = Modifier.size(44.dp).clickable { playClick(); onSelectedDateChange(selectedDate.minusDays(1).toString()) }
+                    ) {
+                        Box(contentAlignment = Alignment.Center) { Text("◀", fontFamily = titleFontFamily, fontWeight = FontWeight.ExtraBold, fontSize = 18.sp, color = Color(0xFF141414)) }
+                    }
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(if (isToday) "Aujourd'hui" else formatFrenchDayMonthYear(selectedDate), style = MaterialTheme.typography.titleMedium, fontFamily = titleFontFamily, fontWeight = FontWeight.Bold, color = Color(0xFFFFFBF2), maxLines = 1)
+                        if (!isToday) {
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = Color(0xFFFBBF24),
+                                modifier = Modifier.clickable { playClick(); onSelectedDateChange(today.toString()) }
+                            ) {
+                                Text("↩ Revenir à aujourd'hui", style = MaterialTheme.typography.labelSmall, fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = Color(0xFF141414), modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp))
+                            }
+                        }
+                    }
+                    Surface(
+                        shape = CircleShape,
+                        color = if (isToday) Color(0xFFFBBF24).copy(alpha = 0.35f) else Color(0xFFFBBF24),
+                        modifier = Modifier.size(44.dp).clickable(enabled = !isToday) { playClick(); onSelectedDateChange(selectedDate.plusDays(1).toString()) }
+                    ) {
+                        Box(contentAlignment = Alignment.Center) { Text("▶", fontFamily = titleFontFamily, fontWeight = FontWeight.ExtraBold, fontSize = 18.sp, color = Color(0xFF141414)) }
+                    }
+                }
+                Text(
+                    "Même jour que la page Repas : les kcal ajoutées ici partent dans les « Mangées » de ce jour-là.",
+                    style = MaterialTheme.typography.labelSmall, fontFamily = bodyFontFamily, color = Color(0xFFE7D8C1)
+                )
+            }
+        }
+        statusMessage?.let { msg ->
+            StyledSurfaceCard(modifier = Modifier.fillMaxWidth(), border = BorderStroke(1.dp, Color(0xFFFBBF24)), solidColor = palette.subCardBg, gradient = palette.subCardGradient) {
+                Text(msg, fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = palette.textPrimary, modifier = Modifier.padding(12.dp))
+            }
+        }
+        AlcoholBlock(
+            dayEntries = dayEntries,
+            allEntries = allEntries,
+            isToday = isToday,
+            weightKg = weightKg,
+            palette = palette,
+            titleFontFamily = titleFontFamily,
+            bodyFontFamily = bodyFontFamily,
+            playClick = playClick,
+            onAdd = { drink ->
+                onAdd(drink)
+                statusMessage = "${drink.name} ajouté${if (isToday) "" else " le $selectedIso"} : +${drink.kcal} kcal dans les Mangées du jour."
+            },
+            onRemoveLast = { drink ->
+                onRemoveLast(drink)
+                statusMessage = "${drink.name} retiré : -${drink.kcal} kcal."
+            }
+        )
+    }
+}
+
+// Bloc compact sous la liste des repas (page Repas) : total alcool du jour
+// affiche, deja compte dans les Mangées. Tap = ouvre la page Alcool
+// dediee (pas d'ajout rapide ici, pour eviter les taps accidentels).
+@Composable
+private fun AlcoholCompactBlock(
+    dayEntries: List<AlcoholEntry>,
+    allEntries: List<AlcoholEntry>,
+    isToday: Boolean,
+    weightKg: Double,
+    palette: CockpitPalette,
+    titleFontFamily: FontFamily,
+    bodyFontFamily: FontFamily,
+    playClick: () -> Unit,
+    onOpen: () -> Unit
+) {
+    val dayKcal = dayEntries.sumOf { alcoholDrinkByKey(it.drinkKey)?.kcal ?: 0 }
+    val shortNames = mapOf(
+        "vin_rouge" to "Rouge", "vin_blanc" to "Blanc", "vin_rose" to "Rosé",
+        "demi_biere" to "Demi", "desperados" to "Desperados", "digestif" to "Digestif"
+    )
+    val detail = ALCOHOL_DRINKS.mapNotNull { drink ->
+        val count = dayEntries.count { it.drinkKey == drink.key }
+        if (count > 0) "${shortNames[drink.key] ?: drink.name} ×$count" else null
+    }.joinToString(" • ")
+    // Alcoolemie du moment (jour courant uniquement), rafraichie chaque minute.
+    var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(isToday) {
+        if (isToday) {
+            while (true) {
+                delay(60_000L)
+                nowMs = System.currentTimeMillis()
+            }
+        }
+    }
+    val bac = if (isToday) estimateBacGL(allEntries, weightKg, nowMs) else 0.0
+    val bacColor = when {
+        bac >= 0.5 -> Color(0xFFDC2626)
+        bac >= 0.2 -> Color(0xFFF59E0B)
+        else -> Color(0xFF16A34A)
+    }
+    StyledSurfaceCard(
+        modifier = Modifier.fillMaxWidth().clickable { playClick(); onOpen() },
+        border = BorderStroke(1.5.dp, palette.borderColor),
+        solidColor = palette.cardBg,
+        gradient = palette.cardGradient
+    ) {
+        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                SectionBadgePill("🍷 CONSO ALCOOL", Color(0xFF7C2D12), titleFontFamily)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (dayKcal > 0) {
+                        Surface(shape = RoundedCornerShape(50), color = Color(0xFFFBBF24)) {
+                            Text(
+                                "+$dayKcal kcal",
+                                fontFamily = bodyFontFamily, fontWeight = FontWeight.ExtraBold, fontSize = 13.sp,
+                                color = Color(0xFF141414), modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
+                    Text("→", fontFamily = titleFontFamily, fontWeight = FontWeight.ExtraBold, fontSize = 20.sp, color = Color(0xFFFFFBF2))
+                }
+            }
+            if (dayEntries.isEmpty()) {
+                Text(
+                    "Aucun verre ${if (isToday) "aujourd'hui" else "ce jour-là"} • touche pour ouvrir la page alcool et ajouter.",
+                    style = MaterialTheme.typography.bodySmall, fontFamily = bodyFontFamily, color = Color(0xFFE7D8C1)
+                )
+            } else {
+                Text(
+                    "${dayEntries.size} verre${if (dayEntries.size > 1) "s" else ""} • +$dayKcal kcal comptées dans les Mangées",
+                    style = MaterialTheme.typography.bodyMedium, fontFamily = bodyFontFamily,
+                    fontWeight = FontWeight.Bold, color = Color(0xFFFFFBF2)
+                )
+                if (detail.isNotBlank()) {
+                    Text(detail, style = MaterialTheme.typography.bodySmall, fontFamily = bodyFontFamily, color = Color(0xFFE7D8C1))
+                }
+            }
+            if (isToday) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        "Alcoolémie estimée : ${String.format(Locale.FRANCE, "%.2f", bac)} g/L",
+                        style = MaterialTheme.typography.labelMedium, fontFamily = bodyFontFamily,
+                        fontWeight = FontWeight.Bold, color = Color(0xFFFFFBF2)
+                    )
+                    // Mini-jauge 0 → 1,0 g/L, zones vert / orange / rouge.
+                    Box(modifier = Modifier.weight(1f).height(12.dp)) {
+                        Row(modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(50)).background(Color.White)) {
+                            Box(modifier = Modifier.weight(0.2f).fillMaxHeight().background(Color(0xFF16A34A)))
+                            Box(modifier = Modifier.weight(0.3f).fillMaxHeight().background(Color(0xFFF59E0B)))
+                            Box(modifier = Modifier.weight(0.5f).fillMaxHeight().background(Color(0xFFDC2626)))
+                        }
+                        Box(modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(50))) {
+                            Canvas(modifier = Modifier.fillMaxSize()) {
+                                val x = size.width * (bac / 1.0).coerceIn(0.0, 1.0).toFloat()
+                                drawLine(Color(0xFF141414), Offset(x, 0f), Offset(x, size.height), strokeWidth = 4.dp.toPx(), cap = StrokeCap.Round)
+                                drawCircle(bacColor, radius = 4.5.dp.toPx(), center = Offset(x, size.height / 2f))
+                                drawCircle(Color(0xFF141414), radius = 4.5.dp.toPx(), center = Offset(x, size.height / 2f), style = Stroke(width = 2.dp.toPx()))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun AlcoholBlock(
     dayEntries: List<AlcoholEntry>,
@@ -3227,9 +3462,10 @@ private fun AlcoholBlock(
                                     Modifier.fillMaxWidth().height(138.dp).clip(RoundedCornerShape(10.dp))
                                 )
                                 // Le nom est deja dans la banderole du dessin :
-                                // seule la ligne volume + kcal + degre reste.
+                                // ligne courte volume + kcal (le degre coupait
+                                // la ligne sur les captures de Stephane).
                                 Text(
-                                    "${drink.volumeLabel} • ${drink.kcal} kcal • ${drink.degreeLabel}",
+                                    "${drink.volumeLabel} • ${drink.kcal} kcal",
                                     fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold,
                                     fontSize = 13.sp, color = Color(0xFF7C2D12), maxLines = 1
                                 )
