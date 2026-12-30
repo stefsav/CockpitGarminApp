@@ -61,6 +61,7 @@ import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
@@ -1025,7 +1026,7 @@ private data class MicroTarget(val name: String, val unit: String, val value: Fl
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 private fun MealsCockpitPage(
     endpointUrl: String,
@@ -1140,12 +1141,26 @@ fun mealMicroTotals(rows: List<MealDraftRowUi>): Map<String, Double> {
     var searchFilter by remember { mutableStateOf("") }
     var favoriteSearch by remember { mutableStateOf("") }
     var editorTab by remember { mutableStateOf("base") }
+    // Garde-fou anti-perte : nombre de lignes enregistrées à l'ouverture et
+    // suppressions explicites (corbeille) pendant l'édition.
+    var editorInitialCount by remember { mutableIntStateOf(0) }
+    var editorExplicitDeletions by remember { mutableIntStateOf(0) }
+    var editorMessage by remember { mutableStateOf<String?>(null) }
+    var noteOpenRows by remember { mutableStateOf<Set<Int>>(emptySet()) }
     var showNewFoodForm by rememberSaveable { mutableStateOf(false) }
 
-    fun openEditor(meal: String, forceEmpty: Boolean = false) {
+    // Le bouton + et le clic sur la bande du repas ouvrent LE MEME editeur,
+    // toujours pre-charge avec toutes les lignes deja enregistrees du repas
+    // du jour affiche : valider renvoie la liste complete affichee, jamais
+    // le seul nouvel aliment.
+    fun openEditor(meal: String) {
         activeMeal = meal
-        draftRows = if (forceEmpty) listOf(MealDraftRowUi("", "100", meal))
-        else loggedByMeal[meal].orEmpty().ifEmpty { listOf(MealDraftRowUi("", "100", meal)) }
+        val existing = loggedByMeal[meal].orEmpty()
+        draftRows = existing
+        editorInitialCount = existing.count { it.cle.isNotBlank() }
+        editorExplicitDeletions = 0
+        editorMessage = null
+        noteOpenRows = emptySet()
         templateNameInput = ""
         searchFilter = ""
         favoriteSearch = ""
@@ -1250,7 +1265,7 @@ fun mealMicroTotals(rows: List<MealDraftRowUi>): Map<String, Double> {
                     }.joinToString(", ")
 
                     StyledSurfaceCard(
-                        modifier = Modifier.fillMaxWidth().clickable { playClick(); openEditor(meal, false) },
+                        modifier = Modifier.fillMaxWidth().clickable { playClick(); openEditor(meal) },
                         shape = RoundedCornerShape(14.dp),
                         border = BorderStroke(1.dp, palette.dividerColor),
                         solidColor = palette.subCardBg,
@@ -1265,7 +1280,7 @@ fun mealMicroTotals(rows: List<MealDraftRowUi>): Map<String, Double> {
                             Surface(
                                 shape = CircleShape,
                                 color = Color(0xFFFBBF24),
-                                modifier = Modifier.size(38.dp).clickable { playClick(); openEditor(meal, true) }
+                                modifier = Modifier.size(38.dp).clickable { playClick(); openEditor(meal) }
                             ) {
                                 Box(contentAlignment = Alignment.Center) { Icon(Icons.Rounded.Add, contentDescription = "Ajouter", tint = Color(0xFF141414)) }
                             }
@@ -1282,30 +1297,57 @@ fun mealMicroTotals(rows: List<MealDraftRowUi>): Map<String, Double> {
     }
     if (showEditor) {
         val draftTotals = mealTotals(draftRows)
-        val draftMicros = remember(draftRows, refMicro) {
-    mealMicroTotals(draftRows)
-    }
+        val draftMicros = remember(draftRows, refMicro) { mealMicroTotals(draftRows) }
+        val microLabels = mapOf(
+            "Mg_mg" to ("Magnésium" to "mg"), "K_mg" to ("Potassium" to "mg"),
+            "Ca_mg" to ("Calcium" to "mg"), "Fe_mg" to ("Fer" to "mg"),
+            "Zn_mg" to ("Zinc" to "mg"), "Na_mg" to ("Sodium" to "mg"),
+            "VitA_ug" to ("Vitamine A" to "µg"), "VitC_mg" to ("Vitamine C" to "mg"),
+            "VitD_ug" to ("Vitamine D" to "µg"), "VitB12_ug" to ("Vitamine B12" to "µg"),
+            "VitB9_ug" to ("Vitamine B9" to "µg"), "VitE_mg" to ("Vitamine E" to "mg")
+        )
         val microSummary = MICRO_KEYS.mapNotNull { key ->
-        val v = draftMicros[key] ?: 0.0
-        if (v <= 0.0) null else "$key ${String.format(Locale.FRANCE, "%.1f", v)}"
-    }.joinToString(" • ")
+            val v = draftMicros[key] ?: 0.0
+            val label = microLabels[key] ?: return@mapNotNull null
+            if (v <= 0.0) null else "${label.first} ${String.format(Locale.FRANCE, "%,.0f", v)} ${label.second}"
+        }.joinToString(" • ")
+        // Aliments frequents : ceux du jour affiche + ceux des favoris, en acces rapide.
+        val frequentEntries = remember(loggedByMeal, allFavorites, refMicro) {
+            val keys = (loggedByMeal.values.flatten().map { it.cle } +
+                allFavorites.flatMap { tpl -> tpl.items.map { it.cle } })
+                .map { it.trim().lowercase(Locale.FRANCE) }.filter { it.isNotBlank() }.distinct()
+            keys.mapNotNull { refMicro[it] ?: refMicro[slugifyKey(it)] }.take(8)
+        }
 
         ModalBottomSheet(onDismissRequest = { if (!isSaving) showEditor = false }, containerColor = palette.subCardBg) {
             Column(modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("$activeMeal • $selectedIso", style = MaterialTheme.typography.titleMedium, fontFamily = titleFontFamily, fontWeight = FontWeight.Bold, color = palette.textPrimary)
-                    Text("${draftTotals.kcal.roundToInt()} kcal", style = MaterialTheme.typography.labelLarge, fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = palette.accentGreen)
+                // En-tete : repas, date, total en direct
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Column {
+                        Text(activeMeal, style = MaterialTheme.typography.titleLarge, fontFamily = titleFontFamily, fontWeight = FontWeight.Bold, color = palette.textPrimary)
+                        Text(if (isToday) "Aujourd'hui" else formatFrenchDayMonthYear(selectedDate), style = MaterialTheme.typography.bodySmall, fontFamily = bodyFontFamily, color = palette.textSecondary)
+                    }
+                    Surface(shape = RoundedCornerShape(50), color = Color(0xFF16A34A)) {
+                        Text("${draftTotals.kcal.roundToInt()} kcal", fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = Color.White, modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp))
+                    }
                 }
-                if (microSummary.isNotBlank()) {
-    Text(
-        text = "Micros : $microSummary",
-        style = MaterialTheme.typography.labelSmall,
-        fontFamily = bodyFontFamily,
-        color = palette.textSecondary
-    )
-}
+                if (editorInitialCount > 0) Text("$editorInitialCount aliment(s) déjà dans ce repas — ils restent, tu peux en ajouter.", style = MaterialTheme.typography.bodySmall, fontFamily = bodyFontFamily, color = palette.accentGreen, fontWeight = FontWeight.Bold)
+                editorMessage?.let { msg ->
+                    StyledSurfaceCard(modifier = Modifier.fillMaxWidth(), border = BorderStroke(1.dp, Color(0xFFDC2626)), solidColor = palette.cardBg, gradient = palette.cardGradient) {
+                        Text(msg, fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = Color(0xFFDC2626), modifier = Modifier.padding(12.dp))
+                    }
+                }
 
-                Text("1 • Ajouter au repas", style = MaterialTheme.typography.titleSmall, fontFamily = titleFontFamily, fontWeight = FontWeight.Bold, color = palette.textPrimary)
+                // Grande barre de recherche bien visible
+                OutlinedTextField(
+                    value = searchFilter,
+                    onValueChange = { searchFilter = it; editorTab = "base" },
+                    singleLine = true,
+                    leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = "Rechercher", tint = palette.accentGreen) },
+                    textStyle = MaterialTheme.typography.titleMedium.copy(fontFamily = bodyFontFamily),
+                    label = { Text("Rechercher un aliment…", fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold) },
+                    modifier = Modifier.fillMaxWidth().height(64.dp)
+                )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                     listOf("base" to "Ma base", "favoris" to "Favoris", "nouveau" to "Nouvel aliment").forEach { (key, label) ->
                         FilterChip(
@@ -1315,17 +1357,19 @@ fun mealMicroTotals(rows: List<MealDraftRowUi>): Map<String, Double> {
                         )
                     }
                 }
+
                 if (editorTab == "nouveau") {
-                    Text("Aliment absent de ta base : crée-le ici, il apparaîtra dans « Ma base » après la synchro.", style = MaterialTheme.typography.bodySmall, fontFamily = bodyFontFamily, color = palette.textMuted)
+                    Text("Aliment absent de ta base : crée-le ici (recherche Open Food Facts ou code-barres), il apparaîtra dans « Ma base » après la synchro.", style = MaterialTheme.typography.bodySmall, fontFamily = bodyFontFamily, color = palette.textMuted)
                     RefMicroEditorCard(endpointUrl, palette, titleFontFamily, bodyFontFamily) { onSaved() }
                 }
                 if (editorTab == "favoris") {
                     if (allFavorites.isEmpty()) Text("Aucun favori pour l'instant : compose un repas puis « Enregistrer favori » en bas.", style = MaterialTheme.typography.bodySmall, fontFamily = bodyFontFamily, color = palette.textMuted)
-                    Text("Touche un favori pour l'injecter, quantités modifiables ensuite", style = MaterialTheme.typography.labelLarge, fontFamily = bodyFontFamily, color = palette.textPrimary)
+                    Text("Touche un favori pour l'ajouter au repas, quantités modifiables ensuite", style = MaterialTheme.typography.labelLarge, fontFamily = bodyFontFamily, color = palette.textPrimary)
                     OutlinedTextField(
                         value = favoriteSearch,
                         onValueChange = { favoriteSearch = it },
                         singleLine = true,
+                        leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = "Rechercher", tint = palette.accentGreen) },
                         textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = bodyFontFamily),
                         label = { Text("Rechercher un repas enregistré", fontFamily = bodyFontFamily) },
                         modifier = Modifier.fillMaxWidth()
@@ -1336,84 +1380,198 @@ fun mealMicroTotals(rows: List<MealDraftRowUi>): Map<String, Double> {
                             tpl.items.any { slugifyKey(it.cle).contains(favQuery) }
                     }
                     if (favMatches.isEmpty()) Text("Aucun repas enregistré ne correspond", style = MaterialTheme.typography.bodySmall, fontFamily = bodyFontFamily, color = palette.textMuted)
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(favMatches) { tpl ->
-                            FilterChip(
-                                selected = templateNameInput.equals(tpl.name, ignoreCase = true),
-                                onClick = {
-                                    templateNameInput = tpl.name
-                                    draftRows = tpl.items.map { item ->
-                                        MealDraftRowUi(item.cle, if (item.grammes % 1.0 == 0.0) item.grammes.toInt().toString() else item.grammes.toString(), activeMeal)
-                                    }
-                                },
-                                label = { Text(tpl.name, fontFamily = bodyFontFamily) }
-                            )
+                    favMatches.forEach { tpl ->
+                        val tplKcal = tpl.items.sumOf { item ->
+                            val ref = refMicro[item.cle.trim().lowercase(Locale.FRANCE)] ?: refMicro[slugifyKey(item.cle)]
+                            (ref?.kcal100 ?: 0.0) * item.grammes / 100.0
+                        }
+                        StyledSurfaceCard(
+                            modifier = Modifier.fillMaxWidth().clickable {
+                                playClick()
+                                templateNameInput = tpl.name
+                                // Ajout au repas en cours, sans ecraser les lignes deja la.
+                                draftRows = draftRows.filter { it.cle.isNotBlank() } + tpl.items.map { item ->
+                                    MealDraftRowUi(item.cle, if (item.grammes % 1.0 == 0.0) item.grammes.toInt().toString() else item.grammes.toString(), activeMeal)
+                                }
+                                editorMessage = null
+                            },
+                            shape = RoundedCornerShape(14.dp),
+                            border = BorderStroke(1.dp, palette.dividerColor),
+                            solidColor = palette.cardBg,
+                            gradient = palette.cardGradient
+                        ) {
+                            Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(tpl.name, fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = palette.textPrimary)
+                                    Text("${tpl.items.size} aliment(s)", style = MaterialTheme.typography.bodySmall, fontFamily = bodyFontFamily, color = palette.textSecondary)
+                                }
+                                Text("${tplKcal.roundToInt()} kcal", fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = palette.accentGreen)
+                                Icon(Icons.Rounded.Add, contentDescription = "Ajouter", tint = palette.accentGreen)
+                            }
                         }
                     }
                 }
                 if (editorTab == "base") {
-                OutlinedTextField(
-                    value = searchFilter,
-                    onValueChange = { searchFilter = it },
-                    singleLine = true,
-                    textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = bodyFontFamily), label = { Text("Rechercher un aliment de ma base", fontFamily = bodyFontFamily) },
-                    modifier = Modifier.fillMaxWidth()
-                )
-                val qSlug = remember(searchFilter) { slugifyKey(searchFilter) }
-val refMatches = remember(qSlug, refMicro) {
-    val mots = qSlug.split(" ").filter { it.isNotBlank() }
-    refMicro.values.filter { entry ->
-        if (mots.isEmpty()) true
-        else {
-            val cible = slugifyKey(entry.cle) + " " + slugifyKey(entry.nom)
-            mots.all { cible.contains(it) }
-        }
-    }.sortedBy { it.nom.lowercase(Locale.FRANCE) }
-}
-
-Text(if (qSlug.isBlank()) "Ma base : ${refMicro.size} aliments — touche pour ajouter" else "${refMatches.size} résultat(s) sur ${refMicro.size}", style = MaterialTheme.typography.labelLarge, fontFamily = bodyFontFamily, color = palette.accentGreen)
-if (refMatches.isEmpty()) {
-    Text("Aucun aliment trouvé — essaie l'onglet « Nouvel aliment »", style = MaterialTheme.typography.bodySmall, fontFamily = bodyFontFamily, color = palette.textMuted)
-} else {
-    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        items(refMatches) { entry ->
-            AssistChip(
-                onClick = {
-                    draftRows = draftRows + MealDraftRowUi(entry.cle, "100", activeMeal)
-                    searchFilter = ""
-                },
-                label = { Text(entry.nom, fontFamily = bodyFontFamily) }
-            )
-        }
-    }
-}
-
-
-
-
-                }
-                Text("2 • Mon repas — quantités en grammes", style = MaterialTheme.typography.titleSmall, fontFamily = titleFontFamily, fontWeight = FontWeight.Bold, color = palette.textPrimary)
-                draftRows.forEachIndexed { idx, row ->
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                            OutlinedTextField(row.cle, { v -> draftRows = draftRows.toMutableList().also { it[idx] = row.copy(cle = v) } }, singleLine = true, textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = bodyFontFamily), label = { Text("Aliment", fontFamily = bodyFontFamily) }, modifier = Modifier.weight(1.35f))
-                            OutlinedTextField(row.grammesText, { v -> draftRows = draftRows.toMutableList().also { it[idx] = row.copy(grammesText = v) } }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = bodyFontFamily), label = { Text("g", fontFamily = bodyFontFamily) }, modifier = Modifier.weight(0.75f))
-                            IconButton(onClick = { draftRows = draftRows.toMutableList().also { it.removeAt(idx) } }) { Icon(Icons.Rounded.Delete, contentDescription = "Supprimer", tint = palette.accentRed) }
+                    val qSlug = remember(searchFilter) { slugifyKey(searchFilter) }
+                    val refMatches = remember(qSlug, refMicro) {
+                        if (qSlug.length < 2) emptyList()
+                        else {
+                            val mots = qSlug.split(" ").filter { it.isNotBlank() }
+                            refMicro.values.filter { entry ->
+                                val cible = slugifyKey(entry.cle) + " " + slugifyKey(entry.nom)
+                                mots.all { cible.contains(it) }
+                            }.sortedBy { it.nom.lowercase(Locale.FRANCE) }
                         }
-                        OutlinedTextField(row.notes, { v -> draftRows = draftRows.toMutableList().also { it[idx] = row.copy(notes = v) } }, singleLine = true, textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = bodyFontFamily), label = { Text("Note (optionnel)", fontFamily = bodyFontFamily) }, modifier = Modifier.fillMaxWidth())
+                    }
+                    if (qSlug.length < 2) {
+                        if (frequentEntries.isNotEmpty()) {
+                            Text("Fréquents — touche pour ajouter", style = MaterialTheme.typography.labelLarge, fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = palette.textPrimary)
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                frequentEntries.forEach { entry ->
+                                    AssistChip(
+                                        onClick = { playClick(); draftRows = draftRows + MealDraftRowUi(entry.cle, "100", activeMeal); editorMessage = null },
+                                        label = { Text(entry.nom, fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold) }
+                                    )
+                                }
+                            }
+                        }
+                        Text("Ma base : ${refMicro.size} aliments. Tape au moins 2 lettres pour chercher.", style = MaterialTheme.typography.bodySmall, fontFamily = bodyFontFamily, color = palette.textSecondary)
+                    } else if (refMatches.isEmpty()) {
+                        Text("Aucun aliment trouvé — essaie « Nouvel aliment » (Open Food Facts / code-barres).", style = MaterialTheme.typography.bodySmall, fontFamily = bodyFontFamily, color = palette.textMuted)
+                    } else {
+                        Text("${refMatches.size} résultat(s) — touche pour ajouter au repas", style = MaterialTheme.typography.labelLarge, fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = palette.accentGreen)
+                        refMatches.take(12).forEach { entry ->
+                            StyledSurfaceCard(
+                                modifier = Modifier.fillMaxWidth().clickable {
+                                    playClick()
+                                    draftRows = draftRows + MealDraftRowUi(entry.cle, "100", activeMeal)
+                                    searchFilter = ""
+                                    editorMessage = null
+                                },
+                                shape = RoundedCornerShape(14.dp),
+                                border = BorderStroke(1.dp, palette.dividerColor),
+                                solidColor = palette.cardBg,
+                                gradient = palette.cardGradient
+                            ) {
+                                Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(entry.nom, fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = palette.textPrimary)
+                                        Text("P ${entry.protein100.roundToInt()} g • G ${entry.carbs100.roundToInt()} g • L ${entry.fat100.roundToInt()} g / 100 g", style = MaterialTheme.typography.bodySmall, fontFamily = bodyFontFamily, color = palette.textSecondary)
+                                    }
+                                    Text("${entry.kcal100.roundToInt()} kcal/100 g", fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = palette.accentGreen)
+                                    Icon(Icons.Rounded.Add, contentDescription = "Ajouter", tint = palette.accentGreen)
+                                }
+                            }
+                        }
+                        if (refMatches.size > 12) Text("… et ${refMatches.size - 12} autres : précise ta recherche.", style = MaterialTheme.typography.bodySmall, fontFamily = bodyFontFamily, color = palette.textSecondary)
                     }
                 }
 
-                OutlinedButton(onClick = { draftRows = draftRows + MealDraftRowUi("", "50", activeMeal) }, modifier = Modifier.fillMaxWidth()) {
+                // Liste compacte du repas
+                Text("Mon repas — ${draftRows.count { it.cle.isNotBlank() }} aliment(s) • ${draftTotals.kcal.roundToInt()} kcal", style = MaterialTheme.typography.titleSmall, fontFamily = titleFontFamily, fontWeight = FontWeight.Bold, color = palette.textPrimary)
+                if (draftRows.none { it.cle.isNotBlank() }) Text("Repas vide : cherche un aliment ci-dessus pour commencer.", style = MaterialTheme.typography.bodySmall, fontFamily = bodyFontFamily, color = palette.textMuted)
+                draftRows.forEachIndexed { idx, row ->
+                    val ref = refMicro[row.cle.trim().lowercase(Locale.FRANCE)] ?: refMicro[slugifyKey(row.cle)]
+                    val grams = row.grammesText.replace(",", ".").toDoubleOrNull() ?: 0.0
+                    val lineKcal = (ref?.kcal100 ?: 0.0) * grams / 100.0
+                    StyledSurfaceCard(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.dp, palette.dividerColor),
+                        solidColor = palette.cardBg,
+                        gradient = palette.cardGradient
+                    ) {
+                        Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(ref?.nom ?: row.cle.ifBlank { "Ligne manuelle" }, fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = palette.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    if (ref == null && row.cle.isNotBlank()) Text("clé : ${row.cle} (absente de Ma base)", style = MaterialTheme.typography.labelSmall, fontFamily = bodyFontFamily, color = Color(0xFFF59E0B))
+                                }
+                                OutlinedTextField(
+                                    row.grammesText,
+                                    { v -> draftRows = draftRows.toMutableList().also { it[idx] = row.copy(grammesText = v) } },
+                                    singleLine = true,
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                    textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold),
+                                    label = { Text("g", fontFamily = bodyFontFamily) },
+                                    modifier = Modifier.width(86.dp)
+                                )
+                                Text("${lineKcal.roundToInt()} kcal", fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = palette.accentGreen)
+                                IconButton(onClick = {
+                                    playClick()
+                                    if (idx < editorInitialCount) editorExplicitDeletions += 1
+                                    draftRows = draftRows.toMutableList().also { it.removeAt(idx) }
+                                    noteOpenRows = noteOpenRows.filter { it != idx }.map { if (it > idx) it - 1 else it }.toSet()
+                                }) { Icon(Icons.Rounded.Delete, contentDescription = "Supprimer", tint = palette.accentRed) }
+                            }
+                            if (ref == null) {
+                                OutlinedTextField(row.cle, { v -> draftRows = draftRows.toMutableList().also { it[idx] = row.copy(cle = v) } }, singleLine = true, textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = bodyFontFamily), label = { Text("Clé aliment (Ma base)", fontFamily = bodyFontFamily) }, modifier = Modifier.fillMaxWidth())
+                            }
+                            if (row.notes.isNotBlank() || idx in noteOpenRows) {
+                                OutlinedTextField(row.notes, { v -> draftRows = draftRows.toMutableList().also { it[idx] = row.copy(notes = v) } }, singleLine = true, textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = bodyFontFamily), label = { Text("Note", fontFamily = bodyFontFamily) }, modifier = Modifier.fillMaxWidth())
+                            } else {
+                                TextButton(onClick = { noteOpenRows = noteOpenRows + idx }) {
+                                    Text("+ note", style = MaterialTheme.typography.labelSmall, fontFamily = bodyFontFamily, color = palette.textSecondary)
+                                }
+                            }
+                        }
+                    }
+                }
+                OutlinedButton(onClick = { playClick(); draftRows = draftRows + MealDraftRowUi("", "50", activeMeal) }, modifier = Modifier.fillMaxWidth()) {
                     Text("+ Ligne manuelle", fontFamily = bodyFontFamily, color = palette.textPrimary)
                 }
-                Text("3 • Valider", style = MaterialTheme.typography.titleSmall, fontFamily = titleFontFamily, fontWeight = FontWeight.Bold, color = palette.textPrimary)
-                OutlinedTextField(templateNameInput, { templateNameInput = it }, singleLine = true, textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = bodyFontFamily), label = { Text("Nom favori (ex. Bol Porridge)", fontFamily = bodyFontFamily) }, modifier = Modifier.fillMaxWidth())
+                if (microSummary.isNotBlank()) Text("Micros du repas : $microSummary", style = MaterialTheme.typography.labelSmall, fontFamily = bodyFontFamily, color = palette.textSecondary)
 
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                // Valider : toujours visible en fin de liste, avec le total
+                Button(
+                    enabled = !isSaving,
+                    onClick = {
+                        playClick()
+                        val validRows = draftRows.filter {
+                            it.cle.isNotBlank() && (it.grammesText.replace(",", ".").toDoubleOrNull() ?: 0.0) > 0.0
+                        }
+                        // Garde-fou : ne jamais valider une liste plus courte que le repas
+                        // enregistre sans suppression explicite a la corbeille.
+                        if (validRows.size + editorExplicitDeletions < editorInitialCount) {
+                            editorMessage = "Attention : ce repas contenait $editorInitialCount aliment(s) et la liste n'en montre que ${validRows.size}. Rien n'a été enregistré. Ferme et rouvre le repas pour retrouver la liste complète, ou supprime les lignes à la corbeille si c'est voulu."
+                        } else {
+                            editorMessage = null
+                            val rowsToLog = validRows.map { it.copy(repas = activeMeal) }
+                            val saveIso = selectedIso
+                            val itemsArr = JSONArray().apply {
+                                rowsToLog.forEach { r ->
+                                    val c = r.cle.trim().lowercase(Locale.FRANCE)
+                                    val g = r.grammesText.replace(",", ".").toDoubleOrNull() ?: 0.0
+                                    put(JSONObject().put("Date", saveIso).put("Repas", activeMeal).put("Cle", c).put("Grammes", g).put("Notes", r.notes.trim()))
+                                }
+                            }
+                            val payload = JSONObject().put("action", "meal_log_upsert").put("items", itemsArr)
+                            isSaving = true
+                            scope.launch {
+                                val (ok, msg) = postActionJson(endpointUrl, payload)
+                                isSaving = false
+                                if (ok) {
+                                    localSavedByDate = localSavedByDate + (saveIso to ((localSavedByDate[saveIso] ?: emptyMap()) + (activeMeal to rowsToLog)))
+                                    statusMessage = if (saveIso == today.toString()) "Journal mis à jour ($msg)" else "Repas du $saveIso mis à jour ($msg)"
+                                    onSaved()
+                                    showEditor = false
+                                } else {
+                                    editorMessage = "Erreur d'enregistrement : $msg. Tes aliments sont toujours affichés, réessaie."
+                                }
+                            }
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF16A34A), contentColor = Color.White),
+                    modifier = Modifier.fillMaxWidth().height(56.dp)
+                ) { Text(if (isSaving) "Envoi..." else "Valider le repas • ${draftTotals.kcal.roundToInt()} kcal", fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, fontSize = 17.sp) }
+
+                // Favori : secondaire, sous Valider
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                    OutlinedTextField(templateNameInput, { templateNameInput = it }, singleLine = true, textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = bodyFontFamily), label = { Text("Nom favori (ex. Bol Porridge)", fontFamily = bodyFontFamily) }, modifier = Modifier.weight(1f))
                     OutlinedButton(
                         enabled = !isSaving,
                         onClick = {
+                            playClick()
                             val name = templateNameInput.trim().ifBlank { activeMeal }
                             val itemsArr = JSONArray().apply {
                                 draftRows.forEach { r ->
@@ -1438,38 +1596,8 @@ if (refMatches.isEmpty()) {
                                 showEditor = false
                                 if (ok) onSaved()
                             }
-                        },
-                        modifier = Modifier.weight(1f)
+                        }
                     ) { Text("Enregistrer favori", fontFamily = bodyFontFamily, color = palette.textPrimary) }
-
-                    Button(
-                        enabled = !isSaving,
-                        onClick = {
-                            val rowsToLog = draftRows.map { it.copy(repas = activeMeal) }
-                            val saveIso = selectedIso
-                            val itemsArr = JSONArray().apply {
-                                rowsToLog.forEach { r ->
-                                    val c = r.cle.trim().lowercase(Locale.FRANCE)
-                                    val g = r.grammesText.replace(",", ".").toDoubleOrNull() ?: 0.0
-                                    if (c.isNotEmpty() && g > 0.0) put(JSONObject().put("Date", saveIso).put("Repas", activeMeal).put("Cle", c).put("Grammes", g).put("Notes", r.notes.trim()))
-                                }
-                            }
-                            val payload = JSONObject().put("action", "meal_log_upsert").put("items", itemsArr)
-                            isSaving = true
-                            scope.launch {
-                                val (ok, msg) = postActionJson(endpointUrl, payload)
-                                isSaving = false
-                                if (ok) {
-                                    localSavedByDate = localSavedByDate + (saveIso to ((localSavedByDate[saveIso] ?: emptyMap()) + (activeMeal to rowsToLog)))
-                                    statusMessage = if (saveIso == today.toString()) "Journal mis à jour ($msg)" else "Repas du $saveIso mis à jour ($msg)"
-                                    onSaved()
-                                } else statusMessage = "Erreur : $msg"
-                                showEditor = false
-                            }
-                        },
-                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFBBF24), contentColor = Color(0xFF141414)),
-                        modifier = Modifier.weight(1f)
-                    ) { Text(if (isSaving) "Envoi..." else "Valider le repas", fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold) }
                 }
                 Spacer(Modifier.height(16.dp))
             }
@@ -2202,7 +2330,11 @@ fun CockpitScreen(viewModel: CockpitViewModel, endpointUrl: String, autoRefreshM
                                 if (currentPage == CockpitPage.FETE_METEO) {
                                     FeteLuneMeteoPage(effectiveAgenda, effectiveWeatherLeft, effectiveWeatherRight, weeklyDays, palette, titleFontFamily, bodyFontFamily, { if (endpointUrl.isNotBlank()) viewModel.refresh(endpointUrl) }, Modifier.fillMaxWidth())
                                 }
-                                if (currentPage == CockpitPage.SANTE) HealthHorizontalStrip(health, activities, rawRootJson, refMicroCatalog, palette, titleFontFamily, bodyFontFamily, Modifier.fillMaxWidth())
+                                if (currentPage == CockpitPage.SANTE) {
+                                    Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                        HealthHorizontalStrip(health, activities, rawRootJson, refMicroCatalog, palette, titleFontFamily, bodyFontFamily, Modifier.fillMaxWidth())
+                                    }
+                                }
                                 val visibleDisciplines = remember(sortedDisciplines, currentPage) {
                                     when (currentPage) {
                                         CockpitPage.COURSE -> sortedDisciplines.filter { disciplineGroupKey(it.key, it.title) == "course" }
