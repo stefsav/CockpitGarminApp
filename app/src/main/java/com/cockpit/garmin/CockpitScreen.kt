@@ -3133,6 +3133,9 @@ private val ALCOHOL_DRINKS = listOf(
     AlcoholDrink("vin_rose", "Vin rosé", "12,5 cl", "12,5 %", 100, 12.3),
     AlcoholDrink("demi_biere", "Demi-bière", "25 cl", "5 %", 110, 9.9),
     AlcoholDrink("desperados", "Desperados", "33 cl", "5,9 %", 190, 15.4),
+    // Aperol Spritz standard : 9 cl prosecco 11 % + 6 cl Aperol 11 % + soda
+    // = 18 cl, ~13 g d'alcool pur, ~160 kcal. Avant le digestif (apero).
+    AlcoholDrink("aperol_spritz", "Aperol Spritz", "18 cl", "≈ 9 %", 160, 13.0),
     AlcoholDrink("digestif", "Digestif", "4 cl", "40 %", 100, 12.6)
 )
 
@@ -3320,7 +3323,8 @@ private fun AlcoholCompactBlock(
     val dayKcal = dayEntries.sumOf { alcoholDrinkByKey(it.drinkKey)?.kcal ?: 0 }
     val shortNames = mapOf(
         "vin_rouge" to "Rouge", "vin_blanc" to "Blanc", "vin_rose" to "Rosé",
-        "demi_biere" to "Demi", "desperados" to "Desperados", "digestif" to "Digestif"
+        "demi_biere" to "Demi", "desperados" to "Desperados",
+        "aperol_spritz" to "Spritz", "digestif" to "Digestif"
     )
     val detail = ALCOHOL_DRINKS.mapNotNull { drink ->
         val count = dayEntries.count { it.drinkKey == drink.key }
@@ -3439,10 +3443,13 @@ private fun AlcoholBlock(
                 "Touche un verre pour l'ajouter au jour affiché, ses kcal partent dans les « Mangées ». Le − retire la dernière.",
                 style = MaterialTheme.typography.labelSmall, fontFamily = bodyFontFamily, color = Color(0xFFE7D8C1)
             )
-            // Grille 2 colonnes x 3 rangees : les cases BD de Stephane
-            // (banderole = nom de la boisson) restent lisibles.
+            // Grille 2 colonnes : les cases BD de Stephane (banderole =
+            // nom de la boisson) restent lisibles. 7 boissons : la
+            // derniere rangee (digestif seul) est centree, meme largeur
+            // de carte que les autres, pas de trou sur le cote.
             ALCOHOL_DRINKS.chunked(2).forEach { rowDrinks ->
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (rowDrinks.size == 1) Spacer(Modifier.weight(0.5f))
                     rowDrinks.forEach { drink ->
                         val count = dayEntries.count { it.drinkKey == drink.key }
                         StyledSurfaceCard(
@@ -3506,6 +3513,7 @@ private fun AlcoholBlock(
                             }
                         }
                     }
+                    if (rowDrinks.size == 1) Spacer(Modifier.weight(0.5f))
                 }
             }
             if (isToday) {
@@ -3614,6 +3622,7 @@ private fun AlcoholDrinkDrawing(drinkKey: String, modifier: Modifier = Modifier)
         "vin_rose" -> R.drawable.alcool_vin_rose to "Verre de vin rosé"
         "demi_biere" -> R.drawable.alcool_demi_biere to "Chope de bière"
         "desperados" -> R.drawable.alcool_desperados to "Bouteille de Desperados"
+        "aperol_spritz" -> R.drawable.alcool_aperol_spritz to "Verre d'Aperol Spritz"
         else -> R.drawable.alcool_digestif to "Verre de digestif"
     }
     Image(
