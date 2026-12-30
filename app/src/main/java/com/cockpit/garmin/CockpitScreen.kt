@@ -1482,7 +1482,7 @@ fun mealMicroTotals(rows: List<MealDraftRowUi>): Map<String, Double> {
 
                 // Liste compacte du repas
                 Text("Mon repas — ${draftRows.count { it.cle.isNotBlank() }} aliment(s) • ${draftTotals.kcal.roundToInt()} kcal", style = MaterialTheme.typography.titleSmall, fontFamily = titleFontFamily, fontWeight = FontWeight.Bold, color = palette.textPrimary)
-                if (draftRows.none { it.cle.isNotBlank() }) Text("Repas vide : cherche un aliment ci-dessus pour commencer.", style = MaterialTheme.typography.bodySmall, fontFamily = bodyFontFamily, color = palette.textMuted)
+                if (draftRows.none { it.cle.isNotBlank() }) Text(if (editorInitialCount > 0) "Repas vidé : appuie sur « Effacer le repas » ci-dessous pour remettre ce repas à zéro partout (page Repas, calendrier et micros)." else "Repas vide : cherche un aliment ci-dessus pour commencer.", style = MaterialTheme.typography.bodySmall, fontFamily = bodyFontFamily, color = palette.textMuted)
                 draftRows.forEachIndexed { idx, row ->
                     val ref = refMicro[row.cle.trim().lowercase(Locale.FRANCE)] ?: refMicro[slugifyKey(row.cle)]
                     val grams = row.grammesText.replace(",", ".").toDoubleOrNull() ?: 0.0
@@ -1558,14 +1558,27 @@ fun mealMicroTotals(rows: List<MealDraftRowUi>): Map<String, Double> {
                                     put(JSONObject().put("Date", saveIso).put("Repas", activeMeal).put("Cle", c).put("Grammes", g).put("Notes", r.notes.trim()))
                                 }
                             }
-                            val payload = JSONObject().put("action", "meal_log_upsert").put("items", itemsArr)
+                            // Date + Repas au niveau supérieur : même avec items vide
+                            // (repas entièrement supprimé à la corbeille), le Sheet
+                            // sait quel repas effacer au lieu de garder les anciennes lignes.
+                            val payload = JSONObject()
+                                .put("action", "meal_log_upsert")
+                                .put("Date", saveIso)
+                                .put("Repas", activeMeal)
+                                .put("items", itemsArr)
                             isSaving = true
                             scope.launch {
                                 val (ok, msg) = postActionJson(endpointUrl, payload)
                                 isSaving = false
                                 if (ok) {
+                                    // rowsToLog vide écrase aussi localement l'ancien repas :
+                                    // l'affichage reste à zéro en attendant la synchro retour.
                                     localSavedByDate = localSavedByDate + (saveIso to ((localSavedByDate[saveIso] ?: emptyMap()) + (activeMeal to rowsToLog)))
-                                    statusMessage = if (saveIso == today.toString()) "Journal mis à jour ($msg)" else "Repas du $saveIso mis à jour ($msg)"
+                                    statusMessage = when {
+                                        rowsToLog.isEmpty() -> "$activeMeal du $saveIso effacé"
+                                        saveIso == today.toString() -> "Journal mis à jour ($msg)"
+                                        else -> "Repas du $saveIso mis à jour ($msg)"
+                                    }
                                     onSaved()
                                     showEditor = false
                                 } else {
@@ -1576,7 +1589,7 @@ fun mealMicroTotals(rows: List<MealDraftRowUi>): Map<String, Double> {
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF16A34A), contentColor = Color.White),
                     modifier = Modifier.fillMaxWidth().height(56.dp)
-                ) { Text(if (isSaving) "Envoi..." else "Valider le repas • ${draftTotals.kcal.roundToInt()} kcal", fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, fontSize = 17.sp) }
+                ) { Text(if (isSaving) "Envoi..." else if (draftRows.none { it.cle.isNotBlank() } && editorInitialCount > 0) "Effacer le repas • 0 kcal" else "Valider le repas • ${draftTotals.kcal.roundToInt()} kcal", fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, fontSize = 17.sp) }
 
                 // Favori : secondaire, sous Valider
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
