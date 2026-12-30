@@ -7,6 +7,7 @@ import android.content.Intent
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.util.Log
 import androidx.core.content.ContextCompat
 
 class FastingForegroundService : Service() {
@@ -17,6 +18,10 @@ class FastingForegroundService : Service() {
     private val tickRunnable = object : Runnable {
         override fun run() {
             if (!storage.isActive || storage.startEpochMs <= 0L) {
+                // Si le service a été lancé via startForegroundService, Android
+                // exige un startForeground() rapide, sinon crash
+                // ForegroundServiceDidNotStartInTimeException.
+                ensureForeground()
                 stopForeground(STOP_FOREGROUND_REMOVE)
                 stopSelf()
                 return
@@ -45,8 +50,10 @@ class FastingForegroundService : Service() {
             )
 
             if (!foregroundStarted) {
-                startForeground(FastingNotifications.TIMER_NOTIFICATION_ID, notif)
-                foregroundStarted = true
+                runCatching {
+                    startForeground(FastingNotifications.TIMER_NOTIFICATION_ID, notif)
+                    foregroundStarted = true
+                }.onFailure { Log.w(TAG, "startForeground échoué", it) }
             } else {
                 val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
                 nm.notify(FastingNotifications.TIMER_NOTIFICATION_ID, notif)
@@ -55,6 +62,19 @@ class FastingForegroundService : Service() {
             FastingWidgetProvider.updateAllWidgets(applicationContext)
             handler.postDelayed(this, 60_000L)
         }
+    }
+
+    private fun ensureForeground() {
+        if (foregroundStarted) return
+        runCatching {
+            val notif = FastingNotifications.buildTimerNotification(
+                context = applicationContext,
+                elapsedText = if (storage.startEpochMs > 0L) formatFastingElapsed(storage.startEpochMs) else "Jeûne",
+                nextMilestoneText = "Suivi du jeûne"
+            )
+            startForeground(FastingNotifications.TIMER_NOTIFICATION_ID, notif)
+            foregroundStarted = true
+        }.onFailure { Log.w(TAG, "startForeground échoué", it) }
     }
 
     override fun onCreate() {
@@ -74,9 +94,12 @@ class FastingForegroundService : Service() {
                 FastingWidgetProvider.updateAllWidgets(applicationContext)
             }
             ACTION_STOP -> {
-                FastingScheduler.cancelAllMilestones(applicationContext)
+                ensureForeground()
+                runCatching { FastingScheduler.cancelAllMilestones(applicationContext) }
+                    .onFailure { Log.w(TAG, "annulation paliers échouée", it) }
                 storage.reset()
-                FastingWidgetProvider.updateAllWidgets(applicationContext)
+                runCatching { FastingWidgetProvider.updateAllWidgets(applicationContext) }
+                    .onFailure { Log.w(TAG, "maj widget échouée", it) }
                 handler.removeCallbacks(tickRunnable)
                 foregroundStarted = false
                 stopForeground(STOP_FOREGROUND_REMOVE)
@@ -92,6 +115,7 @@ class FastingForegroundService : Service() {
 
     override fun onDestroy() {
         handler.removeCallbacks(tickRunnable)
+        runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
         foregroundStarted = false
         super.onDestroy()
     }
@@ -102,6 +126,7 @@ class FastingForegroundService : Service() {
         const val ACTION_START = "com.cockpit.garmin.fasting.ACTION_START"
         const val ACTION_STOP = "com.cockpit.garmin.fasting.ACTION_STOP"
         const val EXTRA_START_EPOCH_MS = "extra_start_epoch_ms"
+        private const val TAG = "CockpitFasting"
 
         fun startFasting(context: Context, startEpochMs: Long = System.currentTimeMillis()) {
             val storage = FastingStorage(context)
@@ -109,23 +134,33 @@ class FastingForegroundService : Service() {
             storage.startEpochMs = startEpochMs
             storage.isActive = true
 
-            FastingScheduler.scheduleAllMilestones(context, startEpochMs)
+            runCatching { FastingScheduler.scheduleAllMilestones(context, startEpochMs) }
+                .onFailure { Log.w(TAG, "planification paliers échouée", it) }
             val intent = Intent(context, FastingForegroundService::class.java).apply {
                 action = ACTION_START
                 putExtra(EXTRA_START_EPOCH_MS, startEpochMs)
             }
-            ContextCompat.startForegroundService(context, intent)
-            FastingWidgetProvider.updateAllWidgets(context)
+            runCatching { ContextCompat.startForegroundService(context, intent) }
+                .onFailure { Log.w(TAG, "démarrage service jeûne échoué", it) }
+            runCatching { FastingWidgetProvider.updateAllWidgets(context) }
+                .onFailure { Log.w(TAG, "maj widget échouée", it) }
         }
 
         fun stopFasting(context: Context) {
-            FastingScheduler.cancelAllMilestones(context)
-            FastingStorage(context).reset()
-            val intent = Intent(context, FastingForegroundService::class.java).apply {
-                action = ACTION_STOP
-            }
-            ContextCompat.startForegroundService(context, intent)
-            FastingWidgetProvider.updateAllWidgets(context)
+            // Ne JAMAIS relancer le service en foreground pour l'arrêter :
+            // si le système l'avait déjà tué pendant le jeûne, Android
+            // exigeait un startForeground() que le chemin STOP ne faisait
+            // pas -> ForegroundServiceDidNotStartInTimeException, app fermée.
+            runCatching { FastingScheduler.cancelAllMilestones(context) }
+                .onFailure { Log.w(TAG, "annulation paliers échouée", it) }
+            runCatching { FastingStorage(context).reset() }
+                .onFailure { Log.w(TAG, "reset storage jeûne échoué", it) }
+            runCatching {
+                context.stopService(Intent(context, FastingForegroundService::class.java))
+            }.onFailure { Log.w(TAG, "arrêt service jeûne échoué", it) }
+            runCatching { FastingWidgetProvider.updateAllWidgets(context) }
+                .onFailure { Log.w(TAG, "maj widget échouée", it) }
         }
     }
 }
+
