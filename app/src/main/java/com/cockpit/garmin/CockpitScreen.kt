@@ -13,6 +13,7 @@ import android.location.LocationManager
 import android.media.AudioAttributes
 import android.media.SoundPool
 import android.net.Uri
+import android.util.Log
 import android.view.SoundEffectConstants
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -131,6 +132,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLifecycleOwner
@@ -715,28 +717,35 @@ private fun setMedalCropShape(context: Context, raceId: String, shape: MedalCrop
     context.getSharedPreferences("cockpit_medal_rotations", Context.MODE_PRIVATE).edit().putString("crop_shape_$raceId", shape.name).apply()
 }
 private enum class CropAspectMode { CIRCLE, SQUARE, FREE }
-private fun renderCroppedBitmap(source: Bitmap, mode: CropAspectMode, rotationDeg: Int, scale: Float, panOffset: Offset, outSize: Int = 768): Bitmap {
-    val normRot = ((rotationDeg % 360) + 360) % 360
-    val rotated = if (normRot == 0) source else Bitmap.createBitmap(source, 0, 0, source.width, source.height, Matrix().apply { postRotate(normRot.toFloat()) }, true)
+// Géométrie unique preview/rendu : le guide occupe 86 % de la boîte carrée
+// d'aperçu (FREE : largeur 92 %, hauteur = largeur / 1,35). Le rendu mappe
+// exactement le rectangle du guide vers la sortie : ce qui est dans le guide
+// est ce qui sort, hors guide transparent.
+private fun cropGuideSizePx(mode: CropAspectMode, boxPx: Float): Pair<Float, Float> =
+    if (mode == CropAspectMode.FREE) { val w = boxPx * 0.92f; w to w / 1.35f }
+    else { val d = boxPx * 0.86f; d to d }
+private fun renderCroppedBitmap(rotated: Bitmap, mode: CropAspectMode, scale: Float, panOffset: Offset, previewBoxPx: Float, outSize: Int = 768): Bitmap {
     val outW = if (mode == CropAspectMode.FREE) (outSize * 1.35f).toInt() else outSize
     val outH = outSize
     val output = Bitmap.createBitmap(outW, outH, Bitmap.Config.ARGB_8888)
     val canvas = android.graphics.Canvas(output)
-    val cx = outW / 2f; val cy = outH / 2f; val guideW = outW * 0.86f; val guideH = outH * 0.86f
-    canvas.save()
     val clipPath = android.graphics.Path()
     when (mode) {
-        CropAspectMode.CIRCLE -> clipPath.addOval(cx - minOf(guideW, guideH) / 2f, cy - minOf(guideW, guideH) / 2f, cx + minOf(guideW, guideH) / 2f, cy + minOf(guideW, guideH) / 2f, android.graphics.Path.Direction.CW)
-        CropAspectMode.SQUARE -> { val s = minOf(guideW, guideH); val r = outSize * 0.05f; clipPath.addRoundRect(cx - s / 2f, cy - s / 2f, cx + s / 2f, cy + s / 2f, r, r, android.graphics.Path.Direction.CW) }
-        CropAspectMode.FREE -> { val r = outSize * 0.04f; clipPath.addRoundRect(cx - guideW / 2f, cy - guideH / 2f, cx + guideW / 2f, cy + guideH / 2f, r, r, android.graphics.Path.Direction.CW) }
+        CropAspectMode.CIRCLE -> clipPath.addOval(0f, 0f, outW.toFloat(), outH.toFloat(), android.graphics.Path.Direction.CW)
+        CropAspectMode.SQUARE -> { val r = outSize * 0.05f; clipPath.addRoundRect(0f, 0f, outW.toFloat(), outH.toFloat(), r, r, android.graphics.Path.Direction.CW) }
+        CropAspectMode.FREE -> { val r = outSize * 0.04f; clipPath.addRoundRect(0f, 0f, outW.toFloat(), outH.toFloat(), r, r, android.graphics.Path.Direction.CW) }
     }
     canvas.clipPath(clipPath)
-    val fitScale = minOf(outW.toFloat() / rotated.width, outH.toFloat() / rotated.height)
-    val drawW = rotated.width * fitScale * scale; val drawH = rotated.height * fitScale * scale
-    val factor = outW.toFloat() / 360f
-    canvas.drawBitmap(rotated, null, android.graphics.RectF(cx - drawW / 2f + panOffset.x * factor, cy - drawH / 2f + panOffset.y * factor, cx + drawW / 2f + panOffset.x * factor, cy + drawH / 2f + panOffset.y * factor), Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG))
-    canvas.restore()
-    if (rotated !== source) rotated.recycle()
+    // Même échelle d'affichage que l'aperçu : Fit dans la boîte carrée.
+    val box = if (previewBoxPx > 0f) previewBoxPx else 1000f
+    val fitScale = minOf(box / rotated.width, box / rotated.height)
+    val (guideW, _) = cropGuideSizePx(mode, box)
+    val k = outW.toFloat() / guideW // px aperçu -> px sortie
+    val drawW = rotated.width * fitScale * scale * k
+    val drawH = rotated.height * fitScale * scale * k
+    val cx = outW / 2f + panOffset.x * k
+    val cy = outH / 2f + panOffset.y * k
+    canvas.drawBitmap(rotated, null, android.graphics.RectF(cx - drawW / 2f, cy - drawH / 2f, cx + drawW / 2f, cy + drawH / 2f), Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG))
     return output
 }
 
@@ -788,10 +797,14 @@ private fun saveFastingState(context: Context, state: FastingPersistedState) = r
     context.getSharedPreferences("cockpit_fasting_prefs", Context.MODE_PRIVATE).edit().putBoolean("is_running", state.isRunning).putLong("start_epoch_ms", state.startEpochMs ?: -1L).putLong("last_end_epoch_ms", state.lastEndEpochMs ?: -1L).putInt("target_hours", state.targetHours).putString("history_json", arr.toString()).apply()
 }
 private fun syncFastingStateToWidgetStorage(context: Context, state: FastingPersistedState) {
-    val storage = FastingStorage(context); val startMs = state.startEpochMs ?: 0L
-    if (state.isRunning && startMs > 0L && (!storage.isActive || storage.startEpochMs != startMs)) { storage.reset(); storage.startEpochMs = startMs; storage.isActive = true }
-    else if (!state.isRunning && storage.isActive) { val endMs = state.lastEndEpochMs ?: 0L; if (storage.startEpochMs > 0L && endMs >= storage.startEpochMs) storage.recordCompletedSession(storage.startEpochMs, endMs); storage.reset() }
-    FastingWidgetProvider.updateAllWidgets(context)
+    // Ne doit jamais faire planter l'app : chaque appel externe est isolé.
+    runCatching {
+        val storage = FastingStorage(context); val startMs = state.startEpochMs ?: 0L
+        if (state.isRunning && startMs > 0L && (!storage.isActive || storage.startEpochMs != startMs)) { storage.reset(); storage.startEpochMs = startMs; storage.isActive = true }
+        else if (!state.isRunning && storage.isActive) { val endMs = state.lastEndEpochMs ?: 0L; if (storage.startEpochMs > 0L && endMs >= storage.startEpochMs) storage.recordCompletedSession(storage.startEpochMs, endMs); storage.reset() }
+    }.onFailure { Log.w("CockpitFasting", "sync storage jeûne échouée", it) }
+    runCatching { FastingWidgetProvider.updateAllWidgets(context) }
+        .onFailure { Log.w("CockpitFasting", "maj widget jeûne échouée", it) }
 }
 private fun computeFastingMonthRecords(context: Context, state: FastingPersistedState, yearMonth: YearMonth): List<FastingDayRecord> {
     val zone = ZoneId.systemDefault(); val manual = loadManualFastingMonthHours(context, yearMonth); val computedMax = mutableMapOf<Int, Float>()
@@ -1973,8 +1986,8 @@ private fun DrawScope.drawCompassFastingNeedle(center: Offset, radius: Float, an
                 }
                 FastingTachometerGauge(elapsedH, fastingState.targetHours, fastingState.startEpochMs, elapsedMs, stage, palette, bodyFontFamily)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = { playClick(); val now = System.currentTimeMillis(); fastingState = fastingState.copy(isRunning = true, startEpochMs = now).also { saveFastingState(context, it) }; FastingForegroundService.startFasting(context, now) }, shape = RoundedCornerShape(50), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFBBF24), contentColor = Color(0xFF141414)), modifier = Modifier.weight(1f)) { Text("Démarrer", fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold) }
-                    Button(onClick = { playClick(); val now = System.currentTimeMillis(); val s = fastingState.startEpochMs ?: now; val e = max(now, s); fastingState = fastingState.copy(isRunning = false, startEpochMs = s, lastEndEpochMs = e, history = (listOf(FastingSessionRecord(s, e)) + fastingState.history).take(15)).also { saveFastingState(context, it) }; FastingStorage(context).recordCompletedSession(s, e); FastingForegroundService.stopFasting(context) }, shape = RoundedCornerShape(50), colors = ButtonDefaults.buttonColors(containerColor = palette.accentRed, contentColor = Color.White), modifier = Modifier.weight(1f)) { Text("Terminé", fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold) }
+                    Button(onClick = { playClick(); val now = System.currentTimeMillis(); fastingState = fastingState.copy(isRunning = true, startEpochMs = now).also { saveFastingState(context, it) }; runCatching { FastingForegroundService.startFasting(context, now) }.onFailure { Log.w("CockpitFasting", "démarrage service jeûne échoué", it) } }, shape = RoundedCornerShape(50), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFBBF24), contentColor = Color(0xFF141414)), modifier = Modifier.weight(1f)) { Text("Démarrer", fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold) }
+                    Button(onClick = { playClick(); val now = System.currentTimeMillis(); val s = fastingState.startEpochMs ?: now; val e = max(now, s); fastingState = fastingState.copy(isRunning = false, startEpochMs = s, lastEndEpochMs = e, history = (listOf(FastingSessionRecord(s, e)) + fastingState.history).take(15)).also { saveFastingState(context, it) }; runCatching { FastingStorage(context).recordCompletedSession(s, e) }.onFailure { Log.w("CockpitFasting", "enregistrement fin de jeûne échoué", it) }; runCatching { FastingForegroundService.stopFasting(context) }.onFailure { Log.w("CockpitFasting", "arrêt service jeûne échoué", it) } }, shape = RoundedCornerShape(50), colors = ButtonDefaults.buttonColors(containerColor = palette.accentRed, contentColor = Color.White), modifier = Modifier.weight(1f)) { Text("Terminé", fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold) }
                 }
                 WeekFastingTable(weekCells, avgMs, palette, bodyFontFamily)
             }
@@ -2063,30 +2076,33 @@ private fun orderedDisciplines(disciplines: List<DisciplineSummary>): List<Disci
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         StyledSurfaceCard(modifier = Modifier.fillMaxWidth(), border = BorderStroke(1.5.dp, palette.borderColor), solidColor = palette.cardBg, gradient = palette.cardGradient) { Column(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) { SectionBadgePill("DOSSARD & INFOS", palette.accentRed, titleFontFamily); OutlinedTextField(name, { name = it }, singleLine = true, textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = bodyFontFamily), label = { Text("Nom de la course", fontFamily = bodyFontFamily) }, modifier = Modifier.fillMaxWidth()); Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { OutlinedTextField(bibNumber, { bibNumber = it }, singleLine = true, textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = bodyFontFamily), label = { Text("N° dossard", fontFamily = bodyFontFamily) }, modifier = Modifier.weight(1f)); OutlinedTextField(categoryRank, { categoryRank = it }, singleLine = true, textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = bodyFontFamily), label = { Text("Place cat.", fontFamily = bodyFontFamily) }, modifier = Modifier.weight(1f)) }; OutlinedTextField(dateLabel, { dateLabel = it }, singleLine = true, textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = bodyFontFamily), label = { Text("Date", fontFamily = bodyFontFamily) }, modifier = Modifier.fillMaxWidth()); Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { OutlinedTextField(distanceLabel, { distanceLabel = it }, singleLine = true, textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = bodyFontFamily), label = { Text("Distance", fontFamily = bodyFontFamily) }, modifier = Modifier.weight(1f)); OutlinedTextField(targetTime, { targetTime = it }, singleLine = true, textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = bodyFontFamily), label = { Text("Temps / Allure / Kcal", fontFamily = bodyFontFamily) }, modifier = Modifier.weight(1f)) }; OutlinedTextField(location, { location = it }, singleLine = true, textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = bodyFontFamily), label = { Text("Lieu", fontFamily = bodyFontFamily) }, modifier = Modifier.fillMaxWidth()); OutlinedTextField(notes, { notes = it }, textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = bodyFontFamily), label = { Text("Notes", fontFamily = bodyFontFamily) }, modifier = Modifier.fillMaxWidth()); Button(onClick = { playClick(); onSaveRace(buildUpdated()) }, shape = RoundedCornerShape(50), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFBBF24), contentColor = Color(0xFF141414)), modifier = Modifier.fillMaxWidth()) { Text("Sauvegarder", fontWeight = FontWeight.Bold) } } }
         var cropTarget by remember(race.id) { mutableStateOf<String?>(null) }; var cropMode by remember(race.id) { mutableStateOf(CropAspectMode.FREE) }; var cropRotationDeg by remember(race.id) { mutableIntStateOf(0) }; var cropScale by remember(race.id) { mutableFloatStateOf(1f) }; var cropOffset by remember(race.id) { mutableStateOf(Offset.Zero) }
+        var cropBoxPx by remember(race.id) { mutableFloatStateOf(0f) }
         val activeBitmap = remember(cropTarget, bibPhotoPath, medalPhotoPath) { when (cropTarget) { "bib" -> bibPhotoPath?.let { runCatching { BitmapFactory.decodeFile(it) }.getOrNull() }; "medal" -> medalPhotoPath?.let { runCatching { BitmapFactory.decodeFile(it) }.getOrNull() }; else -> null } }
-        RacePhotoSelectorCard("Photo du dossard", bibPhotoPath, "dossard_${race.id}", palette, titleFontFamily, bodyFontFamily, { path -> bibPhotoPath = path; onSaveRace(buildUpdated(newBib = path)); cropMode = CropAspectMode.FREE; cropRotationDeg = 0; cropScale = 1f; cropOffset = Offset.Zero; cropTarget = "bib" }, { bibPhotoPath = null; if (cropTarget == "bib") cropTarget = null; onSaveRace(buildUpdated(newBib = null)) })
-        if (!bibPhotoPath.isNullOrBlank()) OutlinedButton(onClick = { playClick(); cropMode = CropAspectMode.FREE; cropRotationDeg = 0; cropScale = 1f; cropOffset = Offset.Zero; cropTarget = "bib" }, modifier = Modifier.fillMaxWidth()) { Text("Cadrer le dossard") }
-        RacePhotoSelectorCard("Photo de la médaille", medalPhotoPath, "medaille_${race.id}", palette, titleFontFamily, bodyFontFamily, { path -> medalPhotoPath = path; medalRotationDeg = 0; setMedalRotationDeg(context, race.id, 0); onMedalRotationChanged?.invoke(0); onSaveRace(buildUpdated(newMedal = path)); cropMode = if (medalCropShape == MedalCropShape.SQUARE) CropAspectMode.SQUARE else CropAspectMode.CIRCLE; cropRotationDeg = 0; cropScale = 1f; cropOffset = Offset.Zero; cropTarget = "medal" }, { medalPhotoPath = null; medalRotationDeg = 0; if (cropTarget == "medal") cropTarget = null; setMedalRotationDeg(context, race.id, 0); onMedalRotationChanged?.invoke(0); onSaveRace(buildUpdated(newMedal = null)) }, extraRotationDeg = medalRotationDeg, onRotatePhoto = { val next = (medalRotationDeg + 90) % 360; medalRotationDeg = next; setMedalRotationDeg(context, race.id, next); onMedalRotationChanged?.invoke(next) })
-        if (!medalPhotoPath.isNullOrBlank()) OutlinedButton(onClick = { playClick(); cropMode = if (medalCropShape == MedalCropShape.SQUARE) CropAspectMode.SQUARE else CropAspectMode.CIRCLE; cropRotationDeg = medalRotationDeg; cropScale = 1f; cropOffset = Offset.Zero; cropTarget = "medal" }, modifier = Modifier.fillMaxWidth()) { Text(if (cropTarget == "medal") "Fermer le cadrage" else "Cadrer la médaille") }
-        if (cropTarget != null && activeBitmap != null) {
+        val rotatedBitmap = remember(activeBitmap, cropRotationDeg) { val bmp = activeBitmap; val rot = ((cropRotationDeg % 360) + 360) % 360; if (bmp == null || rot == 0) bmp else runCatching { Bitmap.createBitmap(bmp, 0, 0, bmp.width, bmp.height, Matrix().apply { postRotate(rot.toFloat()) }, true) }.getOrNull() ?: bmp }
+        RacePhotoSelectorCard("Photo du dossard", bibPhotoPath, "dossard_${race.id}", palette, titleFontFamily, bodyFontFamily, { path -> bibPhotoPath = path; onSaveRace(buildUpdated(newBib = path)); cropMode = CropAspectMode.FREE; cropRotationDeg = 0; cropScale = 0.86f; cropOffset = Offset.Zero; cropTarget = "bib" }, { bibPhotoPath = null; if (cropTarget == "bib") cropTarget = null; onSaveRace(buildUpdated(newBib = null)) })
+        if (!bibPhotoPath.isNullOrBlank()) OutlinedButton(onClick = { playClick(); cropMode = CropAspectMode.FREE; cropRotationDeg = 0; cropScale = 0.86f; cropOffset = Offset.Zero; cropTarget = "bib" }, modifier = Modifier.fillMaxWidth()) { Text("Cadrer le dossard") }
+        RacePhotoSelectorCard("Photo de la médaille", medalPhotoPath, "medaille_${race.id}", palette, titleFontFamily, bodyFontFamily, { path -> medalPhotoPath = path; medalRotationDeg = 0; setMedalRotationDeg(context, race.id, 0); onMedalRotationChanged?.invoke(0); onSaveRace(buildUpdated(newMedal = path)); cropMode = if (medalCropShape == MedalCropShape.SQUARE) CropAspectMode.SQUARE else CropAspectMode.CIRCLE; cropRotationDeg = 0; cropScale = 0.86f; cropOffset = Offset.Zero; cropTarget = "medal" }, { medalPhotoPath = null; medalRotationDeg = 0; if (cropTarget == "medal") cropTarget = null; setMedalRotationDeg(context, race.id, 0); onMedalRotationChanged?.invoke(0); onSaveRace(buildUpdated(newMedal = null)) }, extraRotationDeg = medalRotationDeg, onRotatePhoto = { val next = (medalRotationDeg + 90) % 360; medalRotationDeg = next; setMedalRotationDeg(context, race.id, next); onMedalRotationChanged?.invoke(next) })
+        if (!medalPhotoPath.isNullOrBlank()) OutlinedButton(onClick = { playClick(); cropMode = if (medalCropShape == MedalCropShape.SQUARE) CropAspectMode.SQUARE else CropAspectMode.CIRCLE; cropRotationDeg = medalRotationDeg; cropScale = 0.86f; cropOffset = Offset.Zero; cropTarget = "medal" }, modifier = Modifier.fillMaxWidth()) { Text(if (cropTarget == "medal") "Fermer le cadrage" else "Cadrer la médaille") }
+        if (cropTarget != null && rotatedBitmap != null) {
             StyledSurfaceCard(modifier = Modifier.fillMaxWidth(), border = BorderStroke(1.5.dp, Color(0xFFFBBF24)), solidColor = palette.subCardBg, gradient = palette.subCardGradient) {
                 Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) { FilterChip(selected = cropMode == CropAspectMode.CIRCLE, onClick = { cropMode = CropAspectMode.CIRCLE }, label = { Text("Rond") }); FilterChip(selected = cropMode == CropAspectMode.SQUARE, onClick = { cropMode = CropAspectMode.SQUARE }, label = { Text("Carré") }); FilterChip(selected = cropMode == CropAspectMode.FREE, onClick = { cropMode = CropAspectMode.FREE }, label = { Text("Libre") }); TextButton(onClick = { cropRotationDeg = (cropRotationDeg + 90) % 360 }) { Text("↻ 90°") } }
-                    Box(modifier = Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(16.dp)).background(Color(0xFF1A0A0C)).pointerInput(cropTarget, cropMode) { detectTransformGestures { _, pan, zoom, _ -> cropScale = (cropScale * zoom).coerceIn(1f, 4f); cropOffset += pan } }, contentAlignment = Alignment.Center) {
-                        Image(bitmap = activeBitmap.asImageBitmap(), contentDescription = "Cadrage", contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize().graphicsLayer { rotationZ = cropRotationDeg.toFloat(); scaleX = cropScale; scaleY = cropScale; translationX = cropOffset.x; translationY = cropOffset.y })
+                    Text("Pince pour zoomer/dézoomer, glisse pour déplacer. Ce qui est dans le cadre jaune est ce qui sera gardé.", style = MaterialTheme.typography.bodySmall, color = palette.textSecondary)
+                    Box(modifier = Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(16.dp)).background(Color(0xFF1A0A0C)).onSizeChanged { cropBoxPx = it.width.toFloat() }.pointerInput(cropTarget, cropMode, rotatedBitmap) { detectTransformGestures { _, pan, zoom, _ -> val box = size.width.toFloat(); val fit = minOf(box / rotatedBitmap.width, box / rotatedBitmap.height); val dispW = rotatedBitmap.width * fit; val dispH = rotatedBitmap.height * fit; val (gW, gH) = cropGuideSizePx(cropMode, box); cropScale = (cropScale * zoom).coerceIn(0.5f, 4f); val maxX = ((dispW * cropScale + gW) / 2f - box * 0.06f).coerceAtLeast(0f); val maxY = ((dispH * cropScale + gH) / 2f - box * 0.06f).coerceAtLeast(0f); cropOffset = Offset((cropOffset.x + pan.x).coerceIn(-maxX, maxX), (cropOffset.y + pan.y).coerceIn(-maxY, maxY)) } }, contentAlignment = Alignment.Center) {
+                        Image(bitmap = rotatedBitmap.asImageBitmap(), contentDescription = "Cadrage", contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize().graphicsLayer { scaleX = cropScale; scaleY = cropScale; translationX = cropOffset.x; translationY = cropOffset.y })
                         Canvas(modifier = Modifier.fillMaxSize().graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }) {
-                            val guideW = if (cropMode == CropAspectMode.FREE) size.width * 0.86f else size.minDimension * 0.86f; val guideH = size.minDimension * 0.86f; val left = (size.width - guideW) / 2f; val top = (size.height - guideH) / 2f
+                            val (guideW, guideH) = cropGuideSizePx(cropMode, size.width); val left = (size.width - guideW) / 2f; val top = (size.height - guideH) / 2f
                             drawRect(Color(0xAA000000))
                             when (cropMode) {
-                                CropAspectMode.CIRCLE -> { val r = minOf(guideW, guideH) / 2f; drawCircle(Color.Transparent, r, center, blendMode = BlendMode.Clear); drawCircle(Color(0xFFFBBF24), r, center, style = Stroke(3.dp.toPx())) }
+                                CropAspectMode.CIRCLE -> { val r = guideW / 2f; drawCircle(Color.Transparent, r, center, blendMode = BlendMode.Clear); drawCircle(Color(0xFFFBBF24), r, center, style = Stroke(3.dp.toPx())) }
                                 CropAspectMode.SQUARE, CropAspectMode.FREE -> { drawRoundRect(Color.Transparent, Offset(left, top), Size(guideW, guideH), CornerRadius(12.dp.toPx()), blendMode = BlendMode.Clear); drawRoundRect(Color(0xFFFBBF24), Offset(left, top), Size(guideW, guideH), CornerRadius(12.dp.toPx()), style = Stroke(3.dp.toPx())) }
                             }
                         }
                     }
-                    Row(verticalAlignment = Alignment.CenterVertically) { Text(String.format(Locale.FRANCE, "Zoom %.1fx", cropScale), modifier = Modifier.width(84.dp)); Slider(value = cropScale, onValueChange = { cropScale = it }, valueRange = 1f..4f) }
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) { Text(String.format(Locale.FRANCE, "Zoom %.1fx", cropScale), modifier = Modifier.width(84.dp)); Slider(value = cropScale, onValueChange = { cropScale = it }, valueRange = 0.5f..4f, modifier = Modifier.weight(1f)); TextButton(onClick = { cropScale = 0.86f; cropOffset = Offset.Zero }) { Text("Recentrer") } }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(onClick = { cropTarget = null }, modifier = Modifier.weight(1f)) { Text("Annuler") }
-                        Button(onClick = { val cropped = renderCroppedBitmap(activeBitmap, cropMode, cropRotationDeg, cropScale, cropOffset); val outDir = File(context.filesDir, "medal_crops").apply { mkdirs() }; val prefix = if (cropTarget == "bib") "dossard" else "medaille"; val outFile = File(outDir, "${prefix}_${race.id}_${System.currentTimeMillis()}.png"); outFile.outputStream().use { cropped.compress(Bitmap.CompressFormat.PNG, 95, it) }; if (cropTarget == "bib") { bibPhotoPath = outFile.absolutePath; onSaveRace(buildUpdated(newBib = outFile.absolutePath)) } else { val mappedShape = if (cropMode == CropAspectMode.SQUARE) MedalCropShape.SQUARE else MedalCropShape.CIRCLE; medalCropShape = mappedShape; setMedalCropShape(context, race.id, mappedShape); medalPhotoPath = outFile.absolutePath; medalRotationDeg = 0; setMedalRotationDeg(context, race.id, 0); onMedalRotationChanged?.invoke(0); onSaveRace(buildUpdated(newMedal = outFile.absolutePath)) }; cropTarget = null }, modifier = Modifier.weight(1f)) { Text("Valider le cadrage") }
+                        Button(onClick = { val cropped = renderCroppedBitmap(rotatedBitmap, cropMode, cropScale, cropOffset, cropBoxPx); val outDir = File(context.filesDir, "medal_crops").apply { mkdirs() }; val prefix = if (cropTarget == "bib") "dossard" else "medaille"; val outFile = File(outDir, "${prefix}_${race.id}_${System.currentTimeMillis()}.png"); outFile.outputStream().use { cropped.compress(Bitmap.CompressFormat.PNG, 95, it) }; if (cropTarget == "bib") { bibPhotoPath = outFile.absolutePath; onSaveRace(buildUpdated(newBib = outFile.absolutePath)) } else { val mappedShape = if (cropMode == CropAspectMode.SQUARE) MedalCropShape.SQUARE else MedalCropShape.CIRCLE; medalCropShape = mappedShape; setMedalCropShape(context, race.id, mappedShape); medalPhotoPath = outFile.absolutePath; medalRotationDeg = 0; setMedalRotationDeg(context, race.id, 0); onMedalRotationChanged?.invoke(0); onSaveRace(buildUpdated(newMedal = outFile.absolutePath)) }; cropTarget = null }, modifier = Modifier.weight(1f)) { Text("Valider le cadrage") }
                     }
                 }
             }
