@@ -2669,6 +2669,20 @@ private fun moyenneRecenteSante(rawRootJson: JSONObject?, cle: String, exclureDe
                     Text(ind.detail, style = MaterialTheme.typography.bodyMedium, fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = palette.textPrimary)
                 }
             }
+            // Personnage selon le niveau de forme (mêmes seuils que le verdict,
+            // avec un palier supplémentaire sous 35 : repos complet).
+            val (personnageRes, personnageDesc) = when {
+                score >= 75 -> R.drawable.forme_pleine to "Personnage en pleine forme, batterie à 100 %"
+                score >= 55 -> R.drawable.forme_moyenne to "Personnage en forme mais pas trop, batterie à 60 %"
+                score >= 35 -> R.drawable.forme_legere to "Personnage fatigué, que du léger, batterie à 25 %"
+                else -> R.drawable.forme_repos to "Personnage au repos, batterie vide"
+            }
+            Image(
+                painter = painterResource(personnageRes),
+                contentDescription = personnageDesc,
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.fillMaxWidth().height(340.dp).clip(RoundedCornerShape(16.dp)).background(Color.White)
+            )
         }
     }
 }
