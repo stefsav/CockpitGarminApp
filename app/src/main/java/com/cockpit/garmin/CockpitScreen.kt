@@ -1033,7 +1033,8 @@ private fun MealsCockpitPage(
     activeBurnedKcal: Int,
     refMicro: Map<String, RefMicroCatalogEntry>,
     templates: List<MealTemplateUi>,
-    initialLoggedByMeal: Map<String, List<MealDraftRowUi>>,
+    rawRootJson: JSONObject?,
+    activities: List<ActivityItem>,
     palette: CockpitPalette,
     titleFontFamily: FontFamily,
     bodyFontFamily: FontFamily,
@@ -1046,7 +1047,25 @@ private fun MealsCockpitPage(
     val allFavorites = remember(templates, localFavorites) {
         (localFavorites + templates.filter { tpl -> localFavorites.none { it.name.equals(tpl.name, ignoreCase = true) } })
     }
-    val todayIso = remember { LocalDate.now().toString() }
+    val today = remember { LocalDate.now() }
+    var selectedDateIso by rememberSaveable { mutableStateOf(today.toString()) }
+    val selectedDate = remember(selectedDateIso) {
+        val parsed = runCatching { LocalDate.parse(selectedDateIso) }.getOrDefault(today)
+        if (parsed.isAfter(today)) today else parsed
+    }
+    val selectedIso = selectedDate.toString()
+    val isToday = selectedDate == today
+    // Calories actives par jour, depuis les activités synchronisées (comme le Calendrier repas)
+    val activeByDay = remember(activities) {
+        val map = mutableMapOf<LocalDate, Int>()
+        activities.forEach { act ->
+            val date = parseFlexibleDateWithFrenchMonths(act.date, today.year) ?: parseFlexibleLocalDate(act.date)
+            val kcal = parseNumberFrench(act.caloriesKcal)?.roundToInt() ?: 0
+            if (date != null && kcal > 0) map[date] = (map[date] ?: 0) + kcal
+        }
+        map
+    }
+    val dayActiveKcal = if (isToday) activeBurnedKcal else (activeByDay[selectedDate] ?: 0)
     var goalMode by rememberSaveable { mutableStateOf("Maintien") }
     val goalDeltaKcal = when (goalMode) {
         "Sèche" -> -250
@@ -1054,9 +1073,14 @@ private fun MealsCockpitPage(
         else -> 0
     }
     val baseTargetKcal = max(1400, GARMIN_BASE_CALORIES_KCAL + goalDeltaKcal)
-    val totalBudgetKcal = max(1400, baseTargetKcal + max(0, activeBurnedKcal))
+    val totalBudgetKcal = max(1400, baseTargetKcal + max(0, dayActiveKcal))
 
-    var loggedByMeal by remember(initialLoggedByMeal, todayIso) { mutableStateOf(initialLoggedByMeal) }
+    // Repas du jour choisi lus dans Repas_Log ; les validations locales priment
+    // le temps que la synchro de retour ramène les lignes à jour.
+    var localSavedByDate by remember { mutableStateOf<Map<String, Map<String, List<MealDraftRowUi>>>>(emptyMap()) }
+    val loggedByMeal = remember(rawRootJson, selectedIso, localSavedByDate) {
+        parseRepasLogForDate(rawRootJson, selectedIso) + (localSavedByDate[selectedIso] ?: emptyMap())
+    }
     var statusMessage by remember { mutableStateOf<String?>(null) }
     var isSaving by remember { mutableStateOf(false) }
 
@@ -1148,10 +1172,39 @@ fun mealMicroTotals(rows: List<MealDraftRowUi>): Map<String, Double> {
 
         StyledSurfaceCard(modifier = Modifier.fillMaxWidth(), border = BorderStroke(1.5.dp, palette.borderColor), solidColor = palette.cardBg, gradient = palette.cardGradient) {
             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    SectionBadgePill("RÉSUMÉ • $todayIso", palette.accentGreen, titleFontFamily)
-                    Text("Base $baseTargetKcal + Act. $activeBurnedKcal", style = MaterialTheme.typography.labelSmall, fontFamily = bodyFontFamily, color = Color(0xFFFFFBF2))
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Surface(
+                        shape = CircleShape,
+                        color = Color(0xFFFBBF24),
+                        modifier = Modifier.size(44.dp).clickable { playClick(); selectedDateIso = selectedDate.minusDays(1).toString() }
+                    ) {
+                        Box(contentAlignment = Alignment.Center) { Text("◀", fontFamily = titleFontFamily, fontWeight = FontWeight.ExtraBold, fontSize = 18.sp, color = Color(0xFF141414)) }
+                    }
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(if (isToday) "Aujourd'hui" else formatFrenchDayMonthYear(selectedDate), style = MaterialTheme.typography.titleMedium, fontFamily = titleFontFamily, fontWeight = FontWeight.Bold, color = Color(0xFFFFFBF2), maxLines = 1)
+                        if (!isToday) {
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = Color(0xFFFBBF24),
+                                modifier = Modifier.clickable { playClick(); selectedDateIso = today.toString() }
+                            ) {
+                                Text("↩ Revenir à aujourd'hui", style = MaterialTheme.typography.labelSmall, fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = Color(0xFF141414), modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp))
+                            }
+                        }
+                    }
+                    Surface(
+                        shape = CircleShape,
+                        color = if (isToday) Color(0xFFFBBF24).copy(alpha = 0.35f) else Color(0xFFFBBF24),
+                        modifier = Modifier.size(44.dp).clickable(enabled = !isToday) { playClick(); selectedDateIso = selectedDate.plusDays(1).toString() }
+                    ) {
+                        Box(contentAlignment = Alignment.Center) { Text("▶", fontFamily = titleFontFamily, fontWeight = FontWeight.ExtraBold, fontSize = 18.sp, color = Color(0xFF141414)) }
+                    }
                 }
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    SectionBadgePill("RÉSUMÉ • $selectedIso", palette.accentGreen, titleFontFamily)
+                    Text("Base $baseTargetKcal + Act. $dayActiveKcal", style = MaterialTheme.typography.labelSmall, fontFamily = bodyFontFamily, color = Color(0xFFFFFBF2))
+                }
+                if (!isToday) Text("Jour passé : budget = base + calories actives des activités synchronisées ce jour-là (Act. 0 si aucune). Tu peux ajouter les aliments oubliés, ils seront enregistrés à cette date.", style = MaterialTheme.typography.labelSmall, fontFamily = bodyFontFamily, color = Color(0xFFE7D8C1))
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Text("$eatenKcal", style = MaterialTheme.typography.headlineSmall, fontFamily = titleFontFamily, fontWeight = FontWeight.Bold, color = Color(0xFFFFFBF2))
@@ -1170,7 +1223,7 @@ fun mealMicroTotals(rows: List<MealDraftRowUi>): Map<String, Double> {
                         }
                     }
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text("$activeBurnedKcal", style = MaterialTheme.typography.headlineSmall, fontFamily = titleFontFamily, fontWeight = FontWeight.Bold, color = Color(0xFFFBBF24))
+                        Text("$dayActiveKcal", style = MaterialTheme.typography.headlineSmall, fontFamily = titleFontFamily, fontWeight = FontWeight.Bold, color = Color(0xFFFBBF24))
                         Text("Brûlées", style = MaterialTheme.typography.labelSmall, fontFamily = bodyFontFamily, color = Color(0xFFE7D8C1))
                     }
                 }
@@ -1240,7 +1293,7 @@ fun mealMicroTotals(rows: List<MealDraftRowUi>): Map<String, Double> {
         ModalBottomSheet(onDismissRequest = { if (!isSaving) showEditor = false }, containerColor = palette.subCardBg) {
             Column(modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("$activeMeal • $todayIso", style = MaterialTheme.typography.titleMedium, fontFamily = titleFontFamily, fontWeight = FontWeight.Bold, color = palette.textPrimary)
+                    Text("$activeMeal • $selectedIso", style = MaterialTheme.typography.titleMedium, fontFamily = titleFontFamily, fontWeight = FontWeight.Bold, color = palette.textPrimary)
                     Text("${draftTotals.kcal.roundToInt()} kcal", style = MaterialTheme.typography.labelLarge, fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = palette.accentGreen)
                 }
                 if (microSummary.isNotBlank()) {
@@ -1393,11 +1446,12 @@ if (refMatches.isEmpty()) {
                         enabled = !isSaving,
                         onClick = {
                             val rowsToLog = draftRows.map { it.copy(repas = activeMeal) }
+                            val saveIso = selectedIso
                             val itemsArr = JSONArray().apply {
                                 rowsToLog.forEach { r ->
                                     val c = r.cle.trim().lowercase(Locale.FRANCE)
                                     val g = r.grammesText.replace(",", ".").toDoubleOrNull() ?: 0.0
-                                    if (c.isNotEmpty() && g > 0.0) put(JSONObject().put("Date", todayIso).put("Repas", activeMeal).put("Cle", c).put("Grammes", g).put("Notes", r.notes.trim()))
+                                    if (c.isNotEmpty() && g > 0.0) put(JSONObject().put("Date", saveIso).put("Repas", activeMeal).put("Cle", c).put("Grammes", g).put("Notes", r.notes.trim()))
                                 }
                             }
                             val payload = JSONObject().put("action", "meal_log_upsert").put("items", itemsArr)
@@ -1406,8 +1460,8 @@ if (refMatches.isEmpty()) {
                                 val (ok, msg) = postActionJson(endpointUrl, payload)
                                 isSaving = false
                                 if (ok) {
-                                    loggedByMeal = loggedByMeal.toMutableMap().apply { put(activeMeal, rowsToLog) }
-                                    statusMessage = "Journal mis à jour ($msg)"
+                                    localSavedByDate = localSavedByDate + (saveIso to ((localSavedByDate[saveIso] ?: emptyMap()) + (activeMeal to rowsToLog)))
+                                    statusMessage = if (saveIso == today.toString()) "Journal mis à jour ($msg)" else "Repas du $saveIso mis à jour ($msg)"
                                     onSaved()
                                 } else statusMessage = "Erreur : $msg"
                                 showEditor = false
@@ -2041,7 +2095,6 @@ fun CockpitScreen(viewModel: CockpitViewModel, endpointUrl: String, autoRefreshM
     }
     val refMicroCatalog = remember(rawRootJson) { parseRefMicroCatalog(rawRootJson) }
     val mealTemplates = remember(rawRootJson) { parseRepasTypesFromRoot(rawRootJson) }
-    val loggedMealsToday = remember(rawRootJson, todayIso) { parseRepasLogForDate(rawRootJson, todayIso) }
     val hydrationToday = remember(rawRootJson, todayIso) { parseHydrationForDate(rawRootJson, todayIso) }
         val activeBurnedToday = remember(health, activities, todayIso) {
         val today = LocalDate.now()
@@ -2122,7 +2175,8 @@ fun CockpitScreen(viewModel: CockpitViewModel, endpointUrl: String, autoRefreshM
                         activeBurnedKcal = activeBurnedToday,
                         refMicro = refMicroCatalog,
                         templates = mealTemplates,
-                        initialLoggedByMeal = loggedMealsToday,
+                        rawRootJson = rawRootJson,
+                        activities = activities,
                         palette = palette,
                         titleFontFamily = titleFontFamily,
                         bodyFontFamily = bodyFontFamily,
