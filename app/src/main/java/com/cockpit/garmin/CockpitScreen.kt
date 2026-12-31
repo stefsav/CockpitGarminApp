@@ -3136,6 +3136,9 @@ private val ALCOHOL_DRINKS = listOf(
     // Aperol Spritz standard : 9 cl prosecco 11 % + 6 cl Aperol 11 % + soda
     // = 18 cl, ~13 g d'alcool pur, ~160 kcal. Avant le digestif (apero).
     AlcoholDrink("aperol_spritz", "Aperol Spritz", "18 cl", "≈ 9 %", 160, 13.0),
+    // Coupe de champagne standard : 12,5 cl a 12 % = ~11,8 g
+    // d'alcool pur, ~90 kcal. Avant le digestif.
+    AlcoholDrink("champagne", "Coupe de champagne", "12,5 cl", "12 %", 90, 11.8),
     AlcoholDrink("digestif", "Digestif", "4 cl", "40 %", 100, 12.6)
 )
 
@@ -3240,16 +3243,15 @@ private fun AlcoholPage(
     val selectedIso = selectedDate.toString()
     val isToday = selectedDate == today
     val dayEntries = allEntries.filter { it.dateIso == selectedIso }
-    var statusMessage by remember { mutableStateOf<String?>(null) }
 
-    Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         StyledSurfaceCard(modifier = Modifier.fillMaxWidth(), border = BorderStroke(1.5.dp, palette.borderColor), solidColor = palette.cardBg, gradient = palette.cardGradient) {
-            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Surface(
                         shape = CircleShape,
                         color = Color(0xFFFBBF24),
-                        modifier = Modifier.size(44.dp).clickable { playClick(); onSelectedDateChange(selectedDate.minusDays(1).toString()) }
+                        modifier = Modifier.size(38.dp).clickable { playClick(); onSelectedDateChange(selectedDate.minusDays(1).toString()) }
                     ) {
                         Box(contentAlignment = Alignment.Center) { Text("◀", fontFamily = titleFontFamily, fontWeight = FontWeight.ExtraBold, fontSize = 18.sp, color = Color(0xFF141414)) }
                     }
@@ -3268,20 +3270,11 @@ private fun AlcoholPage(
                     Surface(
                         shape = CircleShape,
                         color = if (isToday) Color(0xFFFBBF24).copy(alpha = 0.35f) else Color(0xFFFBBF24),
-                        modifier = Modifier.size(44.dp).clickable(enabled = !isToday) { playClick(); onSelectedDateChange(selectedDate.plusDays(1).toString()) }
+                        modifier = Modifier.size(38.dp).clickable(enabled = !isToday) { playClick(); onSelectedDateChange(selectedDate.plusDays(1).toString()) }
                     ) {
                         Box(contentAlignment = Alignment.Center) { Text("▶", fontFamily = titleFontFamily, fontWeight = FontWeight.ExtraBold, fontSize = 18.sp, color = Color(0xFF141414)) }
                     }
                 }
-                Text(
-                    "Même jour que la page Repas : les kcal ajoutées ici partent dans les « Mangées » de ce jour-là.",
-                    style = MaterialTheme.typography.labelSmall, fontFamily = bodyFontFamily, color = Color(0xFFE7D8C1)
-                )
-            }
-        }
-        statusMessage?.let { msg ->
-            StyledSurfaceCard(modifier = Modifier.fillMaxWidth(), border = BorderStroke(1.dp, Color(0xFFFBBF24)), solidColor = palette.subCardBg, gradient = palette.subCardGradient) {
-                Text(msg, fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = palette.textPrimary, modifier = Modifier.padding(12.dp))
             }
         }
         AlcoholBlock(
@@ -3293,14 +3286,8 @@ private fun AlcoholPage(
             titleFontFamily = titleFontFamily,
             bodyFontFamily = bodyFontFamily,
             playClick = playClick,
-            onAdd = { drink ->
-                onAdd(drink)
-                statusMessage = "${drink.name} ajouté${if (isToday) "" else " le $selectedIso"} : +${drink.kcal} kcal dans les Mangées du jour."
-            },
-            onRemoveLast = { drink ->
-                onRemoveLast(drink)
-                statusMessage = "${drink.name} retiré : -${drink.kcal} kcal."
-            }
+            onAdd = onAdd,
+            onRemoveLast = onRemoveLast
         )
     }
 }
@@ -3324,7 +3311,8 @@ private fun AlcoholCompactBlock(
     val shortNames = mapOf(
         "vin_rouge" to "Rouge", "vin_blanc" to "Blanc", "vin_rose" to "Rosé",
         "demi_biere" to "Demi", "desperados" to "Desperados",
-        "aperol_spritz" to "Spritz", "digestif" to "Digestif"
+        "aperol_spritz" to "Spritz", "champagne" to "Champagne",
+        "digestif" to "Digestif"
     )
     val detail = ALCOHOL_DRINKS.mapNotNull { drink ->
         val count = dayEntries.count { it.drinkKey == drink.key }
@@ -3384,25 +3372,28 @@ private fun AlcoholCompactBlock(
                 }
             }
             if (isToday) {
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        "Alcoolémie estimée : ${String.format(Locale.FRANCE, "%.2f", bac)} g/L",
-                        style = MaterialTheme.typography.labelMedium, fontFamily = bodyFontFamily,
-                        fontWeight = FontWeight.Bold, color = Color(0xFFFFFBF2)
-                    )
-                    // Mini-jauge 0 → 1,0 g/L, zones vert / orange / rouge.
-                    Box(modifier = Modifier.weight(1f).height(12.dp)) {
-                        Row(modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(50)).background(Color.White)) {
-                            Box(modifier = Modifier.weight(0.2f).fillMaxHeight().background(Color(0xFF16A34A)))
-                            Box(modifier = Modifier.weight(0.3f).fillMaxHeight().background(Color(0xFFF59E0B)))
-                            Box(modifier = Modifier.weight(0.5f).fillMaxHeight().background(Color(0xFFDC2626)))
-                        }
-                        Box(modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(50))) {
-                            Canvas(modifier = Modifier.fillMaxSize()) {
-                                val x = size.width * (bac / 1.0).coerceIn(0.0, 1.0).toFloat()
-                                drawLine(Color(0xFF141414), Offset(x, 0f), Offset(x, size.height), strokeWidth = 4.dp.toPx(), cap = StrokeCap.Round)
-                                drawCircle(bacColor, radius = 4.5.dp.toPx(), center = Offset(x, size.height / 2f))
-                                drawCircle(Color(0xFF141414), radius = 4.5.dp.toPx(), center = Offset(x, size.height / 2f), style = Stroke(width = 2.dp.toPx()))
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    AlcoholFace(bac, Modifier.width(36.dp).height(46.dp))
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(
+                            "Alcoolémie estimée : ${String.format(Locale.FRANCE, "%.2f", bac)} g/L • ${alcoholFaceLabel(bac)}",
+                            style = MaterialTheme.typography.labelMedium, fontFamily = bodyFontFamily,
+                            fontWeight = FontWeight.Bold, color = Color(0xFFFFFBF2), maxLines = 1
+                        )
+                        // Mini-jauge 0 → 1,0 g/L, zones vert / orange / rouge.
+                        Box(modifier = Modifier.fillMaxWidth().height(12.dp)) {
+                            Row(modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(50)).background(Color.White)) {
+                                Box(modifier = Modifier.weight(0.2f).fillMaxHeight().background(Color(0xFF16A34A)))
+                                Box(modifier = Modifier.weight(0.3f).fillMaxHeight().background(Color(0xFFF59E0B)))
+                                Box(modifier = Modifier.weight(0.5f).fillMaxHeight().background(Color(0xFFDC2626)))
+                            }
+                            Box(modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(50))) {
+                                Canvas(modifier = Modifier.fillMaxSize()) {
+                                    val x = size.width * (bac / 1.0).coerceIn(0.0, 1.0).toFloat()
+                                    drawLine(Color(0xFF141414), Offset(x, 0f), Offset(x, size.height), strokeWidth = 4.dp.toPx(), cap = StrokeCap.Round)
+                                    drawCircle(bacColor, radius = 4.5.dp.toPx(), center = Offset(x, size.height / 2f))
+                                    drawCircle(Color(0xFF141414), radius = 4.5.dp.toPx(), center = Offset(x, size.height / 2f), style = Stroke(width = 2.dp.toPx()))
+                                }
                             }
                         }
                     }
@@ -3428,58 +3419,55 @@ private fun AlcoholBlock(
     val dayKcal = dayEntries.sumOf { alcoholDrinkByKey(it.drinkKey)?.kcal ?: 0 }
     val dayGrams = dayEntries.sumOf { alcoholDrinkByKey(it.drinkKey)?.alcoholGrams ?: 0.0 }
     StyledSurfaceCard(modifier = Modifier.fillMaxWidth(), border = BorderStroke(1.5.dp, palette.borderColor), solidColor = palette.cardBg, gradient = palette.cardGradient) {
-        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 SectionBadgePill("🍷 CONSOMMATION ALCOOL", Color(0xFF7C2D12), titleFontFamily)
-                if (dayEntries.isNotEmpty()) {
-                    Text(
-                        "${dayEntries.size} conso • $dayKcal kcal • ${String.format(Locale.FRANCE, "%.0f", dayGrams)} g d'alcool",
-                        style = MaterialTheme.typography.labelMedium, fontFamily = bodyFontFamily,
-                        fontWeight = FontWeight.Bold, color = Color(0xFFFFFBF2)
-                    )
-                }
+                Text(
+                    if (dayEntries.isNotEmpty()) "${dayEntries.size} conso • $dayKcal kcal • ${String.format(Locale.FRANCE, "%.0f", dayGrams)} g"
+                    else "Touche un verre pour l'ajouter",
+                    style = MaterialTheme.typography.labelMedium, fontFamily = bodyFontFamily,
+                    fontWeight = FontWeight.Bold, color = Color(0xFFFFFBF2), maxLines = 1
+                )
             }
-            Text(
-                "Touche un verre pour l'ajouter au jour affiché, ses kcal partent dans les « Mangées ». Le − retire la dernière.",
-                style = MaterialTheme.typography.labelSmall, fontFamily = bodyFontFamily, color = Color(0xFFE7D8C1)
-            )
-            // Grille 2 colonnes : les cases BD de Stephane (banderole =
-            // nom de la boisson) restent lisibles. 7 boissons : la
-            // derniere rangee (digestif seul) est centree, meme largeur
-            // de carte que les autres, pas de trou sur le cote.
-            ALCOHOL_DRINKS.chunked(2).forEach { rowDrinks ->
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (rowDrinks.size == 1) Spacer(Modifier.weight(0.5f))
+            // Jauge + visage EN HAUT, avant la grille des verres.
+            if (isToday) {
+                AlcoholBacGauge(allEntries, weightKg, palette, titleFontFamily, bodyFontFamily)
+            } else {
+                Text(
+                    "Jauge d'alcoolémie : uniquement pour aujourd'hui. Jour passé : consommations enregistrées à midi, kcal dans les Mangées de ce jour-là.",
+                    style = MaterialTheme.typography.labelSmall, fontFamily = bodyFontFamily, color = Color(0xFFE7D8C1)
+                )
+            }
+            // Grille 3 colonnes compacte : les 8 cases BD de Stephane
+            // tiennent sur la hauteur d'écran (S24) sans scroll, jauge
+            // comprise. Banderole = nom de la boisson.
+            ALCOHOL_DRINKS.chunked(3).forEach { rowDrinks ->
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     rowDrinks.forEach { drink ->
                         val count = dayEntries.count { it.drinkKey == drink.key }
                         StyledSurfaceCard(
                             modifier = Modifier.weight(1f).clickable { playClick(); onAdd(drink) },
-                            shape = RoundedCornerShape(14.dp),
+                            shape = RoundedCornerShape(12.dp),
                             border = BorderStroke(if (count > 0) 2.dp else 1.dp, if (count > 0) Color(0xFF7C2D12) else palette.dividerColor),
                             solidColor = Color(0xFFFFFBF2),
                             gradient = palette.subCardGradient
                         ) {
                             Column(
-                                modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 8.dp),
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 5.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                                verticalArrangement = Arrangement.spacedBy(3.dp)
                             ) {
                                 AlcoholDrinkDrawing(
                                     drink.key,
-                                    Modifier.fillMaxWidth().height(138.dp).clip(RoundedCornerShape(10.dp))
+                                    Modifier.fillMaxWidth().height(100.dp).clip(RoundedCornerShape(8.dp))
                                 )
-                                // Le nom est deja dans la banderole du dessin :
-                                // ligne courte volume + kcal (le degre coupait
-                                // la ligne sur les captures de Stephane).
                                 Text(
                                     "${drink.volumeLabel} • ${drink.kcal} kcal",
                                     fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold,
-                                    fontSize = 13.sp, color = Color(0xFF7C2D12), maxLines = 1
+                                    fontSize = 11.sp, color = Color(0xFF7C2D12), maxLines = 1
                                 )
-                                // Badge xN et bouton - sous l'image, pour ne
-                                // jamais masquer la banderole ni le dessin.
                                 Row(
-                                    modifier = Modifier.fillMaxWidth().height(32.dp),
+                                    modifier = Modifier.fillMaxWidth().height(26.dp),
                                     horizontalArrangement = Arrangement.Center,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
@@ -3488,24 +3476,24 @@ private fun AlcoholBlock(
                                             Text(
                                                 "×$count",
                                                 fontFamily = bodyFontFamily, fontWeight = FontWeight.ExtraBold,
-                                                fontSize = 13.sp, color = Color.White,
-                                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+                                                fontSize = 12.sp, color = Color.White,
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 2.dp)
                                             )
                                         }
-                                        Spacer(Modifier.width(10.dp))
+                                        Spacer(Modifier.width(8.dp))
                                         Surface(
                                             shape = CircleShape, color = Color(0xFF141414),
-                                            modifier = Modifier.size(32.dp)
+                                            modifier = Modifier.size(26.dp)
                                                 .clickable { playClick(); onRemoveLast(drink) }
                                         ) {
                                             Box(contentAlignment = Alignment.Center) {
-                                                Text("−", fontFamily = titleFontFamily, fontWeight = FontWeight.ExtraBold, fontSize = 18.sp, color = Color.White)
+                                                Text("−", fontFamily = titleFontFamily, fontWeight = FontWeight.ExtraBold, fontSize = 16.sp, color = Color.White)
                                             }
                                         }
                                     } else {
                                         Text(
-                                            "Toucher pour ajouter",
-                                            style = MaterialTheme.typography.labelSmall,
+                                            "+ ajouter",
+                                            fontSize = 11.sp,
                                             fontFamily = bodyFontFamily, color = Color(0xFF57534E), maxLines = 1
                                         )
                                     }
@@ -3513,19 +3501,35 @@ private fun AlcoholBlock(
                             }
                         }
                     }
-                    if (rowDrinks.size == 1) Spacer(Modifier.weight(0.5f))
+                    repeat(3 - rowDrinks.size) { Spacer(Modifier.weight(1f)) }
                 }
-            }
-            if (isToday) {
-                AlcoholBacGauge(allEntries, weightKg, palette, titleFontFamily, bodyFontFamily)
-            } else {
-                Text(
-                    "Jauge d'alcoolémie : uniquement pour aujourd'hui. Les consommations ajoutées sur un jour passé sont enregistrées à midi.",
-                    style = MaterialTheme.typography.labelSmall, fontFamily = bodyFontFamily, color = Color(0xFFE7D8C1)
-                )
             }
         }
     }
+}
+
+// Visage de Stephane selon le niveau d'alcoolémie estimé, seuils
+// alignés sur les zones de la jauge : sobre < 0,2, éméché 0,2-0,5,
+// fatigué >= 0,5 g/L. Dessins fournis par Stephane, tels quels.
+private fun alcoholFaceLabel(bac: Double): String = when {
+    bac >= 0.5 -> "Limite atteinte — on arrête"
+    bac >= 0.2 -> "Ça commence à piquer"
+    else -> "Tout va bien"
+}
+
+@Composable
+private fun AlcoholFace(bac: Double, modifier: Modifier = Modifier) {
+    val (resId, description) = when {
+        bac >= 0.5 -> R.drawable.alcool_visage_fatigue to "Visage fatigué"
+        bac >= 0.2 -> R.drawable.alcool_visage_emeche to "Visage éméché"
+        else -> R.drawable.alcool_visage_sobre to "Visage sobre"
+    }
+    Image(
+        painter = painterResource(resId),
+        contentDescription = description,
+        modifier = modifier.clip(RoundedCornerShape(14.dp)).background(Color.White),
+        contentScale = ContentScale.Fit
+    )
 }
 
 @Composable
@@ -3560,56 +3564,60 @@ private fun AlcoholBacGauge(
     val below05 = if (bac >= 0.5) formatReturn(bacBelowThresholdAt(allEntries, weight, nowMs, 0.5)) else null
     val below00 = if (bac > 0.005) formatReturn(bacBelowThresholdAt(allEntries, weight, nowMs, 0.005)) else null
 
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Text("Alcoolémie estimée", fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = Color(0xFFFFFBF2))
-            Surface(shape = RoundedCornerShape(50), color = bacColor) {
-                Text(
-                    "${String.format(Locale.FRANCE, "%.2f", bac)} g/L",
-                    fontFamily = titleFontFamily, fontWeight = FontWeight.ExtraBold, fontSize = 16.sp,
-                    color = Color.White, modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp)
-                )
-            }
-        }
-        // Jauge BD : échelle 0 → 1,0 g/L, zones vert / orange / rouge,
-        // marqueur noir épais à la valeur estimée.
-        Box(modifier = Modifier.fillMaxWidth().height(22.dp)) {
-            Row(modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(50)).background(Color.White)) {
-                Box(modifier = Modifier.weight(0.2f).fillMaxHeight().background(Color(0xFF16A34A)))
-                Box(modifier = Modifier.weight(0.3f).fillMaxHeight().background(Color(0xFFF59E0B)))
-                Box(modifier = Modifier.weight(0.5f).fillMaxHeight().background(Color(0xFFDC2626)))
-            }
-            Box(modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(50))) {
-                Canvas(modifier = Modifier.fillMaxSize()) {
-                    val x = size.width * (bac / 1.0).coerceIn(0.0, 1.0).toFloat()
-                    drawLine(Color(0xFF141414), Offset(x, 0f), Offset(x, size.height), strokeWidth = 5.dp.toPx(), cap = StrokeCap.Round)
-                    drawCircle(Color.White, radius = 6.dp.toPx(), center = Offset(x, size.height / 2f))
-                    drawCircle(Color(0xFF141414), radius = 6.dp.toPx(), center = Offset(x, size.height / 2f), style = Stroke(width = 2.5.dp.toPx()))
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+            AlcoholFace(bac, Modifier.width(62.dp).height(80.dp))
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Text(alcoholFaceLabel(bac), fontFamily = bodyFontFamily, fontWeight = FontWeight.ExtraBold, fontSize = 15.sp, color = Color(0xFFFFFBF2), maxLines = 1)
+                    Surface(shape = RoundedCornerShape(50), color = bacColor) {
+                        Text(
+                            "${String.format(Locale.FRANCE, "%.2f", bac)} g/L",
+                            fontFamily = titleFontFamily, fontWeight = FontWeight.ExtraBold, fontSize = 16.sp,
+                            color = Color.White, modifier = Modifier.padding(horizontal = 12.dp, vertical = 3.dp)
+                        )
+                    }
+                }
+                // Jauge BD : échelle 0 → 1,0 g/L, zones vert / orange /
+                // rouge, marqueur noir épais à la valeur estimée.
+                Box(modifier = Modifier.fillMaxWidth().height(18.dp)) {
+                    Row(modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(50)).background(Color.White)) {
+                        Box(modifier = Modifier.weight(0.2f).fillMaxHeight().background(Color(0xFF16A34A)))
+                        Box(modifier = Modifier.weight(0.3f).fillMaxHeight().background(Color(0xFFF59E0B)))
+                        Box(modifier = Modifier.weight(0.5f).fillMaxHeight().background(Color(0xFFDC2626)))
+                    }
+                    Box(modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(50))) {
+                        Canvas(modifier = Modifier.fillMaxSize()) {
+                            val x = size.width * (bac / 1.0).coerceIn(0.0, 1.0).toFloat()
+                            drawLine(Color(0xFF141414), Offset(x, 0f), Offset(x, size.height), strokeWidth = 5.dp.toPx(), cap = StrokeCap.Round)
+                            drawCircle(Color.White, radius = 6.dp.toPx(), center = Offset(x, size.height / 2f))
+                            drawCircle(Color(0xFF141414), radius = 6.dp.toPx(), center = Offset(x, size.height / 2f), style = Stroke(width = 2.5.dp.toPx()))
+                        }
+                    }
+                }
+                Row(modifier = Modifier.fillMaxWidth()) {
+                    Text("0", style = MaterialTheme.typography.labelSmall, fontFamily = bodyFontFamily, color = Color(0xFFE7D8C1), modifier = Modifier.weight(0.2f))
+                    Text("0,2", style = MaterialTheme.typography.labelSmall, fontFamily = bodyFontFamily, color = Color(0xFFE7D8C1), modifier = Modifier.weight(0.3f))
+                    Text("0,5 limite légale", style = MaterialTheme.typography.labelSmall, fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = Color(0xFFFBBF24), modifier = Modifier.weight(0.5f))
+                }
+                if (bac <= 0.005) {
+                    Text("Aucune alcoolémie estimée pour l'instant.", style = MaterialTheme.typography.bodySmall, fontFamily = bodyFontFamily, color = Color(0xFFE7D8C1), maxLines = 1)
+                } else {
+                    val parts = mutableListOf<String>()
+                    if (below05 != null) parts += "retour sous 0,5 vers $below05"
+                    if (below00 != null) parts += "retour à ~0 vers $below00"
+                    if (parts.isNotEmpty()) {
+                        Text("⏳ " + parts.joinToString(" • "), style = MaterialTheme.typography.bodySmall, fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = Color(0xFFFFFBF2), maxLines = 1)
+                    }
                 }
             }
         }
-        Row(modifier = Modifier.fillMaxWidth()) {
-            Text("0", style = MaterialTheme.typography.labelSmall, fontFamily = bodyFontFamily, color = Color(0xFFE7D8C1), modifier = Modifier.weight(0.2f))
-            Text("0,2", style = MaterialTheme.typography.labelSmall, fontFamily = bodyFontFamily, color = Color(0xFFE7D8C1), modifier = Modifier.weight(0.3f))
-            Text("0,5 limite légale", style = MaterialTheme.typography.labelSmall, fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = Color(0xFFFBBF24), modifier = Modifier.weight(0.5f))
-        }
-        if (bac <= 0.005) {
-            Text("Aucune alcoolémie estimée pour l'instant.", style = MaterialTheme.typography.bodySmall, fontFamily = bodyFontFamily, color = Color(0xFFE7D8C1))
-        } else {
-            val parts = mutableListOf<String>()
-            if (below05 != null) parts += "retour sous 0,5 g/L vers $below05"
-            if (below00 != null) parts += "retour à ~0 vers $below00"
-            if (parts.isNotEmpty()) {
-                Text("⏳ " + parts.joinToString(" • "), style = MaterialTheme.typography.bodySmall, fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = Color(0xFFFFFBF2))
-            }
-        }
         Text(
-            "⚠️ Estimation indicative (Widmark, poids ${String.format(Locale.FRANCE, "%.0f", weight)} kg, absorption ~45 min, élimination 0,15 g/L/h) — elle ne remplace pas un éthylotest. Ne conduis pas après avoir bu.",
-            style = MaterialTheme.typography.labelSmall, fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = Color(0xFFFBBF24)
+            "⚠️ Estimation indicative (Widmark, ${String.format(Locale.FRANCE, "%.0f", weight)} kg) — ne remplace pas un éthylotest. Ne conduis pas après avoir bu.",
+            fontSize = 11.sp, fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = Color(0xFFFBBF24)
         )
     }
 }
-
 
 // Cases bande dessinee fournies par Stephane (planche decoupee telle
 // quelle, banderoles et onomatopées conservees), drawables alcool_*
@@ -3623,6 +3631,7 @@ private fun AlcoholDrinkDrawing(drinkKey: String, modifier: Modifier = Modifier)
         "demi_biere" -> R.drawable.alcool_demi_biere to "Chope de bière"
         "desperados" -> R.drawable.alcool_desperados to "Bouteille de Desperados"
         "aperol_spritz" -> R.drawable.alcool_aperol_spritz to "Verre d'Aperol Spritz"
+        "champagne" -> R.drawable.alcool_champagne to "Coupe de champagne"
         else -> R.drawable.alcool_digestif to "Verre de digestif"
     }
     Image(
