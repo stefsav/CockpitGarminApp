@@ -1073,7 +1073,7 @@ private fun loadCiqualEntries(context: android.content.Context): List<RefMicroCa
             }
         }
     }
-    ciqualCache = out
+    if (out.isNotEmpty()) ciqualCache = out
     return out
 }
 
@@ -1255,7 +1255,7 @@ fun mealMicroTotals(rows: List<MealDraftRowUi>): Map<String, Double> {
     var offSearching by remember { mutableStateOf(false) }
     var selectedExternal by remember { mutableStateOf<Pair<Map<String, String>, String>?>(null) }
     LaunchedEffect(showEditor) {
-        if (showEditor && ciqualEntries.isEmpty()) {
+        if (ciqualEntries.isEmpty()) {
             ciqualEntries = withContext(Dispatchers.IO) { loadCiqualEntries(mealContext) }
         }
     }
@@ -1566,7 +1566,7 @@ fun mealMicroTotals(rows: List<MealDraftRowUi>): Map<String, Double> {
                                 label = { Text(label, fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold) }
                             )
                         }
-                        Text("Ma base : ${refMicro.size} aliments", style = MaterialTheme.typography.labelMedium, fontFamily = bodyFontFamily, color = palette.textSecondary, modifier = Modifier.padding(top = 10.dp))
+                        Text("Ma base : ${refMicro.size} • Ciqual : ${ciqualEntries.size}", style = MaterialTheme.typography.labelMedium, fontFamily = bodyFontFamily, color = palette.textSecondary, modifier = Modifier.padding(top = 10.dp))
                     }
                 }
                 if (editorTab == "nouveau") {
