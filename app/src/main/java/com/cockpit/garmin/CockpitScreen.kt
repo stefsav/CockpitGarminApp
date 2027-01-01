@@ -2672,6 +2672,18 @@ private fun parseCampusSeances(rawRootJson: JSONObject?): List<CampusSeance> {
 }
 // ---------- Forme du jour ----------
 private data class FormeIndicateur(val label: String, val detail: String, val points: Double, val poids: Double)
+// Points progressifs : interpolation linéaire entre des ancres (valeur -> points),
+// pour éviter les paliers qui donnaient 45 pts d'office même en mauvaise forme.
+private fun pointsProgressifs(x: Double, vararg ancres: Pair<Double, Double>): Double {
+    if (x <= ancres.first().first) return ancres.first().second
+    if (x >= ancres.last().first) return ancres.last().second
+    for (i in 1 until ancres.size) {
+        val (x1, y1) = ancres[i - 1]
+        val (x2, y2) = ancres[i]
+        if (x <= x2) return y1 + (y2 - y1) * (x - x1) / (x2 - x1)
+    }
+    return ancres.last().second
+}
 private fun moyenneRecenteSante(rawRootJson: JSONObject?, cle: String, exclureDernier: Boolean = true): Double? {
     val arr = rawRootJson?.optJSONArray("sante") ?: rawRootJson?.optJSONArray("Sante") ?: return null
     val valeurs = mutableListOf<Double>()
@@ -2680,12 +2692,29 @@ private fun moyenneRecenteSante(rawRootJson: JSONObject?, cle: String, exclureDe
     return if (retenues.size >= 3) retenues.average() else null
 }
 @Composable private fun FormeDuJourCard(health: HealthSnapshot, rawRootJson: JSONObject?, palette: CockpitPalette, titleFontFamily: FontFamily, bodyFontFamily: FontFamily, modifier: Modifier = Modifier) {
+    // Alcool de la veille (journal local Cockpit) : verres de la veille a
+    // partir de midi + ceux d'apres minuit jusqu'a 5 h. Penalite progressive
+    // en points, moderee car sommeil/VFC/FC portent deja une partie de l'effet.
+    val context = LocalContext.current
+    val alcoolVeille = remember(context) {
+        val entries = loadAlcoholEntries(context)
+        val now = LocalDateTime.now()
+        val debut = now.toLocalDate().minusDays(1).atTime(12, 0)
+        val fin = now.toLocalDate().atTime(5, 0)
+        val zone = ZoneId.systemDefault()
+        val debutMs = debut.atZone(zone).toInstant().toEpochMilli()
+        val finMs = fin.atZone(zone).toInstant().toEpochMilli()
+        val veille = entries.filter { it.timestampMs in debutMs..finMs }
+        val grammes = veille.sumOf { alcoholDrinkByKey(it.drinkKey)?.alcoholGrams ?: 0.0 }
+        val penalite = pointsProgressifs(grammes, 0.0 to 0.0, 12.0 to 3.0, 24.0 to 6.0, 36.0 to 10.0, 48.0 to 14.0, 60.0 to 18.0, 84.0 to 25.0, 120.0 to 32.0)
+        Triple(veille.size, grammes, penalite)
+    }
     val indicateurs = remember(health, rawRootJson) {
         buildList {
             val scoreSommeil = parseNumberFrench(health.sleepScore)?.takeIf { it > 0 }
             val heuresSommeil = parseNumberFrench(health.sleepHours)?.takeIf { it > 0 }
             if (scoreSommeil != null || heuresSommeil != null) {
-                val points = scoreSommeil?.coerceIn(0.0, 100.0) ?: when { heuresSommeil!! >= 7.5 -> 100.0; heuresSommeil!! >= 7.0 -> 85.0; heuresSommeil!! >= 6.5 -> 70.0; heuresSommeil!! >= 6.0 -> 55.0; heuresSommeil!! >= 5.5 -> 40.0; else -> 25.0 }
+                val points = scoreSommeil?.coerceIn(0.0, 100.0) ?: pointsProgressifs(heuresSommeil!!, 4.0 to 10.0, 5.0 to 25.0, 5.5 to 40.0, 6.0 to 55.0, 6.5 to 70.0, 7.0 to 85.0, 7.5 to 100.0)
                 val detail = listOfNotNull(heuresSommeil?.let { formatSleepHoursMinutes(health.sleepHours) }, scoreSommeil?.let { "score ${it.roundToInt()}" }).joinToString(" • ")
                 add(FormeIndicateur("Sommeil", detail, points, 0.30))
             }
@@ -2693,24 +2722,24 @@ private fun moyenneRecenteSante(rawRootJson: JSONObject?, cle: String, exclureDe
             val vfcMoy = moyenneRecenteSante(rawRootJson, "VFC_ms")
             if (vfc != null && vfcMoy != null) {
                 val ratio = vfc / vfcMoy
-                val points = when { ratio >= 1.05 -> 100.0; ratio >= 0.95 -> 85.0; ratio >= 0.85 -> 65.0; ratio >= 0.75 -> 45.0; else -> 25.0 }
+                val points = pointsProgressifs(ratio, 0.70 to 5.0, 0.75 to 15.0, 0.80 to 25.0, 0.85 to 35.0, 0.90 to 50.0, 0.95 to 65.0, 1.0 to 80.0, 1.05 to 95.0, 1.10 to 100.0)
                 add(FormeIndicateur("VFC", "${vfc.roundToInt()} ms (moy. ${vfcMoy.roundToInt()})", points, 0.25))
             } else if (vfc != null && health.hrvStatus.isNotBlank()) {
                 val statut = health.hrvStatus.lowercase(Locale.FRANCE)
-                val points = when { statut.contains("balanced") || statut.contains("équilibr") || statut.contains("equilibr") -> 85.0; statut.contains("unbalanced") || statut.contains("déséquilibr") || statut.contains("desequilibr") -> 50.0; statut.contains("low") || statut.contains("bas") -> 30.0; else -> 65.0 }
+                val points = when { statut.contains("balanced") || statut.contains("équilibr") || statut.contains("equilibr") -> 85.0; statut.contains("unbalanced") || statut.contains("déséquilibr") || statut.contains("desequilibr") -> 45.0; statut.contains("low") || statut.contains("bas") -> 25.0; else -> 60.0 }
                 add(FormeIndicateur("VFC", "${vfc.roundToInt()} ms • ${health.hrvStatus}", points, 0.25))
             }
             val fc = parseNumberFrench(health.restingHrBpm)?.takeIf { it > 0 }
             val fcMoy = moyenneRecenteSante(rawRootJson, "FC_repos_bpm")
             if (fc != null && fcMoy != null) {
                 val ecart = fc - fcMoy
-                val points = when { ecart <= -2.0 -> 100.0; ecart <= 1.0 -> 85.0; ecart <= 3.0 -> 65.0; ecart <= 5.0 -> 45.0; else -> 25.0 }
+                val points = pointsProgressifs(ecart, -4.0 to 100.0, -2.0 to 95.0, 0.0 to 85.0, 2.0 to 65.0, 4.0 to 45.0, 6.0 to 25.0, 8.0 to 10.0, 10.0 to 5.0)
                 add(FormeIndicateur("FC repos", "${fc.roundToInt()} bpm (moy. ${fcMoy.roundToInt()})", points, 0.15))
             }
             val batterie = parseNumberFrench(health.bodyBattery)?.takeIf { it > 0 }
             if (batterie != null) add(FormeIndicateur("Body Battery", "${batterie.roundToInt()}", batterie.coerceIn(0.0, 100.0), 0.20))
             val stress = parseNumberFrench(health.stress)?.takeIf { it > 0 }
-            if (stress != null) add(FormeIndicateur("Stress", "${stress.roundToInt()}", (100.0 - stress * 1.2).coerceIn(0.0, 100.0), 0.10))
+            if (stress != null) add(FormeIndicateur("Stress", "${stress.roundToInt()}", pointsProgressifs(stress, 10.0 to 95.0, 20.0 to 90.0, 35.0 to 65.0, 50.0 to 40.0, 65.0 to 20.0, 80.0 to 5.0), 0.10))
         }
     }
     if (indicateurs.isEmpty()) {
@@ -2722,7 +2751,8 @@ private fun moyenneRecenteSante(rawRootJson: JSONObject?, cle: String, exclureDe
         }
         return
     }
-    val score = (indicateurs.sumOf { it.points * it.poids } / indicateurs.sumOf { it.poids }).roundToInt()
+    val scoreBrut = indicateurs.sumOf { it.points * it.poids } / indicateurs.sumOf { it.poids }
+    val score = (scoreBrut - alcoolVeille.third).coerceAtLeast(0.0).roundToInt()
     val (verdict, couleur) = when { score >= 75 -> "Prêt pour l'intensité" to Color(0xFF16A34A); score >= 55 -> "Endurance facile conseillée" to Color(0xFFF59E0B); else -> "Récupération conseillée" to Color(0xFFDC2626) }
     StyledSurfaceCard(modifier = modifier, border = BorderStroke(1.5.dp, palette.borderColor), solidColor = palette.subCardBg, gradient = palette.subCardGradient) {
         Column(modifier = Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -2738,12 +2768,18 @@ private fun moyenneRecenteSante(rawRootJson: JSONObject?, cle: String, exclureDe
                     Text(ind.detail, style = MaterialTheme.typography.bodyMedium, fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = palette.textPrimary)
                 }
             }
-            // Personnage selon le niveau de forme (mêmes seuils que le verdict,
-            // avec un palier supplémentaire sous 35 : repos complet).
+            if (alcoolVeille.first > 0) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Text("● 🍷 Alcool veille", style = MaterialTheme.typography.bodyMedium, fontFamily = bodyFontFamily, color = if (alcoolVeille.third >= 10.0) Color(0xFFDC2626) else Color(0xFFF59E0B), modifier = Modifier.weight(1f))
+                    Text("${alcoolVeille.first} verre${if (alcoolVeille.first > 1) "s" else ""} • ${alcoolVeille.second.roundToInt()} g • −${alcoolVeille.third.roundToInt()} pts", style = MaterialTheme.typography.bodyMedium, fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = palette.textPrimary)
+                }
+            }
+            // Personnage selon le niveau de forme : seuils 75 / 60 / 45
+            // (recalibrés le 01/01/2027 : sous 45, repos conseillé).
             val (personnageRes, personnageDesc) = when {
                 score >= 75 -> R.drawable.forme_pleine to "Personnage en pleine forme, batterie à 100 %"
-                score >= 55 -> R.drawable.forme_moyenne to "Personnage en forme mais pas trop, batterie à 60 %"
-                score >= 35 -> R.drawable.forme_legere to "Personnage fatigué, que du léger, batterie à 25 %"
+                score >= 60 -> R.drawable.forme_moyenne to "Personnage en forme mais pas trop, batterie à 60 %"
+                score >= 45 -> R.drawable.forme_legere to "Personnage fatigué, que du léger, batterie à 25 %"
                 else -> R.drawable.forme_repos to "Personnage au repos, batterie vide"
             }
             Image(
