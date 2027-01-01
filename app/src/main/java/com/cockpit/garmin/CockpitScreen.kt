@@ -659,31 +659,16 @@ private fun disciplineGroupKey(key: String, title: String): String? {
 }
 private fun computeMonthlyDistancesByGroup(activities: List<ActivityItem>, disciplines: List<DisciplineSummary>, group: String, year: Int): List<MonthlyDistancePoint> {
     val totals = FloatArray(12) { 0f }
-    var matchedCount = 0
-    for (act in activities) {
+        for (act in activities) {
         val detectedGroup = disciplineGroupKey(act.eventType, act.title) ?: disciplineGroupKey("", act.title)
         if (detectedGroup != group) continue
         val date = parseFlexibleDateWithFrenchMonths(act.date, year) ?: continue
         if (date.year != year) continue
         totals[date.monthValue - 1] += (parseNumberFrench(act.distanceKm) ?: 0.0).toFloat().coerceAtLeast(0f)
-        matchedCount++
     }
-    val activitiesSum = totals.sum()
-    val disc = disciplines.firstOrNull { disciplineGroupKey(it.key, it.title) == group }
-    val yearTotalFromDisc = disc?.yearTotal?.primaryValue?.let { parseNumberFrench(it)?.toFloat() } ?: 0f
-    val currentMonthFromDisc = disc?.monthTotal?.primaryValue?.let { parseNumberFrench(it)?.toFloat() } ?: 0f
-    val currentMonthIdx = LocalDate.now().monthValue - 1
-    if (matchedCount == 0 || (yearTotalFromDisc > activitiesSum * 1.25f && yearTotalFromDisc > 0f)) {
-        val targetTotal = if (yearTotalFromDisc > 0f) yearTotalFromDisc else activitiesSum
-        val remaining = (targetTotal - currentMonthFromDisc).coerceAtLeast(0f)
-        val priorMonths = (0..11).filter { it != currentMonthIdx && totals[it] > 0f }
-        if (currentMonthFromDisc > 0f) totals[currentMonthIdx] = currentMonthFromDisc
-        if (priorMonths.isNotEmpty() && remaining > 0f) {
-            val priorSum = priorMonths.sumOf { totals[it].toDouble() }.toFloat().coerceAtLeast(0.001f)
-            val ratio = remaining / priorSum
-            for (m in priorMonths) totals[m] *= ratio
-        } else if (remaining > 0f) totals[currentMonthIdx] = targetTotal
-    }
+    // Totaux uniquement depuis les activités de l'année demandée.
+    // L'ancien repli sur le total annuel des disciplines recopiait le
+    // total de l'année précédente en janvier au changement d'année.
     return (1..12).map { m -> MonthlyDistancePoint(m, totals[m - 1]) }
 }
 private fun loadManualFastingMonthHours(context: Context, yearMonth: YearMonth): Map<Int, Float> {
@@ -1907,11 +1892,16 @@ private fun RefMicroEditorCard(endpointUrl: String, palette: CockpitPalette, tit
     }
 }
 
-@Composable private fun AnnualVolumeStatsPage(year: Int, runMonthlyKm: List<MonthlyDistancePoint>, bikeMonthlyKm: List<MonthlyDistancePoint>, hikeMonthlyKm: List<MonthlyDistancePoint>, palette: CockpitPalette, titleFontFamily: FontFamily, bodyFontFamily: FontFamily, onBack: () -> Unit, activitiesCount: Int = 0, modifier: Modifier = Modifier) {
+@Composable private fun AnnualVolumeStatsPage(year: Int, runMonthlyKm: List<MonthlyDistancePoint>, bikeMonthlyKm: List<MonthlyDistancePoint>, hikeMonthlyKm: List<MonthlyDistancePoint>, palette: CockpitPalette, titleFontFamily: FontFamily, bodyFontFamily: FontFamily, onBack: () -> Unit, activitiesCount: Int = 0, onPreviousYear: () -> Unit = {}, onNextYear: () -> Unit = {}, canGoNextYear: Boolean = false, modifier: Modifier = Modifier) {
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Column { Text("Kilomètres annuels $year", style = MaterialTheme.typography.titleLarge, fontFamily = titleFontFamily, color = if (palette.isDark) Color(0xFFFFFBF2) else palette.textPrimary); Text("Activités chargées : $activitiesCount", style = MaterialTheme.typography.labelSmall, fontFamily = bodyFontFamily, color = Color(0xFFFBBF24)) }
             TextButton(onClick = onBack) { Text("Retour", color = Color(0xFFFBBF24), fontWeight = FontWeight.Bold) }
+        }
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = onPreviousYear) { Text("◀ ${year - 1}", color = Color(0xFFFBBF24), fontWeight = FontWeight.Bold, fontFamily = bodyFontFamily) }
+            Text("$year", fontFamily = bodyFontFamily, fontWeight = FontWeight.ExtraBold, color = palette.textPrimary)
+            TextButton(onClick = onNextYear, enabled = canGoNextYear) { Text("${year + 1} ▶", color = if (canGoNextYear) Color(0xFFFBBF24) else palette.textMuted, fontWeight = FontWeight.Bold, fontFamily = bodyFontFamily) }
         }
         MonthlyBarChartCard("Run (km)", Color(0xFF2563EB), runMonthlyKm, palette, bodyFontFamily)
         MonthlyBarChartCard("Vélo (km)", Color(0xFF059669), bikeMonthlyKm, palette, bodyFontFamily)
@@ -2301,10 +2291,11 @@ fun CockpitScreen(viewModel: CockpitViewModel, endpointUrl: String, autoRefreshM
     val sortedDisciplines = remember(payload.disciplines) { orderedDisciplines(payload.disciplines) }
     val hasAnyData = payload.rawJson.isNotBlank() || health.date.isNotBlank() || activities.isNotEmpty() || sortedDisciplines.isNotEmpty() || effectiveAgenda.nameDay.isNotBlank() || effectiveWeatherLeft.slots.isNotEmpty() || weeklyDays.isNotEmpty()
     val currentYear = remember { LocalDate.now().year }
+    var selectedKmYear by remember { mutableStateOf(currentYear) }
     val todayIso = remember { LocalDate.now().toString() }
-    val runMonthlyKm = remember(activities, payload.disciplines, currentYear) { computeMonthlyDistancesByGroup(activities, payload.disciplines, "course", currentYear) }
-    val bikeMonthlyKm = remember(activities, payload.disciplines, currentYear) { computeMonthlyDistancesByGroup(activities, payload.disciplines, "velo", currentYear) }
-    val hikeMonthlyKm = remember(activities, payload.disciplines, currentYear) { computeMonthlyDistancesByGroup(activities, payload.disciplines, "randonnee", currentYear) }
+    val runMonthlyKm = remember(activities, payload.disciplines, selectedKmYear) { computeMonthlyDistancesByGroup(activities, payload.disciplines, "course", selectedKmYear) }
+    val bikeMonthlyKm = remember(activities, payload.disciplines, selectedKmYear) { computeMonthlyDistancesByGroup(activities, payload.disciplines, "velo", selectedKmYear) }
+    val hikeMonthlyKm = remember(activities, payload.disciplines, selectedKmYear) { computeMonthlyDistancesByGroup(activities, payload.disciplines, "randonnee", selectedKmYear) }
     val fastingState = remember(context, fastingCalendarVersion) { loadFastingState(context) }
     val fastingMonthRecords = remember(context, fastingMonth, fastingState, fastingCalendarVersion) { computeFastingMonthRecords(context, fastingState, fastingMonth) }
     val rawRootJson = remember(payload.rawJson) { if (payload.rawJson.isBlank()) null else runCatching { JSONObject(payload.rawJson) }.getOrNull() }
@@ -2424,7 +2415,7 @@ fun CockpitScreen(viewModel: CockpitViewModel, endpointUrl: String, autoRefreshM
                     CockpitPage.HYDRATATION -> HydrationPage(endpointUrl, todayIso, hydrationToday, activeBurnedToday, palette, titleFontFamily, bodyFontFamily, playClick) { if (endpointUrl.isNotBlank()) viewModel.refresh(endpointUrl) }
                     CockpitPage.JEUNE -> IntermittentFastingPage(palette, titleFontFamily, bodyFontFamily, playClick, { currentPageName = CockpitPage.CALENDRIER_JEUNE.name }, Modifier.fillMaxWidth())
                     CockpitPage.CALENDRIER_JEUNE -> FastingCalendarPage(fastingMonth, fastingMonthRecords, palette, titleFontFamily, bodyFontFamily, { fastingMonth = fastingMonth.minusMonths(1) }, { fastingMonth = fastingMonth.plusMonths(1) }, { day -> editingFastingDay = day; fastingHoursInput = fastingMonthRecords.firstOrNull { it.dayOfMonth == day }?.hours?.let { String.format(Locale.ROOT, "%.1f", it) } ?: "" }, { currentPageName = CockpitPage.JEUNE.name }, Modifier.fillMaxWidth())
-                    CockpitPage.KM_ANNUELS -> AnnualVolumeStatsPage(currentYear, runMonthlyKm, bikeMonthlyKm, hikeMonthlyKm, palette, titleFontFamily, bodyFontFamily, { currentPageName = CockpitPage.FETE_METEO.name }, activities.size, Modifier.fillMaxWidth())
+                    CockpitPage.KM_ANNUELS -> AnnualVolumeStatsPage(selectedKmYear, runMonthlyKm, bikeMonthlyKm, hikeMonthlyKm, palette, titleFontFamily, bodyFontFamily, { currentPageName = CockpitPage.FETE_METEO.name }, activities.size, { selectedKmYear -= 1 }, { if (selectedKmYear < currentYear) selectedKmYear += 1 }, selectedKmYear < currentYear, Modifier.fillMaxWidth())
                     CockpitPage.RESERVE -> {
                         val microDuJour = microRows.firstOrNull { it.date == todayIso } ?: microRows.lastOrNull()
                         MicronutritionPage(palette, titleFontFamily, bodyFontFamily, Modifier.fillMaxWidth(), microRow = microDuJour)
