@@ -427,6 +427,24 @@ private fun parseRepasLogForDate(root: JSONObject?, dateIso: String): Map<String
     return grouped
 }
 
+// Tous les repas deja enregistres (Repas_Log), groupes par date + repas :
+// sert a proposer des "repas types" automatiques et les frequents par repas.
+private fun parseRepasLogHistory(root: JSONObject?): List<Triple<String, String, List<MealTemplateItemUi>>> {
+    val arr = root?.optJSONArray("repasLog") ?: root?.optJSONArray("Repas_Log") ?: return emptyList()
+    val grouped = linkedMapOf<Pair<String, String>, MutableList<MealTemplateItemUi>>()
+    for (i in 0 until arr.length()) {
+        val obj = arr.optJSONObject(i) ?: continue
+        val d = obj.optString("Date", obj.optString("date")).take(10).trim()
+        val repas = obj.optString("Repas", obj.optString("repas", "")).trim()
+        val cle = obj.optString("Cle", obj.optString("cle")).trim().lowercase(Locale.FRANCE)
+        val g = obj.optDoubleFlexible("Grammes", "grammes")
+        if (d.isEmpty() || repas.isEmpty() || cle.isEmpty() || g <= 0.0) continue
+        grouped.getOrPut(d to repas) { mutableListOf() }.add(MealTemplateItemUi(cle, g, repas))
+    }
+    return grouped.entries.map { (k, items) -> Triple(k.first, k.second, items.toList()) }
+        .sortedByDescending { it.first }
+}
+
 private fun slugifyKey(raw: String): String =
     Normalizer.normalize(raw.lowercase(Locale.FRANCE), Normalizer.Form.NFD)
         .replace("\\p{Mn}+".toRegex(), "")
@@ -1080,8 +1098,22 @@ private fun MealsCockpitPage(
     val scope = rememberCoroutineScope()
     val mealContext = LocalContext.current
     var localFavorites by remember { mutableStateOf(loadLocalMealFavorites(mealContext)) }
-    val allFavorites = remember(templates, localFavorites) {
-        (localFavorites + templates.filter { tpl -> localFavorites.none { it.name.equals(tpl.name, ignoreCase = true) } })
+    val allFavorites = remember(templates, localFavorites, rawRootJson, selectedDateIso) {
+        val saved = localFavorites + templates.filter { tpl -> localFavorites.none { it.name.equals(tpl.name, ignoreCase = true) } }
+        // Repas types automatiques : les repas deja enregistres les jours
+        // precedents, dedoublonnes, proposes tels quels dans Favoris.
+        val signatures = saved.map { tpl -> tpl.items.map { it.cle to it.grammes }.toSet() }.toMutableSet()
+        val auto = mutableListOf<MealTemplateUi>()
+        parseRepasLogHistory(rawRootJson).forEach { (date, repas, items) ->
+            if (date == selectedDateIso || items.isEmpty()) return@forEach
+            val sig = items.map { it.cle to it.grammes }.toSet()
+            if (sig in signatures) return@forEach
+            signatures.add(sig)
+            val jour = runCatching { LocalDate.parse(date) }.getOrNull()
+            val label = if (jour != null) String.format(Locale.FRANCE, "%02d/%02d", jour.dayOfMonth, jour.monthValue) else date
+            auto.add(MealTemplateUi("$repas du $label", repas, items))
+        }
+        saved + auto.take(12)
     }
     val today = remember { LocalDate.now() }
     val selectedDate = remember(selectedDateIso) {
@@ -1376,20 +1408,27 @@ fun mealMicroTotals(rows: List<MealDraftRowUi>): Map<String, Double> {
             if (v <= 0.0) null else "${label.first} ${String.format(Locale.FRANCE, "%,.0f", v)} ${label.second}"
         }.joinToString(" • ")
         // Aliments frequents : ceux du jour affiche + ceux des favoris, en acces rapide.
-        val frequentPortions = remember(loggedByMeal, allFavorites, refMicro) {
-            val portions = linkedMapOf<String, Double>()
-            loggedByMeal.values.flatten().forEach { row ->
-                val cle = row.cle.trim().lowercase(Locale.FRANCE)
-                val g = row.grammesText.replace(",", ".").toDoubleOrNull() ?: 0.0
-                if (cle.isNotBlank() && g > 0.0 && cle !in portions) portions[cle] = g
-            }
-            allFavorites.flatMap { it.items }.forEach { item ->
-                val cle = item.cle.trim().lowercase(Locale.FRANCE)
-                if (cle.isNotBlank() && item.grammes > 0.0 && cle !in portions) portions[cle] = item.grammes
-            }
-            portions.entries.mapNotNull { (cle, g) ->
-                (refMicro[cle] ?: refMicro[slugifyKey(cle)])?.let { it to g }
-            }.take(15)
+        val frequentPortions = remember(rawRootJson, activeMeal, allFavorites, refMicro) {
+            // Frequents du type de repas en cours : aliments deja pris a ce
+            // repas-la, portion la plus recente, tries par frequence.
+            val counts = mutableMapOf<String, Int>()
+            val lastPortion = linkedMapOf<String, Double>()
+            parseRepasLogHistory(rawRootJson)
+                .filter { it.second.equals(activeMeal, ignoreCase = true) }
+                .forEach { (_, _, items) ->
+                    items.forEach { item ->
+                        counts[item.cle] = (counts[item.cle] ?: 0) + 1
+                        if (item.cle !in lastPortion) lastPortion[item.cle] = item.grammes
+                    }
+                }
+            allFavorites.filter { it.repas.equals(activeMeal, ignoreCase = true) }
+                .flatMap { it.items }.forEach { item ->
+                    if (item.cle !in lastPortion) lastPortion[item.cle] = item.grammes
+                }
+            lastPortion.entries
+                .sortedByDescending { counts[it.key] ?: 0 }
+                .mapNotNull { (cle, g) -> (refMicro[cle] ?: refMicro[slugifyKey(cle)])?.let { it to g } }
+                .take(15)
         }
 
         // Page dediee plein ecran pour la saisie des aliments (plus un
@@ -1450,6 +1489,70 @@ fun mealMicroTotals(rows: List<MealDraftRowUi>): Map<String, Double> {
                     label = { Text(when (activeMeal) { "Petit-déjeuner" -> "Qu'as-tu mangé ce matin ?"; "Déjeuner" -> "Qu'as-tu mangé ce midi ?"; "Dîner" -> "Qu'as-tu mangé ce soir ?"; else -> "Qu'as-tu grignoté ?" }, fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold) },
                     modifier = Modifier.fillMaxWidth().height(64.dp)
                 )
+                if (editorTab == "base") {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        listOf("aliments" to "Aliments", "frequents" to "Fréquents").forEach { (key, label) ->
+                            FilterChip(
+                                selected = baseFilter == key,
+                                onClick = { playClick(); baseFilter = key; selectedEntry = null },
+                                label = { Text(label, fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold) }
+                            )
+                        }
+                        Text("Ma base : ${refMicro.size} aliments", style = MaterialTheme.typography.labelMedium, fontFamily = bodyFontFamily, color = palette.textSecondary, modifier = Modifier.padding(top = 10.dp))
+                    }
+                }
+                if (editorTab == "nouveau") {
+                    Text("Aliment absent de ta base : crée-le ici (recherche Open Food Facts ou code-barres), il apparaîtra dans « Ma base » après la synchro.", style = MaterialTheme.typography.bodySmall, fontFamily = bodyFontFamily, color = palette.textMuted)
+                    RefMicroEditorCard(endpointUrl, palette, titleFontFamily, bodyFontFamily) { onSaved() }
+                }
+                if (editorTab == "favoris") {
+                    if (allFavorites.isEmpty()) Text("Aucun repas type pour l'instant : tes repas enregistrés apparaîtront ici automatiquement, ou compose un repas puis « Enregistrer favori » en bas.", style = MaterialTheme.typography.bodySmall, fontFamily = bodyFontFamily, color = palette.textMuted)
+                    Text("Repas types — touche pour ajouter au repas, quantités modifiables ensuite", style = MaterialTheme.typography.labelLarge, fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = palette.textPrimary)
+                    OutlinedTextField(
+                        value = favoriteSearch,
+                        onValueChange = { favoriteSearch = it },
+                        singleLine = true,
+                        leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = "Rechercher", tint = palette.accentGreen) },
+                        textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = bodyFontFamily),
+                        label = { Text("Rechercher un repas enregistré", fontFamily = bodyFontFamily) },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    val favQuery = slugifyKey(favoriteSearch)
+                    val favMatches = allFavorites.sortedByDescending { it.repas.equals(activeMeal, ignoreCase = true) }.filter { tpl ->
+                        favQuery.isBlank() || slugifyKey(tpl.name).contains(favQuery) ||
+                            tpl.items.any { slugifyKey(it.cle).contains(favQuery) }
+                    }
+                    if (favMatches.isEmpty()) Text("Aucun repas enregistré ne correspond", style = MaterialTheme.typography.bodySmall, fontFamily = bodyFontFamily, color = palette.textMuted)
+                    favMatches.forEach { tpl ->
+                        val tplKcal = tpl.items.sumOf { item ->
+                            val ref = refMicro[item.cle.trim().lowercase(Locale.FRANCE)] ?: refMicro[slugifyKey(item.cle)]
+                            (ref?.kcal100 ?: 0.0) * item.grammes / 100.0
+                        }
+                        StyledSurfaceCard(
+                            modifier = Modifier.fillMaxWidth().clickable {
+                                playClick()
+                                templateNameInput = tpl.name
+                                draftRows = draftRows.filter { it.cle.isNotBlank() } + tpl.items.map { item ->
+                                    MealDraftRowUi(item.cle, if (item.grammes % 1.0 == 0.0) item.grammes.toInt().toString() else item.grammes.toString(), activeMeal)
+                                }
+                                editorMessage = null
+                            },
+                            shape = RoundedCornerShape(14.dp),
+                            border = BorderStroke(1.dp, palette.dividerColor),
+                            solidColor = palette.cardBg,
+                            gradient = palette.cardGradient
+                        ) {
+                            Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(tpl.name, fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = Color(0xFFFFFBF2))
+                                    Text("${tpl.items.size} aliment(s) • " + tpl.items.mapNotNull { refMicro[it.cle]?.nom ?: it.cle }.joinToString(", "), style = MaterialTheme.typography.bodySmall, fontFamily = bodyFontFamily, color = Color(0xFFE7D8C1), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                                Text("${tplKcal.roundToInt()} kcal", fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = Color(0xFFFBBF24))
+                                Icon(Icons.Rounded.Add, contentDescription = "Ajouter", tint = Color(0xFFFBBF24))
+                            }
+                        }
+                    }
+                }
                 if (editorTab == "base") {
                     val qSlug = remember(searchFilter) { slugifyKey(searchFilter) }
                     val refMatches = remember(qSlug, refMicro) {
