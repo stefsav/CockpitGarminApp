@@ -1056,6 +1056,7 @@ private fun FoodEntryRow(entry: RefMicroCatalogEntry, portionG: Double, palette:
     }
 }
 
+@Composable
 private fun MealsCockpitPage(
     endpointUrl: String,
     weightKg: Double,
