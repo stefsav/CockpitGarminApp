@@ -3386,8 +3386,10 @@ private fun estimateBacGL(entries: List<AlcoholEntry>, weightKg: Double, atMs: L
         recent.forEach { e ->
             val drink = alcoholDrinkByKey(e.drinkKey) ?: return@forEach
             val elapsedMin = (t - e.timestampMs) / 60_000.0
-            if (elapsedMin >= 0.0 && elapsedMin < absorptionMinutes) {
-                absorbedGrams += drink.alcoholGrams * (stepMin / absorptionMinutes)
+            if (elapsedMin >= 0.0) {
+                val tau = absorptionMinutes / 3.0
+                absorbedGrams += drink.alcoholGrams *
+                    (kotlin.math.exp(-elapsedMin / tau) - kotlin.math.exp(-(elapsedMin + stepMin) / tau))
             }
         }
         bac += absorbedGrams / (0.68 * weight)
@@ -3512,10 +3514,11 @@ private fun AlcoholCompactBlock(
     }.joinToString(" • ")
     // Alcoolemie du moment (jour courant uniquement), rafraichie chaque minute.
     var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(allEntries) { nowMs = System.currentTimeMillis() }
     LaunchedEffect(isToday) {
         if (isToday) {
             while (true) {
-                delay(60_000L)
+                delay(30_000L)
                 nowMs = System.currentTimeMillis()
             }
         }
