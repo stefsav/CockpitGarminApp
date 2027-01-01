@@ -1045,11 +1045,43 @@ private data class MicroTarget(val name: String, val unit: String, val value: Fl
     }
 }
 
+
+// Table Ciqual embarquee (assets/ciqual_mini.json, Anses 2025,
+// Licence Ouverte Etalab 2.0) : recherche locale instantanee,
+// comme dans Muscu Tracker. Chargee une seule fois.
+private var ciqualCache: List<RefMicroCatalogEntry>? = null
+private fun loadCiqualEntries(context: android.content.Context): List<RefMicroCatalogEntry> {
+    ciqualCache?.let { return it }
+    val out = mutableListOf<RefMicroCatalogEntry>()
+    runCatching {
+        val text = context.assets.open("ciqual_mini.json").bufferedReader().use { it.readText() }
+        val aliments = JSONObject(text).optJSONArray("aliments")
+        if (aliments != null) {
+            for (i in 0 until aliments.length()) {
+                val a = aliments.optJSONObject(i) ?: continue
+                val nom = a.optString("nom").trim()
+                if (nom.isBlank()) continue
+                fun num(k: String): Double {
+                    val v = a.optDouble(k, Double.NaN)
+                    return if (v.isNaN() || v < 0.0) 0.0 else v
+                }
+                out.add(RefMicroCatalogEntry(
+                    cle = slugifyKey(nom), nom = nom,
+                    kcal100 = num("kcal"), carbs100 = num("glucides"),
+                    protein100 = num("proteines"), fat100 = num("lipides")
+                ))
+            }
+        }
+    }
+    ciqualCache = out
+    return out
+}
+
 // Ligne aliment facon page de saisie dediee : nom, portion habituelle,
 // kcal de la portion, bouton + vert pour ajout rapide. Tap sur la ligne
 // = fiche detail (portion modifiable, macros, notation).
 @Composable
-private fun FoodEntryRow(entry: RefMicroCatalogEntry, portionG: Double, palette: CockpitPalette, bodyFontFamily: FontFamily, onOpen: () -> Unit, onQuickAdd: () -> Unit) {
+private fun FoodEntryRow(entry: RefMicroCatalogEntry, portionG: Double, palette: CockpitPalette, bodyFontFamily: FontFamily, onOpen: () -> Unit, onQuickAdd: () -> Unit, source: String = "") {
     val portionKcal = entry.kcal100 * portionG / 100.0
     StyledSurfaceCard(
         modifier = Modifier.fillMaxWidth().clickable { onOpen() },
@@ -1061,7 +1093,7 @@ private fun FoodEntryRow(entry: RefMicroCatalogEntry, portionG: Double, palette:
         Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(entry.nom, fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = Color(0xFFFFFBF2), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text("${if (portionG % 1.0 == 0.0) portionG.toInt().toString() else portionG.toString()} g • P ${entry.protein100.roundToInt()} g • G ${entry.carbs100.roundToInt()} g • L ${entry.fat100.roundToInt()} g / 100 g", style = MaterialTheme.typography.bodySmall, fontFamily = bodyFontFamily, color = Color(0xFFE7D8C1))
+                Text("${if (portionG % 1.0 == 0.0) portionG.toInt().toString() else portionG.toString()} g • P ${entry.protein100.roundToInt()} g • G ${entry.carbs100.roundToInt()} g • L ${entry.fat100.roundToInt()} g / 100 g" + if (source.isNotBlank()) " • $source" else "", style = MaterialTheme.typography.bodySmall, fontFamily = bodyFontFamily, color = Color(0xFFE7D8C1))
             }
             Text("${portionKcal.roundToInt()} kcal", fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = Color(0xFFFFFBF2))
             Spacer(Modifier.width(8.dp))
@@ -1217,6 +1249,40 @@ fun mealMicroTotals(rows: List<MealDraftRowUi>): Map<String, Double> {
     var editorTab by remember { mutableStateOf("base") }
     var baseFilter by remember { mutableStateOf("frequents") }
     var selectedEntry by remember { mutableStateOf<RefMicroCatalogEntry?>(null) }
+    var ciqualEntries by remember { mutableStateOf<List<RefMicroCatalogEntry>>(emptyList()) }
+    var offNameResults by remember { mutableStateOf<List<OpenFoodFactsNameResult>>(emptyList()) }
+    var offSearching by remember { mutableStateOf(false) }
+    var selectedExternal by remember { mutableStateOf<Pair<Map<String, String>, String>?>(null) }
+    LaunchedEffect(showEditor) {
+        if (showEditor && ciqualEntries.isEmpty()) {
+            ciqualEntries = withContext(Dispatchers.IO) { loadCiqualEntries(mealContext) }
+        }
+    }
+    // Aliment Ciqual / Open Food Facts : d'abord enregistre dans Ma base
+    // (Ref_Micro), puis ajoute au repas, pour que les totaux comptent.
+    fun addExternalEntry(entry: RefMicroCatalogEntry, grams: Double, micros: Map<String, String>, notes: String) {
+        scope.launch {
+            editorMessage = "Enregistrement de ${entry.nom} dans ta base..."
+            val payloadMap = mutableMapOf<String, Any?>(
+                "Cle" to entry.cle, "Nom" to entry.nom, "Notes" to notes,
+                "Kcal_100g" to entry.kcal100, "Glucides_100g" to entry.carbs100,
+                "Proteines_100g" to entry.protein100, "Lipides_100g" to entry.fat100
+            )
+            MICRO_KEYS.forEach { k -> payloadMap[k] = micros[k]?.replace(',', '.')?.toDoubleOrNull() ?: 0.0 }
+            val res = upsertRefMicroToAppsScript(endpointUrl, payloadMap)
+            if (res.first) {
+                draftRows = draftRows + MealDraftRowUi(entry.cle, if (grams % 1.0 == 0.0) grams.toInt().toString() else grams.toString(), activeMeal)
+                selectedEntry = null
+                selectedExternal = null
+                searchFilter = ""
+                offNameResults = emptyList()
+                editorMessage = "${entry.nom} ajouté à ta base et au repas."
+                onSaved()
+            } else {
+                editorMessage = "Échec d'enregistrement dans ta base : ${res.second}"
+            }
+        }
+    }
     var portionText by remember { mutableStateOf("100") }
     // Garde-fou anti-perte : nombre de lignes enregistrées à l'ouverture et
     // suppressions explicites (corbeille) pendant l'édition.
@@ -1244,6 +1310,8 @@ fun mealMicroTotals(rows: List<MealDraftRowUi>): Map<String, Double> {
         editorTab = "base"
         baseFilter = "frequents"
         selectedEntry = null
+        selectedExternal = null
+        offNameResults = emptyList()
         portionText = "100"
         showEditor = true
     }
@@ -1613,10 +1681,16 @@ fun mealMicroTotals(rows: List<MealDraftRowUi>): Map<String, Double> {
                                         enabled = portionG > 0.0,
                                         onClick = {
                                             playClick()
-                                            draftRows = draftRows + MealDraftRowUi(detail.cle, if (portionG % 1.0 == 0.0) portionG.toInt().toString() else portionG.toString(), activeMeal)
-                                            selectedEntry = null
-                                            searchFilter = ""
-                                            editorMessage = null
+                                            val ext = selectedExternal
+                                            if (ext != null && refMicro[detail.cle] == null) {
+                                                addExternalEntry(detail, portionG, ext.first, ext.second)
+                                            } else {
+                                                draftRows = draftRows + MealDraftRowUi(detail.cle, if (portionG % 1.0 == 0.0) portionG.toInt().toString() else portionG.toString(), activeMeal)
+                                                selectedEntry = null
+                                                selectedExternal = null
+                                                searchFilter = ""
+                                                editorMessage = null
+                                            }
                                         },
                                         colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF16A34A), contentColor = Color.White),
                                         modifier = Modifier.weight(1f).height(56.dp)
@@ -1645,16 +1719,67 @@ fun mealMicroTotals(rows: List<MealDraftRowUi>): Map<String, Double> {
                             }
                             if (refMicro.size > 30) Text("… et ${refMicro.size - 30} autres : utilise la recherche.", style = MaterialTheme.typography.bodySmall, fontFamily = bodyFontFamily, color = palette.textSecondary)
                         }
-                    } else if (refMatches.isEmpty()) {
-                        Text("Aucun aliment trouvé — essaie « Nouvel aliment » (Open Food Facts / code-barres).", style = MaterialTheme.typography.bodySmall, fontFamily = bodyFontFamily, color = palette.textMuted)
                     } else {
-                        Text("${refMatches.size} résultat(s) — touche une ligne pour la fiche, + pour 100 g", style = MaterialTheme.typography.labelLarge, fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = palette.accentGreen)
-                        refMatches.take(15).forEach { entry ->
-                            FoodEntryRow(entry, 100.0, palette, bodyFontFamily,
-                                onOpen = { playClick(); selectedEntry = entry; portionText = "100" },
-                                onQuickAdd = { playClick(); draftRows = draftRows + MealDraftRowUi(entry.cle, "100", activeMeal); searchFilter = ""; editorMessage = null })
+                        val motsQ = qSlug.split(" ").filter { it.isNotBlank() }
+                        val ciqualMatches = remember(qSlug, ciqualEntries, refMicro) {
+                            ciqualEntries.filter { entry ->
+                                refMicro[entry.cle] == null &&
+                                    motsQ.all { slugifyKey(entry.nom).contains(it) }
+                            }.sortedBy { it.nom.lowercase(Locale.FRANCE) }
                         }
-                        if (refMatches.size > 15) Text("… et ${refMatches.size - 15} autres : précise ta recherche.", style = MaterialTheme.typography.bodySmall, fontFamily = bodyFontFamily, color = palette.textSecondary)
+                        if (refMatches.isNotEmpty()) {
+                            Text("Ma base — ${refMatches.size} résultat(s)", style = MaterialTheme.typography.labelLarge, fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = palette.accentGreen)
+                            refMatches.take(15).forEach { entry ->
+                                FoodEntryRow(entry, 100.0, palette, bodyFontFamily,
+                                    onOpen = { playClick(); selectedEntry = entry; selectedExternal = null; portionText = "100" },
+                                    onQuickAdd = { playClick(); draftRows = draftRows + MealDraftRowUi(entry.cle, "100", activeMeal); searchFilter = ""; editorMessage = null },
+                                    source = "Ma base")
+                            }
+                        }
+                        if (ciqualMatches.isNotEmpty()) {
+                            Text("Ciqual — ${ciqualMatches.size} résultat(s), + les ajoute à ta base et au repas", style = MaterialTheme.typography.labelLarge, fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = palette.accentGreen)
+                            ciqualMatches.take(15).forEach { entry ->
+                                FoodEntryRow(entry, 100.0, palette, bodyFontFamily,
+                                    onOpen = { playClick(); selectedEntry = entry; selectedExternal = emptyMap<String, String>() to "Ciqual 2025 (Anses)"; portionText = "100" },
+                                    onQuickAdd = { playClick(); addExternalEntry(entry, 100.0, emptyMap(), "Ciqual 2025 (Anses)") },
+                                    source = "Ciqual")
+                            }
+                            if (ciqualMatches.size > 15) Text("… et ${ciqualMatches.size - 15} autres dans Ciqual : précise ta recherche.", style = MaterialTheme.typography.bodySmall, fontFamily = bodyFontFamily, color = palette.textSecondary)
+                            Text("Source : Anses, Table de composition nutritionnelle des aliments Ciqual 2025, Licence Ouverte Etalab 2.0", style = MaterialTheme.typography.labelSmall, fontFamily = bodyFontFamily, color = palette.textMuted)
+                        }
+                        if (refMatches.isEmpty() && ciqualMatches.isEmpty()) {
+                            Text("Rien dans Ma base ni Ciqual — cherche sur Open Food Facts ci-dessous, ou « Nouvel aliment ».", style = MaterialTheme.typography.bodySmall, fontFamily = bodyFontFamily, color = palette.textMuted)
+                        }
+                        Button(
+                            enabled = !offSearching && searchFilter.trim().length >= 3,
+                            onClick = {
+                                playClick(); offSearching = true
+                                scope.launch {
+                                    offNameResults = searchProductsByNameOnOpenFoodFacts(searchFilter)
+                                    offSearching = false
+                                    if (offNameResults.isEmpty()) editorMessage = "Aucun produit Open Food Facts pour cette recherche."
+                                }
+                            },
+                            colors = ButtonDefaults.buttonColors(containerColor = palette.accentBlue, contentColor = Color.White),
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text(if (offSearching) "Recherche Open Food Facts..." else "🔎 Chercher aussi sur Open Food Facts", fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold) }
+                        if (offNameResults.isNotEmpty()) {
+                            Text("Open Food Facts — + les ajoute à ta base et au repas", style = MaterialTheme.typography.labelLarge, fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = palette.accentGreen)
+                            offNameResults.forEach { off ->
+                                val r = off.result
+                                fun macro(k: String) = r.macroValues100g[k]?.replace(',', '.')?.toDoubleOrNull() ?: 0.0
+                                val entry = RefMicroCatalogEntry(
+                                    cle = r.suggestedKey.ifBlank { slugifyKey(r.productName) },
+                                    nom = r.productName,
+                                    kcal100 = macro("Kcal_100g"), carbs100 = macro("Glucides_100g"),
+                                    protein100 = macro("Proteines_100g"), fat100 = macro("Lipides_100g")
+                                )
+                                FoodEntryRow(entry, 100.0, palette, bodyFontFamily,
+                                    onOpen = { playClick(); selectedEntry = entry; selectedExternal = r.microValues100g to r.notes; portionText = "100" },
+                                    onQuickAdd = { playClick(); addExternalEntry(entry, 100.0, r.microValues100g, r.notes) },
+                                    source = "Open Food Facts")
+                            }
+                        }
                     }
                 }
 
@@ -3367,7 +3492,9 @@ private fun saveAlcoholEntries(context: Context, entries: List<AlcoholEntry>) {
 }
 
 // Alcoolémie estimée (g/L) à l'instant atMs, modèle de Widmark simplifié :
-// absorption linéaire sur 45 min par consommation, coefficient homme 0,68,
+// absorption rapide sur ~15 min par consommation (alignée sur Tchin-Tchin,
+// choix de Stephane le 2027-01-01 : jauge réactive, surestime le début),
+// coefficient homme 0,68,
 // élimination 0,15 g/L par heure, jamais négatif. Simulation minute par
 // minute depuis la première consommation des dernières 48 h, pour que
 // l'élimination ne « crédite » pas les périodes déjà revenues à zéro.
@@ -3376,7 +3503,7 @@ private fun estimateBacGL(entries: List<AlcoholEntry>, weightKg: Double, atMs: L
     val recent = entries.filter { it.timestampMs in (atMs - 48L * 3600_000L)..atMs }
         .sortedBy { it.timestampMs }
     if (recent.isEmpty()) return 0.0
-    val absorptionMinutes = 45.0
+    val absorptionMinutes = 15.0
     var bac = 0.0
     var t = recent.first().timestampMs
     while (t < atMs) {
@@ -3518,7 +3645,7 @@ private fun AlcoholCompactBlock(
     LaunchedEffect(isToday) {
         if (isToday) {
             while (true) {
-                delay(30_000L)
+                delay(100L)
                 nowMs = System.currentTimeMillis()
             }
         }
@@ -3568,10 +3695,10 @@ private fun AlcoholCompactBlock(
             }
             if (isToday) {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    AlcoholFace(bac, Modifier.width(36.dp).height(46.dp))
+                    AlcoholFace(bac, Modifier.width(44.dp).height(57.dp))
                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(
-                            "Alcoolémie estimée : ${String.format(Locale.FRANCE, "%.2f", bac)} g/L • ${alcoholFaceLabel(bac)}",
+                            "Alcoolémie estimée : ${String.format(Locale.FRANCE, "%.3f", bac)} g/L • ${alcoholFaceLabel(bac)}",
                             style = MaterialTheme.typography.labelMedium, fontFamily = bodyFontFamily,
                             fontWeight = FontWeight.Bold, color = Color(0xFFFFFBF2), maxLines = 1
                         )
@@ -3654,7 +3781,7 @@ private fun AlcoholBlock(
                             ) {
                                 AlcoholDrinkDrawing(
                                     drink.key,
-                                    Modifier.fillMaxWidth().height(100.dp).clip(RoundedCornerShape(8.dp))
+                                    Modifier.fillMaxWidth().height(90.dp).clip(RoundedCornerShape(8.dp))
                                 )
                                 Text(
                                     "${drink.volumeLabel} • ${drink.kcal} kcal",
@@ -3736,9 +3863,12 @@ private fun AlcoholBacGauge(
     bodyFontFamily: FontFamily
 ) {
     var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    // Jauge réactive comme Tchin-Tchin : recalcul dès qu'un verre change,
+    // puis 10 fois par seconde pour voir le chiffre monter.
+    LaunchedEffect(allEntries) { nowMs = System.currentTimeMillis() }
     LaunchedEffect(Unit) {
         while (true) {
-            delay(60_000L)
+            delay(100L)
             nowMs = System.currentTimeMillis()
         }
     }
@@ -3756,18 +3886,23 @@ private fun AlcoholBacGauge(
         val prefix = if (dt.toLocalDate() == LocalDate.now()) "" else "demain "
         return prefix + dt.format(timeFmt)
     }
-    val below05 = if (bac >= 0.5) formatReturn(bacBelowThresholdAt(allEntries, weight, nowMs, 0.5)) else null
-    val below00 = if (bac > 0.005) formatReturn(bacBelowThresholdAt(allEntries, weight, nowMs, 0.005)) else null
+    val minuteBucket = nowMs / 60_000L
+    val below05 = remember(allEntries, minuteBucket) {
+        if (estimateBacGL(allEntries, weight, nowMs) >= 0.5) formatReturn(bacBelowThresholdAt(allEntries, weight, nowMs, 0.5)) else null
+    }
+    val below00 = remember(allEntries, minuteBucket) {
+        if (estimateBacGL(allEntries, weight, nowMs) > 0.005) formatReturn(bacBelowThresholdAt(allEntries, weight, nowMs, 0.005)) else null
+    }
 
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-            AlcoholFace(bac, Modifier.width(62.dp).height(80.dp))
+            AlcoholFace(bac, Modifier.width(88.dp).height(114.dp))
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Text(alcoholFaceLabel(bac), fontFamily = bodyFontFamily, fontWeight = FontWeight.ExtraBold, fontSize = 15.sp, color = Color(0xFFFFFBF2), maxLines = 1)
                     Surface(shape = RoundedCornerShape(50), color = bacColor) {
                         Text(
-                            "${String.format(Locale.FRANCE, "%.2f", bac)} g/L",
+                            "${String.format(Locale.FRANCE, "%.3f", bac)} g/L",
                             fontFamily = titleFontFamily, fontWeight = FontWeight.ExtraBold, fontSize = 16.sp,
                             color = Color.White, modifier = Modifier.padding(horizontal = 12.dp, vertical = 3.dp)
                         )
@@ -3775,7 +3910,7 @@ private fun AlcoholBacGauge(
                 }
                 // Jauge BD : échelle 0 → 1,0 g/L, zones vert / orange /
                 // rouge, marqueur noir épais à la valeur estimée.
-                Box(modifier = Modifier.fillMaxWidth().height(18.dp)) {
+                Box(modifier = Modifier.fillMaxWidth().height(22.dp)) {
                     Row(modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(50)).background(Color.White)) {
                         Box(modifier = Modifier.weight(0.2f).fillMaxHeight().background(Color(0xFF16A34A)))
                         Box(modifier = Modifier.weight(0.3f).fillMaxHeight().background(Color(0xFFF59E0B)))
