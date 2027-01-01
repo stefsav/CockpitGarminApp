@@ -1248,6 +1248,7 @@ fun mealMicroTotals(rows: List<MealDraftRowUi>): Map<String, Double> {
     var favoriteSearch by remember { mutableStateOf("") }
     var editorTab by remember { mutableStateOf("base") }
     var baseFilter by remember { mutableStateOf("frequents") }
+    var editorMessage by remember { mutableStateOf<String?>(null) }
     var selectedEntry by remember { mutableStateOf<RefMicroCatalogEntry?>(null) }
     var ciqualEntries by remember { mutableStateOf<List<RefMicroCatalogEntry>>(emptyList()) }
     var offNameResults by remember { mutableStateOf<List<OpenFoodFactsNameResult>>(emptyList()) }
@@ -1288,7 +1289,6 @@ fun mealMicroTotals(rows: List<MealDraftRowUi>): Map<String, Double> {
     // suppressions explicites (corbeille) pendant l'édition.
     var editorInitialCount by remember { mutableIntStateOf(0) }
     var editorExplicitDeletions by remember { mutableIntStateOf(0) }
-    var editorMessage by remember { mutableStateOf<String?>(null) }
     var noteOpenRows by remember { mutableStateOf<Set<Int>>(emptySet()) }
     var showNewFoodForm by rememberSaveable { mutableStateOf(false) }
 
