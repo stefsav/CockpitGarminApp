@@ -79,7 +79,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.NavigationDrawerItem
@@ -138,6 +137,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -1028,6 +1029,33 @@ private data class MicroTarget(val name: String, val unit: String, val value: Fl
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
+// Ligne aliment facon page de saisie dediee : nom, portion habituelle,
+// kcal de la portion, bouton + vert pour ajout rapide. Tap sur la ligne
+// = fiche detail (portion modifiable, macros, notation).
+@Composable
+private fun FoodEntryRow(entry: RefMicroCatalogEntry, portionG: Double, palette: CockpitPalette, bodyFontFamily: FontFamily, onOpen: () -> Unit, onQuickAdd: () -> Unit) {
+    val portionKcal = entry.kcal100 * portionG / 100.0
+    StyledSurfaceCard(
+        modifier = Modifier.fillMaxWidth().clickable { onOpen() },
+        shape = RoundedCornerShape(14.dp),
+        border = BorderStroke(1.dp, palette.dividerColor),
+        solidColor = palette.cardBg,
+        gradient = palette.cardGradient
+    ) {
+        Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(entry.nom, fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = palette.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text("${if (portionG % 1.0 == 0.0) portionG.toInt().toString() else portionG.toString()} g • P ${entry.protein100.roundToInt()} g • G ${entry.carbs100.roundToInt()} g • L ${entry.fat100.roundToInt()} g / 100 g", style = MaterialTheme.typography.bodySmall, fontFamily = bodyFontFamily, color = palette.textSecondary)
+            }
+            Text("${portionKcal.roundToInt()} kcal", fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = palette.textPrimary)
+            Spacer(Modifier.width(8.dp))
+            Surface(shape = CircleShape, color = Color(0xFF16A34A), modifier = Modifier.size(38.dp).clickable { onQuickAdd() }) {
+                Box(contentAlignment = Alignment.Center) { Icon(Icons.Rounded.Add, contentDescription = "Ajouter", tint = Color.White) }
+            }
+        }
+    }
+}
+
 private fun MealsCockpitPage(
     endpointUrl: String,
     weightKg: Double,
@@ -1155,6 +1183,9 @@ fun mealMicroTotals(rows: List<MealDraftRowUi>): Map<String, Double> {
     var searchFilter by remember { mutableStateOf("") }
     var favoriteSearch by remember { mutableStateOf("") }
     var editorTab by remember { mutableStateOf("base") }
+    var baseFilter by remember { mutableStateOf("frequents") }
+    var selectedEntry by remember { mutableStateOf<RefMicroCatalogEntry?>(null) }
+    var portionText by remember { mutableStateOf("100") }
     // Garde-fou anti-perte : nombre de lignes enregistrées à l'ouverture et
     // suppressions explicites (corbeille) pendant l'édition.
     var editorInitialCount by remember { mutableIntStateOf(0) }
@@ -1179,6 +1210,9 @@ fun mealMicroTotals(rows: List<MealDraftRowUi>): Map<String, Double> {
         searchFilter = ""
         favoriteSearch = ""
         editorTab = "base"
+        baseFilter = "frequents"
+        selectedEntry = null
+        portionText = "100"
         showEditor = true
     }
 
@@ -1342,18 +1376,33 @@ fun mealMicroTotals(rows: List<MealDraftRowUi>): Map<String, Double> {
             if (v <= 0.0) null else "${label.first} ${String.format(Locale.FRANCE, "%,.0f", v)} ${label.second}"
         }.joinToString(" • ")
         // Aliments frequents : ceux du jour affiche + ceux des favoris, en acces rapide.
-        val frequentEntries = remember(loggedByMeal, allFavorites, refMicro) {
-            val keys = (loggedByMeal.values.flatten().map { it.cle } +
-                allFavorites.flatMap { tpl -> tpl.items.map { it.cle } })
-                .map { it.trim().lowercase(Locale.FRANCE) }.filter { it.isNotBlank() }.distinct()
-            keys.mapNotNull { refMicro[it] ?: refMicro[slugifyKey(it)] }.take(8)
+        val frequentPortions = remember(loggedByMeal, allFavorites, refMicro) {
+            val portions = linkedMapOf<String, Double>()
+            loggedByMeal.values.flatten().forEach { row ->
+                val cle = row.cle.trim().lowercase(Locale.FRANCE)
+                val g = row.grammesText.replace(",", ".").toDoubleOrNull() ?: 0.0
+                if (cle.isNotBlank() && g > 0.0 && cle !in portions) portions[cle] = g
+            }
+            allFavorites.flatMap { it.items }.forEach { item ->
+                val cle = item.cle.trim().lowercase(Locale.FRANCE)
+                if (cle.isNotBlank() && item.grammes > 0.0 && cle !in portions) portions[cle] = item.grammes
+            }
+            portions.entries.mapNotNull { (cle, g) ->
+                (refMicro[cle] ?: refMicro[slugifyKey(cle)])?.let { it to g }
+            }.take(15)
         }
 
-        ModalBottomSheet(onDismissRequest = { if (!isSaving) showEditor = false }, containerColor = palette.subCardBg) {
-            Column(modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        // Page dediee plein ecran pour la saisie des aliments (plus un
+        // panneau qui glisse) : recherche, frequents, fiche aliment, repas.
+        Dialog(onDismissRequest = { if (!isSaving) showEditor = false }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+          Surface(modifier = Modifier.fillMaxSize(), color = palette.screenBg) {
+            Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).statusBarsPadding().navigationBarsPadding().padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 // En-tete : repas, date, total en direct
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Column {
+                    Surface(shape = CircleShape, color = palette.subCardBg, modifier = Modifier.size(40.dp).clickable(enabled = !isSaving) { playClick(); showEditor = false }) {
+                        Box(contentAlignment = Alignment.Center) { Text("✕", fontFamily = titleFontFamily, fontWeight = FontWeight.ExtraBold, fontSize = 18.sp, color = palette.textPrimary) }
+                    }
+                    Column(modifier = Modifier.weight(1f).padding(horizontal = 10.dp)) {
                         Text(activeMeal, style = MaterialTheme.typography.titleLarge, fontFamily = titleFontFamily, fontWeight = FontWeight.Bold, color = palette.textPrimary)
                         Text(if (isToday) "Aujourd'hui" else formatFrenchDayMonthYear(selectedDate), style = MaterialTheme.typography.bodySmall, fontFamily = bodyFontFamily, color = palette.textSecondary)
                     }
@@ -1368,79 +1417,39 @@ fun mealMicroTotals(rows: List<MealDraftRowUi>): Map<String, Double> {
                     }
                 }
 
-                // Grande barre de recherche bien visible
-                OutlinedTextField(
-                    value = searchFilter,
-                    onValueChange = { searchFilter = it; editorTab = "base" },
-                    singleLine = true,
-                    leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = "Rechercher", tint = palette.accentGreen) },
-                    textStyle = MaterialTheme.typography.titleMedium.copy(fontFamily = bodyFontFamily),
-                    label = { Text("Rechercher un aliment…", fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold) },
-                    modifier = Modifier.fillMaxWidth().height(64.dp)
-                )
+                // Modes de saisie en tuiles, comme une page de recherche dediee
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                    listOf("base" to "Ma base", "favoris" to "Favoris", "nouveau" to "Nouvel aliment").forEach { (key, label) ->
-                        FilterChip(
-                            selected = editorTab == key,
-                            onClick = { playClick(); editorTab = key },
-                            label = { Text(label, fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold) }
-                        )
-                    }
-                }
-
-                if (editorTab == "nouveau") {
-                    Text("Aliment absent de ta base : crée-le ici (recherche Open Food Facts ou code-barres), il apparaîtra dans « Ma base » après la synchro.", style = MaterialTheme.typography.bodySmall, fontFamily = bodyFontFamily, color = palette.textMuted)
-                    RefMicroEditorCard(endpointUrl, palette, titleFontFamily, bodyFontFamily) { onSaved() }
-                }
-                if (editorTab == "favoris") {
-                    if (allFavorites.isEmpty()) Text("Aucun favori pour l'instant : compose un repas puis « Enregistrer favori » en bas.", style = MaterialTheme.typography.bodySmall, fontFamily = bodyFontFamily, color = palette.textMuted)
-                    Text("Touche un favori pour l'ajouter au repas, quantités modifiables ensuite", style = MaterialTheme.typography.labelLarge, fontFamily = bodyFontFamily, color = palette.textPrimary)
-                    OutlinedTextField(
-                        value = favoriteSearch,
-                        onValueChange = { favoriteSearch = it },
-                        singleLine = true,
-                        leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = "Rechercher", tint = palette.accentGreen) },
-                        textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = bodyFontFamily),
-                        label = { Text("Rechercher un repas enregistré", fontFamily = bodyFontFamily) },
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    val favQuery = slugifyKey(favoriteSearch)
-                    val favMatches = allFavorites.filter { tpl ->
-                        favQuery.isBlank() || slugifyKey(tpl.name).contains(favQuery) ||
-                            tpl.items.any { slugifyKey(it.cle).contains(favQuery) }
-                    }
-                    if (favMatches.isEmpty()) Text("Aucun repas enregistré ne correspond", style = MaterialTheme.typography.bodySmall, fontFamily = bodyFontFamily, color = palette.textMuted)
-                    favMatches.forEach { tpl ->
-                        val tplKcal = tpl.items.sumOf { item ->
-                            val ref = refMicro[item.cle.trim().lowercase(Locale.FRANCE)] ?: refMicro[slugifyKey(item.cle)]
-                            (ref?.kcal100 ?: 0.0) * item.grammes / 100.0
-                        }
+                    listOf(
+                        Triple("base", "🔍", "Recherche"),
+                        Triple("favoris", "⭐", "Favoris"),
+                        Triple("nouveau", "📷", "Code-barres"),
+                        Triple("nouveau", "＋", "Nouvel aliment")
+                    ).forEach { (key, emoji, label) ->
+                        val selected = editorTab == key && (key != "nouveau" || label == "Nouvel aliment")
                         StyledSurfaceCard(
-                            modifier = Modifier.fillMaxWidth().clickable {
-                                playClick()
-                                templateNameInput = tpl.name
-                                // Ajout au repas en cours, sans ecraser les lignes deja la.
-                                draftRows = draftRows.filter { it.cle.isNotBlank() } + tpl.items.map { item ->
-                                    MealDraftRowUi(item.cle, if (item.grammes % 1.0 == 0.0) item.grammes.toInt().toString() else item.grammes.toString(), activeMeal)
-                                }
-                                editorMessage = null
-                            },
-                            shape = RoundedCornerShape(14.dp),
-                            border = BorderStroke(1.dp, palette.dividerColor),
-                            solidColor = palette.cardBg,
-                            gradient = palette.cardGradient
+                            modifier = Modifier.weight(1f).clickable { playClick(); editorTab = key; selectedEntry = null },
+                            shape = RoundedCornerShape(16.dp),
+                            border = BorderStroke(if (selected) 2.dp else 1.dp, if (selected) palette.accentGreen else palette.dividerColor),
+                            solidColor = palette.subCardBg,
+                            gradient = palette.subCardGradient
                         ) {
-                            Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(tpl.name, fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = palette.textPrimary)
-                                    Text("${tpl.items.size} aliment(s)", style = MaterialTheme.typography.bodySmall, fontFamily = bodyFontFamily, color = palette.textSecondary)
-                                }
-                                Text("${tplKcal.roundToInt()} kcal", fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = palette.accentGreen)
-                                Icon(Icons.Rounded.Add, contentDescription = "Ajouter", tint = palette.accentGreen)
+                            Column(modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(emoji, fontSize = 24.sp)
+                                Text(label, style = MaterialTheme.typography.labelSmall, fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = palette.textPrimary, maxLines = 1)
                             }
                         }
                     }
                 }
+                // Grande barre de recherche bien visible
+                OutlinedTextField(
+                    value = searchFilter,
+                    onValueChange = { searchFilter = it; editorTab = "base"; selectedEntry = null },
+                    singleLine = true,
+                    leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = "Rechercher", tint = palette.accentGreen) },
+                    textStyle = MaterialTheme.typography.titleMedium.copy(fontFamily = bodyFontFamily),
+                    label = { Text(when (activeMeal) { "Petit-déjeuner" -> "Qu'as-tu mangé ce matin ?"; "Déjeuner" -> "Qu'as-tu mangé ce midi ?"; "Dîner" -> "Qu'as-tu mangé ce soir ?"; else -> "Qu'as-tu grignoté ?" }, fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold) },
+                    modifier = Modifier.fillMaxWidth().height(64.dp)
+                )
                 if (editorTab == "base") {
                     val qSlug = remember(searchFilter) { slugifyKey(searchFilter) }
                     val refMatches = remember(qSlug, refMicro) {
@@ -1453,47 +1462,96 @@ fun mealMicroTotals(rows: List<MealDraftRowUi>): Map<String, Double> {
                             }.sortedBy { it.nom.lowercase(Locale.FRANCE) }
                         }
                     }
-                    if (qSlug.length < 2) {
-                        if (frequentEntries.isNotEmpty()) {
-                            Text("Fréquents — touche pour ajouter", style = MaterialTheme.typography.labelLarge, fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = palette.textPrimary)
-                            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                frequentEntries.forEach { entry ->
-                                    AssistChip(
-                                        onClick = { playClick(); draftRows = draftRows + MealDraftRowUi(entry.cle, "100", activeMeal); editorMessage = null },
-                                        label = { Text(entry.nom, fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold) }
+                    val detail = selectedEntry
+                    if (detail != null) {
+                        // Fiche aliment : portion modifiable, macros recalculees,
+                        // notation simple, bouton Ajouter.
+                        val portionG = portionText.replace(",", ".").toDoubleOrNull() ?: 0.0
+                        val ratio = portionG / 100.0
+                        fun fmt1(v: Double) = String.format(Locale.FRANCE, "%.1f", v)
+                        val notations = buildList {
+                            if (detail.protein100 >= 10.0) add("💚 Bonne source de protéines")
+                            if (detail.fat100 <= 3.0) add("💚 Faible en matières grasses")
+                            val na = detail.micros100["Na_mg"]
+                            if (na != null && na <= 120.0) add("💚 Pauvre en sel")
+                            if (detail.kcal100 >= 400.0) add("❗ Très riche en calories")
+                            if (detail.carbs100 >= 50.0) add("❗ Très riche en glucides")
+                            if (na != null && na >= 600.0) add("❗ Riche en sel")
+                        }
+                        StyledSurfaceCard(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp), border = BorderStroke(1.5.dp, palette.borderColor), solidColor = palette.subCardBg, gradient = palette.subCardGradient) {
+                            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                    Text(detail.nom, style = MaterialTheme.typography.titleLarge, fontFamily = titleFontFamily, fontWeight = FontWeight.Bold, color = palette.textPrimary, modifier = Modifier.weight(1f))
+                                    TextButton(onClick = { playClick(); selectedEntry = null }) { Text("← Retour", fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = palette.accentGreen) }
+                                }
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Column(horizontalAlignment = Alignment.CenterHorizontally) { Text("${(detail.kcal100 * ratio).roundToInt()} kcal", fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = palette.textPrimary); Text("Calories", style = MaterialTheme.typography.labelSmall, fontFamily = bodyFontFamily, color = palette.textSecondary) }
+                                    Column(horizontalAlignment = Alignment.CenterHorizontally) { Text("${fmt1(detail.carbs100 * ratio)} g", fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = palette.textPrimary); Text("Glucides", style = MaterialTheme.typography.labelSmall, fontFamily = bodyFontFamily, color = palette.textSecondary) }
+                                    Column(horizontalAlignment = Alignment.CenterHorizontally) { Text("${fmt1(detail.protein100 * ratio)} g", fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = palette.textPrimary); Text("Protéines", style = MaterialTheme.typography.labelSmall, fontFamily = bodyFontFamily, color = palette.textSecondary) }
+                                    Column(horizontalAlignment = Alignment.CenterHorizontally) { Text("${fmt1(detail.fat100 * ratio)} g", fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = palette.textPrimary); Text("Lipides", style = MaterialTheme.typography.labelSmall, fontFamily = bodyFontFamily, color = palette.textSecondary) }
+                                }
+                                if (notations.isNotEmpty()) {
+                                    Text("Notation de l'aliment (pour 100 g)", style = MaterialTheme.typography.labelLarge, fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = palette.textPrimary)
+                                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        notations.forEach { n -> AssistChip(onClick = {}, label = { Text(n, fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold) }) }
+                                    }
+                                }
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                                    OutlinedTextField(
+                                        value = portionText,
+                                        onValueChange = { portionText = it },
+                                        singleLine = true,
+                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                        textStyle = MaterialTheme.typography.titleMedium.copy(fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold),
+                                        label = { Text("Portion (g)", fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold) },
+                                        modifier = Modifier.width(130.dp)
                                     )
+                                    Button(
+                                        enabled = portionG > 0.0,
+                                        onClick = {
+                                            playClick()
+                                            draftRows = draftRows + MealDraftRowUi(detail.cle, if (portionG % 1.0 == 0.0) portionG.toInt().toString() else portionG.toString(), activeMeal)
+                                            selectedEntry = null
+                                            searchFilter = ""
+                                            editorMessage = null
+                                        },
+                                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF16A34A), contentColor = Color.White),
+                                        modifier = Modifier.weight(1f).height(56.dp)
+                                    ) { Text("＋ Ajouter • ${(detail.kcal100 * ratio).roundToInt()} kcal", fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, fontSize = 16.sp) }
                                 }
                             }
                         }
-                        Text("Ma base : ${refMicro.size} aliments. Tape au moins 2 lettres pour chercher.", style = MaterialTheme.typography.bodySmall, fontFamily = bodyFontFamily, color = palette.textSecondary)
+                    } else if (qSlug.length < 2) {
+                        if (baseFilter == "frequents") {
+                            if (frequentPortions.isEmpty()) {
+                                Text("Aucun fréquent pour l'instant : cherche un aliment ci-dessus, ou passe sur « Aliments ».", style = MaterialTheme.typography.bodySmall, fontFamily = bodyFontFamily, color = palette.textSecondary)
+                            } else {
+                                Text("Fréquents — + pour ajouter la portion habituelle, touche la ligne pour ajuster", style = MaterialTheme.typography.labelLarge, fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = palette.textPrimary)
+                                frequentPortions.forEach { (entry, portionG) ->
+                                    FoodEntryRow(entry, portionG, palette, bodyFontFamily,
+                                        onOpen = { playClick(); selectedEntry = entry; portionText = if (portionG % 1.0 == 0.0) portionG.toInt().toString() else portionG.toString() },
+                                        onQuickAdd = { playClick(); draftRows = draftRows + MealDraftRowUi(entry.cle, if (portionG % 1.0 == 0.0) portionG.toInt().toString() else portionG.toString(), activeMeal); editorMessage = null })
+                                }
+                            }
+                        } else {
+                            Text("Tous les aliments de ta base — touche une ligne pour la fiche, + pour 100 g", style = MaterialTheme.typography.labelLarge, fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = palette.textPrimary)
+                            refMicro.values.sortedBy { it.nom.lowercase(Locale.FRANCE) }.take(30).forEach { entry ->
+                                FoodEntryRow(entry, 100.0, palette, bodyFontFamily,
+                                    onOpen = { playClick(); selectedEntry = entry; portionText = "100" },
+                                    onQuickAdd = { playClick(); draftRows = draftRows + MealDraftRowUi(entry.cle, "100", activeMeal); editorMessage = null })
+                            }
+                            if (refMicro.size > 30) Text("… et ${refMicro.size - 30} autres : utilise la recherche.", style = MaterialTheme.typography.bodySmall, fontFamily = bodyFontFamily, color = palette.textSecondary)
+                        }
                     } else if (refMatches.isEmpty()) {
                         Text("Aucun aliment trouvé — essaie « Nouvel aliment » (Open Food Facts / code-barres).", style = MaterialTheme.typography.bodySmall, fontFamily = bodyFontFamily, color = palette.textMuted)
                     } else {
-                        Text("${refMatches.size} résultat(s) — touche pour ajouter au repas", style = MaterialTheme.typography.labelLarge, fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = palette.accentGreen)
-                        refMatches.take(12).forEach { entry ->
-                            StyledSurfaceCard(
-                                modifier = Modifier.fillMaxWidth().clickable {
-                                    playClick()
-                                    draftRows = draftRows + MealDraftRowUi(entry.cle, "100", activeMeal)
-                                    searchFilter = ""
-                                    editorMessage = null
-                                },
-                                shape = RoundedCornerShape(14.dp),
-                                border = BorderStroke(1.dp, palette.dividerColor),
-                                solidColor = palette.cardBg,
-                                gradient = palette.cardGradient
-                            ) {
-                                Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(entry.nom, fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = palette.textPrimary)
-                                        Text("P ${entry.protein100.roundToInt()} g • G ${entry.carbs100.roundToInt()} g • L ${entry.fat100.roundToInt()} g / 100 g", style = MaterialTheme.typography.bodySmall, fontFamily = bodyFontFamily, color = palette.textSecondary)
-                                    }
-                                    Text("${entry.kcal100.roundToInt()} kcal/100 g", fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = palette.accentGreen)
-                                    Icon(Icons.Rounded.Add, contentDescription = "Ajouter", tint = palette.accentGreen)
-                                }
-                            }
+                        Text("${refMatches.size} résultat(s) — touche une ligne pour la fiche, + pour 100 g", style = MaterialTheme.typography.labelLarge, fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = palette.accentGreen)
+                        refMatches.take(15).forEach { entry ->
+                            FoodEntryRow(entry, 100.0, palette, bodyFontFamily,
+                                onOpen = { playClick(); selectedEntry = entry; portionText = "100" },
+                                onQuickAdd = { playClick(); draftRows = draftRows + MealDraftRowUi(entry.cle, "100", activeMeal); searchFilter = ""; editorMessage = null })
                         }
-                        if (refMatches.size > 12) Text("… et ${refMatches.size - 12} autres : précise ta recherche.", style = MaterialTheme.typography.bodySmall, fontFamily = bodyFontFamily, color = palette.textSecondary)
+                        if (refMatches.size > 15) Text("… et ${refMatches.size - 15} autres : précise ta recherche.", style = MaterialTheme.typography.bodySmall, fontFamily = bodyFontFamily, color = palette.textSecondary)
                     }
                 }
 
@@ -1644,6 +1702,7 @@ fun mealMicroTotals(rows: List<MealDraftRowUi>): Map<String, Double> {
                 }
                 Spacer(Modifier.height(16.dp))
             }
+          }
         }
     }
 }
@@ -3166,6 +3225,9 @@ private val ALCOHOL_DRINKS = listOf(
     // Coupe de champagne standard : 12,5 cl a 12 % = ~11,8 g
     // d'alcool pur, ~90 kcal. Avant le digestif.
     AlcoholDrink("champagne", "Coupe de champagne", "12,5 cl", "12 %", 90, 11.8),
+    // Gin tonic standard : 4 cl de gin a 40 % + 15 cl de tonic
+    // = 19 cl, ~12,6 g d'alcool pur, ~140 kcal (gin + sucre du tonic).
+    AlcoholDrink("gin_tonic", "Gin tonic", "19 cl", "≈ 7 %", 140, 12.6),
     AlcoholDrink("digestif", "Digestif", "4 cl", "40 %", 100, 12.6)
 )
 
@@ -3338,7 +3400,7 @@ private fun AlcoholCompactBlock(
     val shortNames = mapOf(
         "vin_rouge" to "Rouge", "vin_blanc" to "Blanc", "vin_rose" to "Rosé",
         "demi_biere" to "Demi", "desperados" to "Desperados",
-        "aperol_spritz" to "Spritz", "champagne" to "Champagne",
+        "aperol_spritz" to "Spritz", "champagne" to "Champagne", "gin_tonic" to "Gin tonic",
         "digestif" to "Digestif"
     )
     val detail = ALCOHOL_DRINKS.mapNotNull { drink ->
@@ -3659,6 +3721,7 @@ private fun AlcoholDrinkDrawing(drinkKey: String, modifier: Modifier = Modifier)
         "desperados" -> R.drawable.alcool_desperados to "Bouteille de Desperados"
         "aperol_spritz" -> R.drawable.alcool_aperol_spritz to "Verre d'Aperol Spritz"
         "champagne" -> R.drawable.alcool_champagne to "Coupe de champagne"
+        "gin_tonic" -> R.drawable.alcool_gin_tonic to "Verre de gin tonic"
         else -> R.drawable.alcool_digestif to "Verre de digestif"
     }
     Image(
