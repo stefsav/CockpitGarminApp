@@ -1027,8 +1027,6 @@ private data class MicroTarget(val name: String, val unit: String, val value: Fl
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
-@Composable
 // Ligne aliment facon page de saisie dediee : nom, portion habituelle,
 // kcal de la portion, bouton + vert pour ajout rapide. Tap sur la ligne
 // = fiche detail (portion modifiable, macros, notation).
@@ -1056,6 +1054,7 @@ private fun FoodEntryRow(entry: RefMicroCatalogEntry, portionG: Double, palette:
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 private fun MealsCockpitPage(
     endpointUrl: String,
