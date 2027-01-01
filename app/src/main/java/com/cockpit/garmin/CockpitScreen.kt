@@ -1042,10 +1042,10 @@ private fun FoodEntryRow(entry: RefMicroCatalogEntry, portionG: Double, palette:
     ) {
         Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(modifier = Modifier.weight(1f)) {
-                Text(entry.nom, fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = palette.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text("${if (portionG % 1.0 == 0.0) portionG.toInt().toString() else portionG.toString()} g • P ${entry.protein100.roundToInt()} g • G ${entry.carbs100.roundToInt()} g • L ${entry.fat100.roundToInt()} g / 100 g", style = MaterialTheme.typography.bodySmall, fontFamily = bodyFontFamily, color = palette.textSecondary)
+                Text(entry.nom, fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = Color(0xFFFFFBF2), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text("${if (portionG % 1.0 == 0.0) portionG.toInt().toString() else portionG.toString()} g • P ${entry.protein100.roundToInt()} g • G ${entry.carbs100.roundToInt()} g • L ${entry.fat100.roundToInt()} g / 100 g", style = MaterialTheme.typography.bodySmall, fontFamily = bodyFontFamily, color = Color(0xFFE7D8C1))
             }
-            Text("${portionKcal.roundToInt()} kcal", fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = palette.textPrimary)
+            Text("${portionKcal.roundToInt()} kcal", fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = Color(0xFFFFFBF2))
             Spacer(Modifier.width(8.dp))
             Surface(shape = CircleShape, color = Color(0xFF16A34A), modifier = Modifier.size(38.dp).clickable { onQuickAdd() }) {
                 Box(contentAlignment = Alignment.Center) { Icon(Icons.Rounded.Add, contentDescription = "Ajouter", tint = Color.White) }
@@ -1426,12 +1426,12 @@ fun mealMicroTotals(rows: List<MealDraftRowUi>): Map<String, Double> {
                         Triple("nouveau", "＋", "Nouvel aliment")
                     ).forEach { (key, emoji, label) ->
                         val selected = editorTab == key && (key != "nouveau" || label == "Nouvel aliment")
-                        StyledSurfaceCard(
-                            modifier = Modifier.weight(1f).clickable { playClick(); editorTab = key; selectedEntry = null },
+                        Surface(
+                            onClick = { playClick(); editorTab = key; selectedEntry = null },
+                            modifier = Modifier.weight(1f),
                             shape = RoundedCornerShape(16.dp),
                             border = BorderStroke(if (selected) 2.dp else 1.dp, if (selected) palette.accentGreen else palette.dividerColor),
-                            solidColor = palette.subCardBg,
-                            gradient = palette.subCardGradient
+                            color = palette.subCardBg
                         ) {
                             Column(modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Text(emoji, fontSize = 24.sp)
@@ -1440,8 +1440,8 @@ fun mealMicroTotals(rows: List<MealDraftRowUi>): Map<String, Double> {
                         }
                     }
                 }
-                // Grande barre de recherche bien visible
-                OutlinedTextField(
+                // Grande barre de recherche bien visible (mode Recherche uniquement)
+                if (editorTab == "base") OutlinedTextField(
                     value = searchFilter,
                     onValueChange = { searchFilter = it; editorTab = "base"; selectedEntry = null },
                     singleLine = true,
