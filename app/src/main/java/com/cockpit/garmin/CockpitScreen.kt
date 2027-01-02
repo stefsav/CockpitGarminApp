@@ -2883,7 +2883,9 @@ private fun parseCampusSeances(rawRootJson: JSONObject?): List<CampusSeance> {
 }
 @Composable private fun CampusWeekCard(rawRootJson: JSONObject?, activities: List<ActivityItem>, palette: CockpitPalette, titleFontFamily: FontFamily, bodyFontFamily: FontFamily, modifier: Modifier = Modifier) {
     val today = remember { LocalDate.now() }
-    val monday = remember(today) { today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)) }
+    // Fenêtre glissante : aujourd'hui en haut, les 6 jours suivants en dessous.
+    // Dès qu'un jour est passé, il disparaît et le suivant prend sa place.
+    val monday = today
     val seances = remember(rawRootJson) { parseCampusSeances(rawRootJson) }
     val weekSeances = seances.filter { !it.date.isBefore(monday) && !it.date.isAfter(monday.plusDays(6)) }
     StyledSurfaceCard(modifier = modifier.fillMaxWidth(), border = BorderStroke(1.5.dp, palette.borderColor), solidColor = palette.subCardBg, gradient = palette.subCardGradient) {
@@ -2895,7 +2897,7 @@ private fun parseCampusSeances(rawRootJson: JSONObject?): List<CampusSeance> {
             if (seances.isEmpty()) {
                 Text("Aucune séance Campus synchronisée — exporte tes séances de la semaine vers Garmin puis lance une synchro", style = MaterialTheme.typography.bodySmall, fontFamily = bodyFontFamily, color = palette.textSecondary)
             } else if (weekSeances.isEmpty()) {
-                Text("Aucune séance Campus cette semaine — exporte tes séances de la semaine vers Garmin puis lance une synchro", style = MaterialTheme.typography.bodySmall, fontFamily = bodyFontFamily, color = palette.textSecondary)
+                Text("Aucune séance Campus dans les 7 prochains jours — exporte tes séances vers Garmin puis lance une synchro", style = MaterialTheme.typography.bodySmall, fontFamily = bodyFontFamily, color = palette.textSecondary)
             } else {
                 for (offset in 0..6) {
                     val day = monday.plusDays(offset.toLong())
