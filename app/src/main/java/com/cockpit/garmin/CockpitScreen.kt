@@ -994,7 +994,7 @@ private fun loadAgendaAndWeatherCache(context: Context): CachedAgendaWeather {
 }
 
 private data class MicroTarget(val name: String, val unit: String, val value: Float, val minRec: Float, val maxRec: Float)
-@Composable private fun MicronutritionPage(palette: CockpitPalette, titleFontFamily: FontFamily, bodyFontFamily: FontFamily, modifier: Modifier = Modifier, microRow: MicroRow? = null) {
+@Composable private fun MicronutritionPage(palette: CockpitPalette, titleFontFamily: FontFamily, bodyFontFamily: FontFamily, modifier: Modifier = Modifier, microRow: MicroRow? = null, todayIso: String = "") {
     val minerals = remember(microRow) {
         listOf(
             MicroTarget("Magnésium", "mg", microRow?.mgMg?.toFloat() ?: 0f, 350f, 450f),
@@ -1016,6 +1016,7 @@ private data class MicroTarget(val name: String, val unit: String, val value: Fl
         )
     }
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(if (microRow == null) "Aujourd'hui ($todayIso) : aucun repas enregistré, compteurs à zéro." else "Aujourd'hui ($todayIso) : apports de tes repas du jour.", style = MaterialTheme.typography.bodySmall, fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = palette.textSecondary)
         MicroGroupCard("MINÉRAUX", minerals, palette.accentBlue, palette, titleFontFamily, bodyFontFamily)
         MicroGroupCard("VITAMINES", vitamins, palette.accentGreen, palette, titleFontFamily, bodyFontFamily)
     }
@@ -1125,7 +1126,8 @@ private fun MealsCockpitPage(
     selectedDateIso: String,
     onSelectedDateChange: (String) -> Unit,
     alcoholEntries: List<AlcoholEntry>,
-    onOpenAlcoholPage: () -> Unit
+    onOpenAlcoholPage: () -> Unit,
+    onOpenHydrationPage: () -> Unit = {}
 ) {
     val scope = rememberCoroutineScope()
     val mealContext = LocalContext.current
@@ -1454,6 +1456,9 @@ fun mealMicroTotals(rows: List<MealDraftRowUi>): Map<String, Double> {
             onOpen = onOpenAlcoholPage
         )
 
+        Button(onClick = { playClick(); onOpenHydrationPage() }, shape = RoundedCornerShape(50), colors = ButtonDefaults.buttonColors(containerColor = palette.accentBlue, contentColor = Color.White), modifier = Modifier.fillMaxWidth().height(52.dp)) {
+            Text("💧 Hydratation", fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, fontSize = 17.sp)
+        }
         Button(onClick = { playClick(); showNewFoodForm = !showNewFoodForm }, shape = RoundedCornerShape(50), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFBBF24), contentColor = Color(0xFF141414)), modifier = Modifier.fillMaxWidth()) {
             Text(if (showNewFoodForm) "Masquer le nouvel aliment" else "+ Nouvel aliment dans ma base", fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold)
         }
@@ -2682,7 +2687,8 @@ fun CockpitScreen(viewModel: CockpitViewModel, endpointUrl: String, autoRefreshM
                         selectedDateIso = sharedMealDateIso,
                         onSelectedDateChange = { sharedMealDateIso = it },
                         alcoholEntries = alcoholEntries,
-                        onOpenAlcoholPage = { currentPageName = CockpitPage.ALCOOL.name }
+                        onOpenAlcoholPage = { currentPageName = CockpitPage.ALCOOL.name },
+                        onOpenHydrationPage = { currentPageName = CockpitPage.HYDRATATION.name }
                     )
                     CockpitPage.AGENDA -> AgendaPage(effectiveAgenda, rawRootJson, activities, palette, titleFontFamily, bodyFontFamily, Modifier.fillMaxWidth())
                     CockpitPage.FORME -> FormeDuJourPage(health, rawRootJson, palette, titleFontFamily, bodyFontFamily, Modifier.fillMaxWidth())
@@ -2704,8 +2710,8 @@ fun CockpitScreen(viewModel: CockpitViewModel, endpointUrl: String, autoRefreshM
                     CockpitPage.CALENDRIER_JEUNE -> FastingCalendarPage(fastingMonth, fastingMonthRecords, palette, titleFontFamily, bodyFontFamily, { fastingMonth = fastingMonth.minusMonths(1) }, { fastingMonth = fastingMonth.plusMonths(1) }, { day -> editingFastingDay = day; fastingHoursInput = fastingMonthRecords.firstOrNull { it.dayOfMonth == day }?.hours?.let { String.format(Locale.ROOT, "%.1f", it) } ?: "" }, { currentPageName = CockpitPage.JEUNE.name }, Modifier.fillMaxWidth())
                     CockpitPage.KM_ANNUELS -> AnnualVolumeStatsPage(selectedKmYear, runMonthlyKm, bikeMonthlyKm, hikeMonthlyKm, palette, titleFontFamily, bodyFontFamily, { currentPageName = CockpitPage.FETE_METEO.name }, activities.size, { selectedKmYear -= 1 }, { if (selectedKmYear < currentYear) selectedKmYear += 1 }, selectedKmYear < currentYear, Modifier.fillMaxWidth())
                     CockpitPage.RESERVE -> {
-                        val microDuJour = microRows.firstOrNull { it.date == todayIso } ?: microRows.lastOrNull()
-                        MicronutritionPage(palette, titleFontFamily, bodyFontFamily, Modifier.fillMaxWidth(), microRow = microDuJour)
+                        val microDuJour = microRows.firstOrNull { it.date == todayIso }
+                        MicronutritionPage(palette, titleFontFamily, bodyFontFamily, Modifier.fillMaxWidth(), microRow = microDuJour, todayIso = todayIso)
                     }
                     else -> {
                         when {
