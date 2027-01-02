@@ -2298,7 +2298,9 @@ private fun DrawScope.drawCompassFastingNeedle(center: Offset, radius: Float, an
     LaunchedEffect(context, fastingState.isRunning, fastingState.startEpochMs, fastingState.lastEndEpochMs) { syncFastingStateToWidgetStorage(context, fastingState) }
     LaunchedEffect(fastingState.isRunning) { while (true) { nowEpochMs = System.currentTimeMillis(); delay(if (fastingState.isRunning) 1_000L else 15_000L) } }
     val startMs = fastingState.startEpochMs; val endMs = fastingState.lastEndEpochMs
-    val elapsedMs = when { fastingState.isRunning && startMs != null -> max(0L, nowEpochMs - startMs); startMs != null && endMs != null -> max(0L, endMs - startMs); else -> 0L }
+    // Cadran à zéro dès que le jeûne est terminé : seul un jeûne
+    // en cours fait avancer l'aiguille.
+    val elapsedMs = if (fastingState.isRunning && startMs != null) max(0L, nowEpochMs - startMs) else 0L
     val elapsedH = elapsedMs / 3_600_000.0; val stage = FASTING_STAGES.lastOrNull { elapsedH >= it.startHours } ?: FASTING_STAGES.first()
     val weekCells = remember(fastingState, nowEpochMs) { computeAlignedWeekDayCells(context, fastingState, nowEpochMs) }; val weekTotalMs = weekCells.sumOf { it.durationMs }; val avgMs = weekCells.filter { it.durationMs > 0L }.let { if (it.isEmpty()) 0L else weekTotalMs / it.size }
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -2311,10 +2313,47 @@ private fun DrawScope.drawCompassFastingNeedle(center: Offset, radius: Float, an
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf(14, 16, 18, 20, 24, 48, 72).forEach { h -> Box(modifier = Modifier.clip(RoundedCornerShape(50)).background(if (fastingState.targetHours == h) Color(0xFFFBBF24) else palette.subCardBg).clickable { playClick(); fastingState = fastingState.copy(targetHours = h).also { saveFastingState(context, it) } }.padding(horizontal = 12.dp, vertical = 6.dp)) { Text("${h}h", style = MaterialTheme.typography.labelSmall, fontFamily = bodyFontFamily, fontWeight = FontWeight.ExtraBold, color = palette.textPrimary) } }
                 }
-                FastingTachometerGauge(elapsedH, fastingState.targetHours, fastingState.startEpochMs, elapsedMs, stage, palette, bodyFontFamily)
+                FastingTachometerGauge(elapsedH, fastingState.targetHours, if (fastingState.isRunning) fastingState.startEpochMs else null, elapsedMs, stage, palette, bodyFontFamily)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(onClick = { playClick(); val now = System.currentTimeMillis(); fastingState = fastingState.copy(isRunning = true, startEpochMs = now).also { saveFastingState(context, it) }; runCatching { FastingForegroundService.startFasting(context, now) }.onFailure { Log.w("CockpitFasting", "démarrage service jeûne échoué", it) } }, shape = RoundedCornerShape(50), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFBBF24), contentColor = Color(0xFF141414)), modifier = Modifier.weight(1f)) { Text("Démarrer", fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold) }
                     Button(onClick = { playClick(); val now = System.currentTimeMillis(); val s = fastingState.startEpochMs ?: now; val e = max(now, s); fastingState = fastingState.copy(isRunning = false, startEpochMs = s, lastEndEpochMs = e, history = (listOf(FastingSessionRecord(s, e)) + fastingState.history).take(15)).also { saveFastingState(context, it) }; runCatching { FastingStorage(context).recordCompletedSession(s, e) }.onFailure { Log.w("CockpitFasting", "enregistrement fin de jeûne échoué", it) }; runCatching { FastingForegroundService.stopFasting(context) }.onFailure { Log.w("CockpitFasting", "arrêt service jeûne échoué", it) } }, shape = RoundedCornerShape(50), colors = ButtonDefaults.buttonColors(containerColor = palette.accentRed, contentColor = Color.White), modifier = Modifier.weight(1f)) { Text("Terminé", fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold) }
+                }
+                var showEditTimes by remember { mutableStateOf(false) }
+                OutlinedButton(onClick = { playClick(); showEditTimes = true }, shape = RoundedCornerShape(50), modifier = Modifier.fillMaxWidth()) { Text("✏️ Corriger les heures de début / fin", fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = palette.textPrimary) }
+                if (showEditTimes) {
+                    val fmt = java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm")
+                    val zone = java.time.ZoneId.systemDefault()
+                    fun fmtMs(ms: Long?): String = ms?.let { java.time.Instant.ofEpochMilli(it).atZone(zone).format(fmt) } ?: ""
+                    var startText by remember { mutableStateOf(fmtMs(fastingState.startEpochMs)) }
+                    var endText by remember { mutableStateOf(fmtMs(if (fastingState.isRunning) null else fastingState.lastEndEpochMs)) }
+                    var editError by remember { mutableStateOf<String?>(null) }
+                    AlertDialog(onDismissRequest = { showEditTimes = false },
+                        title = { Text("Corriger le jeûne", fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold) },
+                        text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("Format : JJ/MM/AAAA HH:MM", style = MaterialTheme.typography.labelSmall, fontFamily = bodyFontFamily, color = palette.textMuted)
+                            OutlinedTextField(value = startText, onValueChange = { startText = it }, singleLine = true, label = { Text("Début", fontFamily = bodyFontFamily) }, textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = bodyFontFamily))
+                            if (!fastingState.isRunning) OutlinedTextField(value = endText, onValueChange = { endText = it }, singleLine = true, label = { Text("Fin", fontFamily = bodyFontFamily) }, textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = bodyFontFamily))
+                            editError?.let { Text(it, color = palette.accentRed, fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold) }
+                        } },
+                        confirmButton = { TextButton(onClick = {
+                            fun parseMs(t: String): Long? = runCatching { java.time.LocalDateTime.parse(t.trim(), fmt).atZone(zone).toInstant().toEpochMilli() }.getOrNull()
+                            val newStart = parseMs(startText)
+                            val newEnd = if (fastingState.isRunning) fastingState.lastEndEpochMs else parseMs(endText)
+                            when {
+                                newStart == null -> editError = "Début illisible (JJ/MM/AAAA HH:MM)"
+                                !fastingState.isRunning && newEnd == null -> editError = "Fin illisible (JJ/MM/AAAA HH:MM)"
+                                newEnd != null && newEnd <= newStart -> editError = "La fin doit être après le début"
+                                else -> {
+                                    val newHistory = if (!fastingState.isRunning && newEnd != null && fastingState.history.isNotEmpty())
+                                        listOf(FastingSessionRecord(newStart, newEnd)) + fastingState.history.drop(1)
+                                    else fastingState.history
+                                    fastingState = fastingState.copy(startEpochMs = newStart, lastEndEpochMs = newEnd, history = newHistory).also { saveFastingState(context, it) }
+                                    if (fastingState.isRunning) runCatching { FastingForegroundService.startFasting(context, newStart) }
+                                    showEditTimes = false
+                                }
+                            }
+                        }) { Text("Enregistrer", fontWeight = FontWeight.Bold) } },
+                        dismissButton = { TextButton(onClick = { showEditTimes = false }) { Text("Annuler") } })
                 }
                 WeekFastingTable(weekCells, avgMs, palette, bodyFontFamily)
             }
