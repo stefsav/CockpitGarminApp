@@ -2782,7 +2782,7 @@ fun CockpitScreen(viewModel: CockpitViewModel, endpointUrl: String, autoRefreshM
         Column(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             SectionBadgePill("LUNE • 5 JOURS", palette.accentPurple, titleFontFamily, Icons.Rounded.Star)
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                for (offset in 0..6) {
+                for (offset in 0..4) {
                     val day = today.plusDays(offset.toLong()); val moon = computeMoonPhaseForDate(day)
                     StyledSurfaceCard(modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp), border = BorderStroke(if (offset == 0) 1.5.dp else 1.dp, if (offset == 0) Color(0xFFFBBF24) else palette.dividerColor), solidColor = palette.deepSubCardBg, gradient = palette.deepSubCardGradient) {
                         Column(modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp, horizontal = 2.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -2897,7 +2897,7 @@ private fun parseCampusSeances(rawRootJson: JSONObject?): List<CampusSeance> {
             } else if (weekSeances.isEmpty()) {
                 Text("Aucune séance Campus cette semaine — exporte tes séances de la semaine vers Garmin puis lance une synchro", style = MaterialTheme.typography.bodySmall, fontFamily = bodyFontFamily, color = palette.textSecondary)
             } else {
-                for (offset in 0..4) {
+                for (offset in 0..6) {
                     val day = monday.plusDays(offset.toLong())
                     val daySeances = weekSeances.filter { it.date == day }
                     val done = activities.any { disciplineGroupKey(it.eventType, it.title) == "course" && (parseFlexibleDateWithFrenchMonths(it.date, day.year) == day || isTodayDateLabel(it.date, day)) }
