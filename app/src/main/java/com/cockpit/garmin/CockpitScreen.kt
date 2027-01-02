@@ -815,7 +815,7 @@ private fun syncFastingStateToWidgetStorage(context: Context, state: FastingPers
 private fun computeFastingMonthRecords(context: Context, state: FastingPersistedState, yearMonth: YearMonth): List<FastingDayRecord> {
     val zone = ZoneId.systemDefault(); val manual = loadManualFastingMonthHours(context, yearMonth); val computedMax = mutableMapOf<Int, Float>()
     fun addSession(startMs: Long, endMs: Long) { if (endMs <= startMs) return; val dt = Instant.ofEpochMilli(startMs).atZone(zone).toLocalDate(); if (YearMonth.from(dt) == yearMonth) { val h = ((endMs - startMs) / 3_600_000.0).toFloat(); computedMax[dt.dayOfMonth] = max(computedMax[dt.dayOfMonth] ?: 0f, h) } }
-    for (rec in state.history) addSession(rec.startEpochMs, rec.endEpochMs)
+    for (rec in state.history.distinctBy { it.startEpochMs }) addSession(rec.startEpochMs, rec.endEpochMs)
     if (state.isRunning && state.startEpochMs != null && state.startEpochMs > 0L) addSession(state.startEpochMs, max(System.currentTimeMillis(), state.startEpochMs))
     return (1..yearMonth.lengthOfMonth()).map { day -> FastingDayRecord(day, manual[day] ?: computedMax[day]) }
 }
@@ -824,7 +824,7 @@ private fun computeAlignedWeekDayCells(context: Context, state: FastingPersisted
     val zone = ZoneId.systemDefault(); val weekStart = Instant.ofEpochMilli(nowEpochMs).atZone(zone).toLocalDate().with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)).plusWeeks(weekOffset.toLong())
     val letters = listOf("Lun", "Mar", "Mer", "Jeu", "Ven", "Sam", "Dim"); val totals = LongArray(7)
     fun addSession(startMs: Long, endMs: Long) { val idx = ChronoUnit.DAYS.between(weekStart, Instant.ofEpochMilli(startMs).atZone(zone).toLocalDate()).toInt(); if (idx in 0..6) totals[idx] += max(0L, endMs - startMs) }
-    for (rec in state.history) addSession(rec.startEpochMs, rec.endEpochMs)
+    for (rec in state.history.distinctBy { it.startEpochMs }) addSession(rec.startEpochMs, rec.endEpochMs)
     // Jeûne en cours : compter le temps déjà écoulé, comme le calendrier mensuel
     if (state.isRunning && state.startEpochMs != null && state.startEpochMs > 0L) addSession(state.startEpochMs, max(nowEpochMs, state.startEpochMs))
     // Heures saisies manuellement dans le calendrier : prendre le max, comme le mois
@@ -2315,8 +2315,8 @@ private fun DrawScope.drawCompassFastingNeedle(center: Offset, radius: Float, an
                 }
                 FastingTachometerGauge(elapsedH, fastingState.targetHours, if (fastingState.isRunning) fastingState.startEpochMs else null, elapsedMs, stage, palette, bodyFontFamily)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = { playClick(); val now = System.currentTimeMillis(); fastingState = fastingState.copy(isRunning = true, startEpochMs = now).also { saveFastingState(context, it) }; runCatching { FastingForegroundService.startFasting(context, now) }.onFailure { Log.w("CockpitFasting", "démarrage service jeûne échoué", it) } }, shape = RoundedCornerShape(50), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFBBF24), contentColor = Color(0xFF141414)), modifier = Modifier.weight(1f)) { Text("Démarrer", fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold) }
-                    Button(onClick = { playClick(); val now = System.currentTimeMillis(); val s = fastingState.startEpochMs ?: now; val e = max(now, s); fastingState = fastingState.copy(isRunning = false, startEpochMs = s, lastEndEpochMs = e, history = (listOf(FastingSessionRecord(s, e)) + fastingState.history).take(15)).also { saveFastingState(context, it) }; runCatching { FastingStorage(context).recordCompletedSession(s, e) }.onFailure { Log.w("CockpitFasting", "enregistrement fin de jeûne échoué", it) }; runCatching { FastingForegroundService.stopFasting(context) }.onFailure { Log.w("CockpitFasting", "arrêt service jeûne échoué", it) } }, shape = RoundedCornerShape(50), colors = ButtonDefaults.buttonColors(containerColor = palette.accentRed, contentColor = Color.White), modifier = Modifier.weight(1f)) { Text("Terminé", fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold) }
+                    Button(enabled = !fastingState.isRunning, onClick = { playClick(); val now = System.currentTimeMillis(); fastingState = fastingState.copy(isRunning = true, startEpochMs = now).also { saveFastingState(context, it) }; runCatching { FastingForegroundService.startFasting(context, now) }.onFailure { Log.w("CockpitFasting", "démarrage service jeûne échoué", it) } }, shape = RoundedCornerShape(50), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFBBF24), contentColor = Color(0xFF141414)), modifier = Modifier.weight(1f)) { Text("Démarrer", fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold) }
+                    Button(enabled = fastingState.isRunning, onClick = { playClick(); val now = System.currentTimeMillis(); val s = fastingState.startEpochMs ?: now; val e = max(now, s); fastingState = fastingState.copy(isRunning = false, startEpochMs = s, lastEndEpochMs = e, history = (listOf(FastingSessionRecord(s, e)) + fastingState.history.filter { it.startEpochMs != s }).take(15)).also { saveFastingState(context, it) }; runCatching { FastingStorage(context).recordCompletedSession(s, e) }.onFailure { Log.w("CockpitFasting", "enregistrement fin de jeûne échoué", it) }; runCatching { FastingForegroundService.stopFasting(context) }.onFailure { Log.w("CockpitFasting", "arrêt service jeûne échoué", it) } }, shape = RoundedCornerShape(50), colors = ButtonDefaults.buttonColors(containerColor = palette.accentRed, contentColor = Color.White), modifier = Modifier.weight(1f)) { Text("Terminé", fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold) }
                 }
                 var showEditTimes by remember { mutableStateOf(false) }
                 OutlinedButton(onClick = { playClick(); showEditTimes = true }, shape = RoundedCornerShape(50), modifier = Modifier.fillMaxWidth()) { Text("✏️ Corriger les heures de début / fin", fontFamily = bodyFontFamily, fontWeight = FontWeight.Bold, color = palette.textPrimary) }
@@ -2565,7 +2565,21 @@ fun CockpitScreen(viewModel: CockpitViewModel, endpointUrl: String, autoRefreshM
     LaunchedEffect(officialActivities) { if (officialActivities.isNotEmpty()) { val merged = mergeGarminOfficialRaces(officialRaces, officialActivities); if (merged != officialRaces) { officialRaces = merged; withContext(Dispatchers.IO) { saveOfficialRacesWithAutoBackup(context, merged, true) } } } }
     LaunchedEffect(state.payload.agenda, state.payload.weatherSaintMaurice, state.payload.weatherGrasse) { val refreshed = withContext(Dispatchers.IO) { saveAgendaAndWeatherCache(context, state.payload.agenda, state.payload.weatherSaintMaurice, state.payload.weatherGrasse); loadAgendaAndWeatherCache(context) }; if (refreshed.agenda.nameDay.isNotBlank() || refreshed.agenda.goals.isNotEmpty() || refreshed.weatherLeft.slots.isNotEmpty()) cachedAgendaWeather = refreshed }
     suspend fun refreshWeekly() { val f = fetchWeeklyWeatherForDevice(context); if (f.isNotEmpty()) { weeklyDays = f; saveWeeklyWeatherToCache(context, f) } }
-    suspend fun refreshTraces() { val f = fetchGarminTracesFromGitHub(context); if (f.isNotEmpty()) tracesByDiscipline = f }
+    suspend fun refreshTraces() {
+        // Les traces viennent de GitHub (fichier commité par le
+        // workflow), pas du tableur : elles arrivent souvent après
+        // les données. On réessaie toutes les 30 s (6 fois max)
+        // jusqu'à ce qu'une trace change.
+        val before = tracesByDiscipline.mapValues { it.value.activityId }
+        repeat(6) { attempt ->
+            val f = fetchGarminTracesFromGitHub(context)
+            if (f.isNotEmpty()) {
+                tracesByDiscipline = f
+                if (f.mapValues { it.value.activityId } != before) return
+            }
+            if (attempt < 5) delay(30_000L)
+        }
+    }
     // Synchro réseau espacée : météo toutes les 2 h, fêtes une fois par jour
     // (changement de date = synchro forcée). Le bouton "Actualiser maintenant" reste immédiat.
     fun triggerFullSync(force: Boolean = false) {
