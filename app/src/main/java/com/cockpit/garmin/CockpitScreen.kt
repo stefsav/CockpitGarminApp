@@ -670,16 +670,16 @@ private fun parseFlexibleDateWithFrenchMonths(raw: String, fallbackYear: Int): L
 private fun disciplineGroupKey(key: String, title: String): String? {
     val norm = "${key.lowercase(Locale.FRANCE)} ${title.lowercase(Locale.FRANCE)}"
     return when {
-        norm.contains("run") || norm.contains("course") -> "course"
-        norm.contains("bike") || norm.contains("velo") || norm.contains("vélo") -> "velo"
-        norm.contains("hike") || norm.contains("rando") -> "randonnee"
+        norm.contains("run") || norm.contains("course") || norm.contains("trail") || norm.contains("footing") -> "course"
+        norm.contains("bike") || norm.contains("velo") || norm.contains("vélo") || norm.contains("cycl") -> "velo"
+        norm.contains("hike") || norm.contains("rando") || norm.contains("walk") || norm.contains("marche") -> "randonnee"
         else -> null
     }
 }
 private fun computeMonthlyDistancesByGroup(activities: List<ActivityItem>, disciplines: List<DisciplineSummary>, group: String, year: Int): List<MonthlyDistancePoint> {
     val totals = FloatArray(12) { 0f }
         for (act in activities) {
-        val detectedGroup = disciplineGroupKey(act.eventType, act.title) ?: disciplineGroupKey("", act.title)
+        val detectedGroup = disciplineGroupKey(act.type, act.title) ?: disciplineGroupKey(act.eventType, act.title)
         if (detectedGroup != group) continue
         val date = parseFlexibleDateWithFrenchMonths(act.date, year) ?: continue
         if (date.year != year) continue
